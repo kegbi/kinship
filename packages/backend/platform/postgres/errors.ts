@@ -58,9 +58,10 @@ export function isUniqueViolation(error: unknown): boolean {
 /**
  * The codes Postgres.js gives a query whose connection went away under it,
  * the socket's own when it is reset or written to after the server ended it,
- * and the SQLSTATEs a server sends as it drops one: a connection exception
+ * the SQLSTATEs a server sends as it drops one: a connection exception
  * (class 08), or an administrator, crash, or startup shutdown (`57P01` to
- * `57P03`, which `pg_terminate_backend()` and a failover produce).
+ * `57P03`, which `pg_terminate_backend()` and a failover produce), and the
+ * pool's own `RESERVE_TIMEOUT` for a reservation it never answered (REL-131).
  */
 const LOST_CONNECTION_CODES = new Set([
   "CONNECTION_CLOSED",
@@ -69,6 +70,7 @@ const LOST_CONNECTION_CODES = new Set([
   "CONNECT_TIMEOUT",
   "ECONNRESET",
   "EPIPE",
+  "RESERVE_TIMEOUT",
   "57P01",
   "57P02",
   "57P03",

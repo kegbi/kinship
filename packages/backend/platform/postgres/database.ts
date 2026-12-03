@@ -50,6 +50,36 @@ export const DATABASE_IDLE_TIMEOUT_SECONDS = 120;
  */
 export const DATABASE_MAX_LIFETIME_SECONDS = 30 * 60;
 
+/**
+ * How long a statement waits for a pooled connection before it fails
+ * (REL-131).
+ *
+ * Postgres.js 3.4 can strand a reservation. A waiter it hands to a connection
+ * that is connecting can be handed again, by an idle or lifetime close, to a
+ * second connection it reopens; each drops the waiter once connected, and its
+ * promise never settles. The worker sat on one for five days with no socket
+ * open and nothing logged. A wait this long is never ordinary: eight
+ * connections each bounded by a statement timeout free up far sooner, and the
+ * gateway gives up on a request after fifteen seconds. So the statement fails
+ * as a lost connection, which the worker logs and reconnects from; an API
+ * request the gateway has already answered with a timeout ends as unavailable
+ * instead of holding its handler forever.
+ */
+export const DATABASE_RESERVE_TIMEOUT_MS = 30_000;
+
+/** The code a reservation the pool did not answer in time fails with. */
+export const RESERVE_TIMEOUT_CODE = "RESERVE_TIMEOUT";
+
+/** A reservation the pool did not answer in time; see the timeout above. */
+export class ReserveTimeoutError extends Error {
+  readonly code = RESERVE_TIMEOUT_CODE;
+
+  constructor(milliseconds: number) {
+    super(`No pooled connection was reserved within ${milliseconds} ms.`);
+    this.name = "ReserveTimeoutError";
+  }
+}
+
 /** What a caller may change about the pool. */
 export interface DatabaseOptions {
   /**
@@ -58,10 +88,48 @@ export interface DatabaseOptions {
    */
   readonly onStatement?: (text: string) => void;
   /**
+   * How long a statement waits for a pooled connection, in milliseconds;
+   * `DATABASE_RESERVE_TIMEOUT_MS` when absent.
+   */
+  readonly reserveTimeoutMs?: number;
+  /**
    * The statement timeout, in milliseconds. The API keeps the request bound;
    * the worker, which no gateway waits on, passes its own.
    */
   readonly statementTimeoutMs?: number;
+}
+
+/**
+ * A connection from `reserve`, or a `ReserveTimeoutError` once `milliseconds`
+ * pass without one. A connection that arrives after that goes straight back
+ * to the pool, so giving up never leaks it.
+ */
+function reserveWithin(
+  reserve: () => Promise<postgres.ReservedSql>,
+  milliseconds: number,
+): Promise<postgres.ReservedSql> {
+  return new Promise((resolve, reject) => {
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      reject(new ReserveTimeoutError(milliseconds));
+    }, milliseconds);
+    reserve().then((reserved) => {
+      clearTimeout(timer);
+      if (!expired) {
+        resolve(reserved);
+        return;
+      }
+      try {
+        reserved.release();
+      } catch {
+        // The pool ended meanwhile (the worker rebuilt it); nothing to return.
+      }
+    }, (error: unknown) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
 }
 
 /**
@@ -76,12 +144,20 @@ export interface DatabaseOptions {
  * text once per connection; postgres.js re-prepares one a schema change has
  * invalidated. A statement without parameters keeps the simple protocol, so
  * `begin` and `commit` are unchanged.
+ *
+ * Each reservation is bounded by `reserveTimeoutMs` (REL-131).
  */
-function preparedStatements(client: postgres.Sql) {
+export function preparedStatements(
+  client: Pick<postgres.Sql, "end" | "reserve">,
+  reserveTimeoutMs: number = DATABASE_RESERVE_TIMEOUT_MS,
+) {
   return () => ({
     end: () => client.end(),
     async reserve() {
-      const reserved = await client.reserve();
+      const reserved = await reserveWithin(
+        () => client.reserve(),
+        reserveTimeoutMs,
+      );
       return {
         release: () => reserved.release(),
         unsafe: (
@@ -118,7 +194,12 @@ export function connectDatabase(
     prepare: true,
   });
   const db = new Kysely<ApplicationDatabase>({
-    dialect: new PostgresJSDialect({ postgres: preparedStatements(client) }),
+    dialect: new PostgresJSDialect({
+      postgres: preparedStatements(
+        client,
+        options.reserveTimeoutMs ?? DATABASE_RESERVE_TIMEOUT_MS,
+      ),
+    }),
   });
   return { db, destroy: () => db.destroy() };
 }

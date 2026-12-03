@@ -150,8 +150,19 @@ A tick that throws (BEQ-09) does not end the worker. The loop logs it as job
 count of consecutive failed ticks as `attempt`. It then waits twice as long
 after each consecutive failure, up to a minute. When the driver reports the
 connection lost (a Postgres.js `CONNECTION_*` or `CONNECT_TIMEOUT` code, a
-socket `ECONNRESET` or `EPIPE`, or SQLSTATE class `08` or `57P01`–`57P03`), it
-rebuilds the database pool before the next tick.
+socket `ECONNRESET` or `EPIPE`, SQLSTATE class `08` or `57P01`–`57P03`, or the
+pool's own `RESERVE_TIMEOUT`), it rebuilds the database pool before the next
+tick.
+
+A statement waits at most 30 seconds for a pooled connection (REL-131).
+Postgres.js 3.4 can strand a reservation, handing one waiter to two connections
+that each drop it, so the statement's promise never settles; the worker once sat
+on one for five days with no socket open and nothing logged. Past the bound, the
+statement fails with `RESERVE_TIMEOUT`, which the worker logs and reconnects
+from like any lost connection; an API request, which the gateway has already
+answered with a timeout by then, ends as unavailable instead of holding its
+handler forever. A connection that arrives after the bound goes straight back to
+the pool, or is let go if that pool has ended.
 
 Postgres.js can also fail outside any query: a connection that dies with a write
 still queued throws from the driver's own timer and leaves that query unsettled.
