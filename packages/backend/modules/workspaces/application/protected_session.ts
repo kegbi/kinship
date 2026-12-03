@@ -174,6 +174,9 @@ export function createProtectedSessionCoordinator(
               ...(command.previousSessionToken
                 ? { previousSessionToken: command.previousSessionToken }
                 : {}),
+              ...(command.remember === undefined
+                ? {}
+                : { remember: command.remember }),
               credentialVersion: primary.credentialVersion,
               reservationId,
               userId: primary.userId,
@@ -248,6 +251,9 @@ export function createProtectedSessionCoordinator(
               ...(command.previousSessionToken
                 ? { previousSessionToken: command.previousSessionToken }
                 : {}),
+              ...(command.remember === undefined
+                ? {}
+                : { remember: command.remember }),
               credentialVersion: factor.credentialVersion,
               reservationId,
               userId: factor.userId,
@@ -284,7 +290,16 @@ export function createProtectedSessionCoordinator(
           command.requestedWorkspaceId,
         );
         return active &&
-          admitResolved({ ...active, accessibleWorkspaces });
+          admitResolved({
+            ...active,
+            accessibleWorkspaces,
+            session: {
+              createdAt: principal.createdAt,
+              expiresAt: principal.expiresAt,
+              remembered: principal.remembered,
+              renewed: principal.renewed,
+            },
+          });
       });
     },
     signOut(sessionToken) {

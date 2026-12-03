@@ -1,3 +1,4 @@
+import { TEST_SESSION } from "../../../../testing/fixtures.ts";
 import { createFileRoutes } from "./routes.ts";
 import type { PersonFileManagement, StorageSettings } from "../../public.ts";
 import { assert, assertStatus } from "../../../../testing/assert.ts";
@@ -29,6 +30,7 @@ function app(
     protectedSessions: {
       resolve: () =>
         Promise.resolve({
+          session: TEST_SESSION,
           accessibleWorkspaces: [{
             memberId: "00000000-0000-4000-8000-000000000004",
             role,
@@ -435,7 +437,11 @@ function tokenApp(files: Partial<PersonFileManagement>) {
     protectedSessions: {
       resolve: (command) => {
         resolved.push(command.sessionToken);
-        return Promise.resolve({ ...session, accessibleWorkspaces: [session] });
+        return Promise.resolve({
+          ...session,
+          session: TEST_SESSION,
+          accessibleWorkspaces: [session],
+        });
       },
     },
     storageSettings: {

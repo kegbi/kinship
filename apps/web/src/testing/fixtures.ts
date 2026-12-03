@@ -124,6 +124,7 @@ export function workspaceSession(
     preferences: preferences(),
     principal: { userId: ids.user },
     requiredLegalDocuments: [],
+    session: { expiresAt: "2026-08-15T20:00:00.000Z", remembered: false },
     status: "authenticated",
     workspace,
     workspaces: [workspace],

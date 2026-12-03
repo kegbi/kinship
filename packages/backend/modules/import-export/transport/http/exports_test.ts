@@ -1,3 +1,4 @@
+import { TEST_SESSION } from "../../../../testing/fixtures.ts";
 import { createExportRoutes } from "./exports.ts";
 import type { ExportManagement, ExportManifest } from "../../public.ts";
 import { assert, assertStatus } from "../../../../testing/assert.ts";
@@ -80,6 +81,7 @@ function app(
     protectedSessions: {
       resolve: () =>
         Promise.resolve({
+          session: TEST_SESSION,
           accessibleWorkspaces: [],
           memberId: crypto.randomUUID(),
           role,

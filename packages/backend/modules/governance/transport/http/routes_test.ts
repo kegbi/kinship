@@ -1,3 +1,4 @@
+import { TEST_SESSION } from "../../../../testing/fixtures.ts";
 import { Hono } from "hono";
 import type { AuditHistory } from "../../../../read-models/audit-history/public.ts";
 import type { LegalAcceptance } from "../../public.ts";
@@ -33,6 +34,7 @@ function services(
     protectedSessions: {
       resolve: () =>
         Promise.resolve({
+          session: TEST_SESSION,
           accessibleWorkspaces: [],
           memberId: ids.actor,
           role,
@@ -344,6 +346,7 @@ Deno.test("GOVERNANCE-001 guard fails closed when session resolution fails once"
       return resolutions === 1
         ? Promise.reject(new Error("session store unavailable"))
         : Promise.resolve({
+          session: TEST_SESSION,
           accessibleWorkspaces: [],
           memberId: ids.actor,
           role: "member" as const,

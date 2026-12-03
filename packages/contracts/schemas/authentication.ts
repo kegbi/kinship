@@ -36,6 +36,11 @@ export const authenticated = z.strictObject({
 
 export const mfaInput = z.strictObject({
   factor: z.string().trim().min(6).max(128).meta({ writeOnly: true }),
+  /**
+   * Keep this device signed in (REL-136). Asked again here because the
+   * pending challenge stores no choice; absent means the twelve-hour session.
+   */
+  remember: z.boolean().optional(),
   workspaceId: z.uuid().optional(),
 }).meta({ id: "MfaInput" });
 
@@ -72,6 +77,14 @@ export const sessionContext = z.strictObject({
   member: authenticatedMember,
   workspaces: z.array(authenticatedWorkspace).min(1),
   requiredLegalDocuments: z.array(legalDocument),
+  /**
+   * The session this request arrived on (REL-136): when it expires as of this
+   * read, and whether the device was remembered at sign-in.
+   */
+  session: z.strictObject({
+    expiresAt: z.iso.datetime({ offset: true }),
+    remembered: z.boolean(),
+  }),
   uiState: memberUiState.optional(),
   /**
    * The member's own resolved preferences in the active workspace, read with
@@ -84,6 +97,12 @@ export const sessionContext = z.strictObject({
 export const signInInput = z.strictObject({
   email: z.string().trim().toLowerCase().email().max(254),
   password: z.string().min(1).max(128).meta({ writeOnly: true }),
+  /**
+   * "Keep me signed in on this device" (REL-136). True: the session lasts
+   * fourteen days and slides while it is used, to at most thirty days from
+   * sign-in. Absent or false: the fixed twelve-hour session.
+   */
+  remember: z.boolean().optional(),
   workspaceId: z.uuid().optional(),
 }).meta({ id: "SignInInput" });
 

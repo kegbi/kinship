@@ -68,6 +68,8 @@ export interface SignInCommand {
   readonly ipAddress: string;
   readonly password: string;
   readonly previousSessionToken?: string;
+  /** Keep this device signed in for fourteen days, sliding (REL-136). */
+  readonly remember?: boolean;
   readonly requestedWorkspaceId?: string;
   readonly userAgent?: string;
 }
@@ -79,6 +81,8 @@ export interface CompleteMfaCommand {
   readonly ipAddress: string;
   readonly identityOnly?: boolean;
   readonly previousSessionToken?: string;
+  /** Asked again at this step, because the challenge row stores no choice. */
+  readonly remember?: boolean;
   readonly requestedWorkspaceId?: string;
   readonly userAgent?: string;
 }

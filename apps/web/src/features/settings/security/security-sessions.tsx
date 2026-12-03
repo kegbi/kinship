@@ -119,6 +119,7 @@ export function SecuritySessions(
                 {sessionDetail(
                   session,
                   formatInstant(session.lastSeenAt, state.timePreferences),
+                  formatInstant(session.expiresAt, state.timePreferences),
                 )}
               </small>
             </span>

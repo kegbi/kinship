@@ -36,8 +36,8 @@ function cookieValues(header: string | undefined, name: string): string[] {
  * sibling subdomain cannot plant one beside it. A loopback deployment over
  * plain HTTP cannot set a `Secure` cookie, so it keeps `kinship_session`.
  * Nothing reads the unprefixed name over HTTPS: the release that introduced
- * the prefix signed every browser out once (AUD-K4), which a session's
- * 12-hour lifetime bounded anyway.
+ * the prefix signed every browser out once (AUD-K4), a one-time cost accepted
+ * over reading a cookie a sibling could plant.
  */
 export function sessionCookieName(policy: BrowserSecurityPolicy): string {
   return policy.secureCookie ? "__Host-kinship_session" : "kinship_session";

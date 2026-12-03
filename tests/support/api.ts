@@ -60,6 +60,8 @@ export interface RegistrationNames {
 export interface SignInOptions {
   readonly headers?: Readonly<Record<string, string>> | undefined;
   readonly password?: string | undefined;
+  /** "Keep me signed in on this device" (REL-136). */
+  readonly remember?: boolean | undefined;
   readonly workspaceId?: string | undefined;
 }
 
@@ -170,6 +172,9 @@ export function apiSupport(
       post("/api/v1/sessions", {
         email,
         password: options.password ?? PASSWORD,
+        ...(options.remember === undefined
+          ? {}
+          : { remember: options.remember }),
         ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
       }, { ...originHeaders, ...options.headers }),
 

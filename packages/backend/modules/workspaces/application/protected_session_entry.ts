@@ -24,6 +24,7 @@ export interface EstablishSessionCommand {
   readonly credentialVersion?: Date | null;
   readonly ipAddress?: string;
   readonly previousSessionToken?: string;
+  readonly remember?: boolean;
   readonly reservationId?: string;
   readonly requestedWorkspaceId?: string;
   readonly userAgent?: string;
@@ -51,6 +52,7 @@ export async function establishSession(
       ...(command.previousSessionToken
         ? { previousToken: command.previousSessionToken }
         : {}),
+      ...(command.remember === undefined ? {} : { remember: command.remember }),
       transaction,
       userId: command.userId,
     });

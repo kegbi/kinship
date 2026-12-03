@@ -283,7 +283,7 @@ Deno.test("[GAP-020] the wider reading keeps what the narrow one drops", async (
     {
       actor: "memberId,role,userId,workspaceId",
       session:
-        "accessibleWorkspaces,memberId,role,userId,workspaceId,workspaceName",
+        "accessibleWorkspaces,memberId,role,session,userId,workspaceId,workspaceName",
     },
     "the membership is narrowed and the resolution is not",
   );
@@ -704,6 +704,87 @@ Deno.test("[AUD-K4] a response that sets the session cookie itself keeps it", as
     ["kinship_session=fresh; Path=/"],
     "a new session is not expired behind its own back",
   );
+});
+
+/** A resolution whose session this read slid, or did not. */
+function slidResolution(renewed: boolean, expiresAt: Date): ResolvedSession {
+  return {
+    ...member,
+    session: { ...member.session, expiresAt, remembered: true, renewed },
+  };
+}
+
+Deno.test("[REL-136] a read that slid a remembered session re-issues the cookie with the new lifetime", async () => {
+  const days = 14 * 86_400;
+  const expiresAt = new Date(Date.now() + days * 1_000);
+  for (
+    const install of [
+      (app: Hono<ActorEnv>, sessions: SessionCoordinator) =>
+        app.use(sessionResolution(over(sessions))),
+      (app: Hono<ActorEnv>, sessions: SessionCoordinator) =>
+        app.use(sessionActor(over(sessions))),
+    ]
+  ) {
+    const app = new Hono<ActorEnv>();
+    install(app, coordinator([], slidResolution(true, expiresAt)));
+    app.get("/who", async (context) => {
+      const actor = await requireActor(context);
+      return actor instanceof Response ? actor : context.json({});
+    });
+    const response = await app.request("http://localhost/who", {
+      headers: { Cookie: "kinship_session=token" },
+    });
+    const cookie = response.headers.getSetCookie()[0] ?? "";
+    const maxAge = Number(/Max-Age=(\d+)/.exec(cookie)?.[1]);
+    assert(
+      cookie.startsWith("kinship_session=token;") &&
+        Math.abs(maxAge - days) <= 5,
+      `the same token is re-issued for the slid lifetime: ${cookie}`,
+    );
+    assertEquals(response.headers.getSetCookie().length, 1, "once");
+  }
+});
+
+Deno.test("[REL-136] a read that did not move the expiry leaves the cookie alone, and so does a refused one", async () => {
+  const expiresAt = new Date(Date.now() + 12 * 3_600_000);
+  for (
+    const resolved of [
+      slidResolution(false, expiresAt),
+      undefined,
+    ]
+  ) {
+    const app = new Hono<ActorEnv>();
+    app.use(sessionResolution(over(coordinator([], resolved))));
+    app.get("/who", async (context) => {
+      await requireActor(context);
+      return context.json({});
+    });
+    const response = await app.request("http://localhost/who", {
+      headers: { Cookie: "kinship_session=token" },
+    });
+    assertEquals(response.headers.getSetCookie(), []);
+  }
+});
+
+Deno.test("[REL-136] a read that slid never overrides a cookie the response sets itself", async () => {
+  const app = new Hono<ActorEnv>();
+  app.use(
+    sessionResolution(
+      over(coordinator([], slidResolution(true, new Date(Date.now() + 1e9)))),
+    ),
+  );
+  app.post("/sign-out", async (context) => {
+    await requireActor(context);
+    context.header("Set-Cookie", "kinship_session=; Max-Age=0; Path=/");
+    return context.json({});
+  });
+  const response = await app.request("http://localhost/sign-out", {
+    method: "POST",
+    headers: { Cookie: "kinship_session=token" },
+  });
+  assertEquals(response.headers.getSetCookie(), [
+    "kinship_session=; Max-Age=0; Path=/",
+  ]);
 });
 
 const TOKEN_ID = "00000000-0000-4000-8000-0000000000aa";

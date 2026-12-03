@@ -484,11 +484,37 @@ HTTP cannot set a `Secure` cookie and names it `kinship_session`. Only the
 configured name is read, and a request that carries it more than once is
 unauthenticated; the answer expires the cookie (AUD-K4, SECA-09). The unprefixed
 name is not read over HTTPS even for one release: the upgrade signs every
-browser out once, which the 12-hour session lifetime bounds anyway, rather than
-keep accepting the cookie a sibling could plant. Sign-out always answers 200 and
-expires the cookie, even when its session is already over (SECA-07); only an
-outage that leaves a live session live refuses with 503. Revoking a session id
-that is not the actor's own answers 404, the same as an unknown id (SECT-06).
+browser out once, a one-time cost accepted over keeping the cookie a sibling
+could plant. Sign-out always answers 200 and expires the cookie, even when its
+session is already over (SECA-07); only an outage that leaves a live session
+live refuses with 503. Revoking a session id that is not the actor's own answers
+404, the same as an unknown id (SECT-06).
+
+Session lifetime (REL-136, REL-139). Sign-in and the second-factor step take a
+`remember` flag, which the sign-in form offers as "Keep me signed in on this
+device", checked by default. Without it a session is exactly what it always was:
+`user_sessions.expires_at` is 12 hours after creation and never moves. With it
+the session is created for 14 days and every resolution that finds it valid
+slides `expires_at` to `min(now + 14 days, created_at + 30 days)`. The slide
+rides the existing `last_seen_at` presence write (at most once a minute, so no
+write is added per request) and is only written when it would move the expiry by
+an hour or more, so a busy session writes its expiry about once an hour. A
+resolution that moved the expiry reports `renewed`, and the HTTP kit re-issues
+the same session cookie with the new `Max-Age` unless the response sets the
+cookie itself. No schema change and no stored flag: a session is _remembered_
+exactly when `expires_at - created_at > 12 hours`, which holds for the life of
+the row because a non-remembered expiry never moves and a remembered one only
+moves later from a 14-day start. An expired or revoked session is never revived
+by a late slide (the update repeats the `expires_at > now` and
+`revoked_at is
+null` guards). Verified-entry rows are 10-minute handoffs and
+never slide; the sessions invitation acceptance and registration mint (through
+`establishSession`) are always the 12-hour kind. The pending second-factor
+challenge lives 15 minutes (REL-139) in its row, its cookie, and the invitation
+challenge cookie, all from `MFA_CHALLENGE_SECONDS`. Prior audit decisions on
+this surface are unchanged: presence is still recorded at most once a minute
+without locking the session (AUD-K2), and revocation is still decided by the
+resolution predicate on every request.
 
 The calendar feed (GAP-052, `INTEGRATION-002`) is the one read whose credential
 travels in its path, because a calendar application cannot send a header:

@@ -38,8 +38,11 @@ describe("AUTH-004 security sessions state", () => {
   });
 
   it("names where a session was last active", () => {
-    expect(sessionDetail(session, "then")).toBe("Last active then");
-    expect(sessionDetail({ ...session, ipAddress: "192.0.2.1" }, "then"))
-      .toBe("Last active then · 192.0.2.1");
+    expect(sessionDetail(session, "then", "later")).toBe(
+      "Last active then · Signed in until later",
+    );
+    expect(
+      sessionDetail({ ...session, ipAddress: "192.0.2.1" }, "then", "later"),
+    ).toBe("Last active then · Signed in until later · 192.0.2.1");
   });
 });

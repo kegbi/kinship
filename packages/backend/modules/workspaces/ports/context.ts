@@ -30,9 +30,22 @@ export interface ActiveWorkspaceContext {
   readonly workspaceName: string;
 }
 
+/**
+ * The session a request arrived on: when it began, when it now expires, and
+ * whether the device was remembered (REL-136). `renewed` says this very
+ * resolution moved the expiry, so the transport re-issues the cookie.
+ */
+export interface ResolvedSessionDetails {
+  readonly createdAt: Date;
+  readonly expiresAt: Date;
+  readonly remembered: boolean;
+  readonly renewed: boolean;
+}
+
 /** That context, with every other workspace the same user may switch to. */
 export interface ResolvedSessionContext extends ActiveWorkspaceContext {
   readonly accessibleWorkspaces: readonly ActiveWorkspaceContext[];
+  readonly session: ResolvedSessionDetails;
 }
 
 /** The unit of work the registration flow runs in. */

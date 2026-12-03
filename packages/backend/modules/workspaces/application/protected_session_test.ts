@@ -194,6 +194,102 @@ function dependencies(
   };
 }
 
+/** What the identity module says of a session it just resolved. */
+function principal(
+  userId: string,
+  session: Partial<
+    Awaited<
+      ReturnType<ProtectedSessionDependencies["identity"]["resolveSession"]>
+    > & object
+  > = {},
+) {
+  return {
+    createdAt: new Date("2026-08-14T08:00:00.000Z"),
+    expiresAt: new Date("2026-08-14T20:00:00.000Z"),
+    remembered: false,
+    renewed: false,
+    userId,
+    ...session,
+  };
+}
+
+Deno.test("[REL-136] a resolution carries the session's own lifetime for the cookie and the bootstrap", async () => {
+  const fixture = dependencies();
+  const active = fixtures.workspaceActor({ role: "owner" });
+  const slid = new Date("2026-08-28T12:00:00.000Z");
+  const resolved = await createProtectedSessionCoordinator({
+    ...fixture.deps,
+    identity: {
+      ...fixture.deps.identity,
+      resolveSession: () =>
+        Promise.resolve(
+          principal(active.userId, {
+            expiresAt: slid,
+            remembered: true,
+            renewed: true,
+          }),
+        ),
+    },
+    workspace: {
+      ...fixture.deps.workspace,
+      listActiveContexts: () => Promise.resolve([active]),
+    },
+  }).resolve({ sessionToken: "active-session-token" });
+  assert(
+    resolved?.session.expiresAt.getTime() === slid.getTime() &&
+      resolved.session.remembered && resolved.session.renewed,
+    "the resolution reports the slid expiry and that the cookie must follow",
+  );
+  assert(
+    resolved.session.createdAt.toISOString() === "2026-08-14T08:00:00.000Z",
+    "and when the session began",
+  );
+});
+
+Deno.test("[REL-136] remember travels from the password step and the factor step into the issued session", async () => {
+  for (const remember of [true, false, undefined]) {
+    const issued: (boolean | undefined)[] = [];
+    for (const step of ["password", "mfa"] as const) {
+      const fixture = dependencies(step === "mfa" ? "mfa" : "verified");
+      const coordinator = createProtectedSessionCoordinator({
+        ...fixture.deps,
+        identity: {
+          ...fixture.deps.identity,
+          issueSession: (command) => {
+            issued.push(command.remember);
+            return Promise.resolve({
+              expiresAt: new Date("2026-08-15T00:00:00.000Z"),
+              token: "new-session-token",
+            });
+          },
+        },
+      });
+      const command = {
+        ...(remember === undefined ? {} : { remember }),
+        ipAddress: "203.0.113.7",
+      };
+      const result = step === "password"
+        ? await coordinator.signIn({
+          ...command,
+          email: "owner@example.test",
+          password: "correct horse battery staple",
+        })
+        : await coordinator.completeMfa({
+          ...command,
+          challengeToken: "challenge-token",
+          factor: "123456",
+        });
+      assert(result.status === "authenticated", `${step} signs in`);
+    }
+    assert(
+      JSON.stringify(issued) === JSON.stringify([remember, remember]),
+      `remember=${remember} reaches the session issued by both steps: ${
+        JSON.stringify(issued)
+      }`,
+    );
+  }
+});
+
 Deno.test("protected session resolution lists only accessible workspaces", async () => {
   const fixture = dependencies();
   const active = fixtures.workspaceActor({
@@ -221,7 +317,7 @@ Deno.test("protected session resolution lists only accessible workspaces", async
       ...fixture.deps.identity,
       resolveSession: (_token, connection) => {
         reads.push(connection === pinned ? "session" : "session elsewhere");
-        return Promise.resolve({ userId: active.userId });
+        return Promise.resolve(principal(active.userId));
       },
     },
     transaction: {
@@ -280,7 +376,7 @@ Deno.test("[AUD-K3] a resolution without a connection runner reads inside a tran
     ...fixture.deps,
     identity: {
       ...fixture.deps.identity,
-      resolveSession: () => Promise.resolve({ userId: active.userId }),
+      resolveSession: () => Promise.resolve(principal(active.userId)),
     },
     transaction: {
       run: (work) => {

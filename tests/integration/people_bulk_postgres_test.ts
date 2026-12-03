@@ -1,3 +1,4 @@
+import { TEST_SESSION } from "../../packages/backend/testing/fixtures.ts";
 /**
  * Bulk directory actions against PostgreSQL (GAP-051, PEOPLE-009).
  *
@@ -336,6 +337,7 @@ Deno.test("[PEOPLE-009] a removed member is refused, and the cap and body are en
         resolve: () =>
           Promise.resolve({
             accessibleWorkspaces: [],
+            session: TEST_SESSION,
             memberId: owner.memberId,
             role: owner.role,
             userId: owner.userId,

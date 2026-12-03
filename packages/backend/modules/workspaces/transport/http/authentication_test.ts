@@ -222,6 +222,100 @@ Deno.test("rate-limit completion and required-work failure map to their exact pu
   }
 });
 
+/** A remembered session, as the coordinator resolves one. */
+const remembered = {
+  createdAt: new Date("2026-12-01T08:00:00.000Z"),
+  expiresAt: new Date("2026-12-15T08:00:00.000Z"),
+  remembered: true,
+  renewed: false,
+};
+
+Deno.test("[REL-136] the session bootstrap says when the session ends and whether it was remembered", async () => {
+  const base = services(() => Promise.resolve(true));
+  const app = createAuthenticationRoutes({
+    ...base,
+    protectedSessions: {
+      ...base.protectedSessions,
+      resolve: () =>
+        Promise.resolve({
+          accessibleWorkspaces: [],
+          memberId: "00000000-0000-4000-8000-000000000002",
+          role: "owner" as const,
+          session: remembered,
+          userId: "00000000-0000-4000-8000-000000000001",
+          workspaceId: "00000000-0000-4000-8000-000000000003",
+          workspaceName: "Ada's circle",
+        }),
+    },
+  });
+  const response = await app.request("http://localhost/api/v1/session", {
+    headers: { cookie: "kinship_session=active-session-token" },
+  });
+  const body = await response.json() as {
+    readonly session?: {
+      readonly expiresAt?: string;
+      readonly remembered?: boolean;
+    };
+  };
+  assertStatus(response, 200, "the session resolves");
+  assert(
+    body.session?.expiresAt === "2026-12-15T08:00:00.000Z" &&
+      body.session.remembered === true,
+    `the bootstrap carries the session lifetime: ${JSON.stringify(body)}`,
+  );
+});
+
+Deno.test("[REL-136] sign-in and the second factor hand `remember` to the coordinator", async () => {
+  const base = services(() => Promise.resolve(true));
+  const seen: (boolean | undefined)[] = [];
+  const app = createAuthenticationRoutes({
+    ...base,
+    protectedSessions: {
+      ...base.protectedSessions,
+      completeMfa: (command) => {
+        seen.push(command.remember);
+        return Promise.resolve({ status: "challenge-expired" });
+      },
+      signIn: (command) => {
+        seen.push(command.remember);
+        return Promise.resolve({ status: "invalid-credentials" });
+      },
+    },
+  });
+  const post = (path: string, body: Record<string, unknown>, cookie = "") =>
+    app.request(`http://localhost${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost",
+        ...(cookie ? { cookie } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  const credentials = {
+    email: "owner@example.test",
+    password: "correct horse battery staple",
+  };
+  await post("/api/v1/sessions", { ...credentials, remember: true });
+  await post("/api/v1/sessions", { ...credentials, remember: false });
+  await post("/api/v1/sessions", credentials);
+  await post(
+    "/api/v1/mfa-challenges",
+    { factor: "123456", remember: true },
+    "kinship_mfa=id.secret",
+  );
+  await post(
+    "/api/v1/mfa-challenges",
+    { factor: "123456" },
+    "kinship_mfa=id.secret",
+  );
+  assert(
+    JSON.stringify(seen) ===
+      JSON.stringify([true, false, undefined, true, undefined]),
+    `remember reaches the coordinator as sent: ${JSON.stringify(seen)}`,
+  );
+});
+
 Deno.test("session context exposes the active workspace and accessible switcher choices", async () => {
   const base = services(() => Promise.resolve(true));
   const workspace = {
@@ -254,6 +348,7 @@ Deno.test("session context exposes the active workspace and accessible switcher 
     userId: "00000000-0000-4000-8000-000000000001",
     workspaceId: workspace.id,
     workspaceName: workspace.name,
+    session: remembered,
   };
   const app = createAuthenticationRoutes({
     ...base,
@@ -385,6 +480,7 @@ Deno.test("AUD-F3 the session carries the member's own preferences from one read
     userId: "00000000-0000-4000-8000-000000000001",
     workspaceId: workspace.id,
     workspaceName: workspace.name,
+    session: remembered,
   };
   const preferences = {
     contactNameOrder: "family_given_nickname" as const,

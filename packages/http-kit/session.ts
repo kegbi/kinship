@@ -45,6 +45,7 @@ import {
 } from "../backend/shared-kernel/telemetry.ts";
 import {
   expiredSessionCookie,
+  sessionCookie,
   sessionCookieDuplicated,
   sessionCookieName,
   sessionToken,
@@ -120,6 +121,12 @@ export interface ActorEnv {
      * refusal to answer instead, or nothing when the member may proceed.
      */
     tokenAdmission?: (actor: SessionActor) => Promise<Response | undefined>;
+    /**
+     * Set when this request's resolution slid a remembered session's expiry
+     * (REL-136): the token the browser holds and its new expiry, so the
+     * response can re-issue the cookie for the new lifetime.
+     */
+    sessionRefresh?: { readonly expiresAt: Date; readonly token: string };
   };
 }
 
@@ -223,6 +230,45 @@ function clearDuplicatedSession(
   context.res.headers.append("Set-Cookie", expiredSessionCookie(policy));
 }
 
+/**
+ * Re-issues the session cookie with the lifetime a slide just gave it
+ * (REL-136). A response that already sets the session cookie — a sign-in, a
+ * sign-out, a rotation — keeps its own answer.
+ */
+function refreshSessionCookie(
+  context: Context<ActorEnv>,
+  policy: BrowserSecurityPolicy,
+): void {
+  const refresh = context.get("sessionRefresh");
+  if (!refresh) return;
+  const name = `${sessionCookieName(policy)}=`;
+  if (
+    context.res.headers.getSetCookie().some((line) => line.startsWith(name))
+  ) {
+    return;
+  }
+  context.res.headers.append(
+    "Set-Cookie",
+    sessionCookie(
+      policy,
+      refresh.token,
+      Math.max(
+        1,
+        Math.floor((refresh.expiresAt.getTime() - Date.now()) / 1_000),
+      ),
+    ),
+  );
+}
+
+/** What every route that reads a session does on the way out. */
+function finishSession(
+  context: Context<ActorEnv>,
+  policy: BrowserSecurityPolicy,
+): void {
+  clearDuplicatedSession(context, policy);
+  refreshSessionCookie(context, policy);
+}
+
 /** This request's correlation, as a member that is absent when there is none. */
 function correlation(context: Context): Correlation {
   return correlationOf({ requestId: requestIdOf(context) });
@@ -268,7 +314,19 @@ export function installSession(
       context,
       services,
       namedWorkspace(context, options.workspaceQuery),
-    );
+    ).then((resolved) => {
+      const token = sessionToken(
+        context.req.header("Cookie"),
+        services.browserSecurity,
+      );
+      if (resolved?.session?.renewed && token) {
+        context.set("sessionRefresh", {
+          expiresAt: resolved.session.expiresAt,
+          token,
+        });
+      }
+      return resolved;
+    });
     return raw;
   };
   const session = () => {
@@ -304,7 +362,7 @@ export function sessionResolution(
   return async (context, next) => {
     installSession(context, services, options);
     await next();
-    clearDuplicatedSession(context, services.browserSecurity);
+    finishSession(context, services.browserSecurity);
   };
 }
 
@@ -328,7 +386,7 @@ export function sessionActor(
     if (refused) return refused;
     installSession(context, services, options);
     await next();
-    clearDuplicatedSession(context, services.browserSecurity);
+    finishSession(context, services.browserSecurity);
     return undefined;
   };
 }

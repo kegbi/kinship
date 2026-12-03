@@ -13,6 +13,8 @@ export function signIn(
   input: {
     readonly email: string;
     readonly password: string;
+    /** "Keep me signed in on this device": a fourteen-day sliding session. */
+    readonly remember?: boolean;
     readonly workspaceId?: string;
   },
 ): Promise<
@@ -32,10 +34,15 @@ export function signIn(
 export function completeMfa(
   factor: string,
   workspaceId?: string,
+  remember?: boolean,
 ): Promise<ApiResult<Authenticated>> {
   return request("/api/v1/mfa-challenges", {
     method: "POST",
-    body: JSON.stringify({ factor, ...(workspaceId ? { workspaceId } : {}) }),
+    body: JSON.stringify({
+      factor,
+      ...(workspaceId ? { workspaceId } : {}),
+      ...(remember === undefined ? {} : { remember }),
+    }),
   });
 }
 

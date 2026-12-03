@@ -151,6 +151,18 @@ input {
   background: var(--surface-1);
   font: inherit;
 }
+.remember-device {
+  display: flex;
+  gap: .6rem;
+  align-items: center;
+  font-weight: 500;
+}
+.remember-device input {
+  width: 1.15rem;
+  min-height: 1.15rem;
+  padding: 0;
+  accent-color: var(--accent-solid);
+}
 button,
 .button-link {
   display: inline-flex;

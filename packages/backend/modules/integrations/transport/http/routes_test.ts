@@ -1,3 +1,4 @@
+import { TEST_SESSION } from "../../../../testing/fixtures.ts";
 import type { DavSyncManagement } from "../../public.ts";
 import { createIntegrationRoutes } from "./routes.ts";
 import { assert, assertStatus } from "../../../../testing/assert.ts";
@@ -47,6 +48,7 @@ function app(overrides: Partial<DavSyncManagement> = {}) {
       resolve: () =>
         Promise.resolve({
           ...actor,
+          session: TEST_SESSION,
           accessibleWorkspaces: [{ ...actor, workspaceName: "Circle" }],
           workspaceName: "Circle",
         }),

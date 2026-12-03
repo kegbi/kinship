@@ -2158,6 +2158,8 @@ export const MODULES: readonly TaskModule[] = [
       "tests/integration/mfa_challenge_postgres_test.ts",
       // SECA-07, SECA-09, SECT-06 (AUD-K4): the session cookie and sign-out.
       "tests/integration/session_cookie_postgres_test.ts",
+      // REL-136: remembered sessions, sliding expiry, and the cookie re-issue.
+      "tests/integration/remembered_session_postgres_test.ts",
     ],
     coverage: {
       directory: "identity-domain",

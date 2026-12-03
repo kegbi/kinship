@@ -144,6 +144,7 @@ describe("AUTH-003 forms", () => {
     expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({
       email: "owner@example.test",
       password: "secret",
+      remember: false,
     }));
     expect(sessionStorage.getItem("kinship.session")).toBeNull();
     expect(navigate).toHaveBeenCalledWith("/auth/mfa");
@@ -434,6 +435,65 @@ describe("GAP-033 auth forms on their own pages", () => {
     );
     expect(status.dataset.state).toBe("error");
     expect(document.activeElement).toBe(status);
+  });
+
+  it("[REL-136] offers to keep the device signed in, checked by default, and sends the choice", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      response({ status: "authenticated", next: "/app" }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    drawPage("auth/sign-in");
+    mountSignIn(document.querySelector("form")!, vi.fn());
+    const keep = screen.getByLabelText<HTMLInputElement>(
+      "Keep me signed in on this device",
+    );
+    expect(keep.type).toBe("checkbox");
+    expect(keep.checked).toBe(true);
+    fill(screen.getByLabelText("Email address"), "ada@example.test");
+    fill(screen.getByLabelText("Password"), "secret");
+
+    await submitPage("Sign in");
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      email: "ada@example.test",
+      password: "secret",
+      remember: true,
+    });
+
+    keep.click();
+    await submitPage("Sign in");
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+      email: "ada@example.test",
+      password: "secret",
+      remember: false,
+    });
+  });
+
+  it("[REL-136] carries the choice to the second-factor step", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(
+        response({ status: "mfa-required", next: "/auth/mfa" }, 202),
+      )
+      .mockResolvedValueOnce(
+        response({ status: "authenticated", next: "/app" }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    drawPage("auth/sign-in");
+    mountSignIn(document.querySelector("form")!, vi.fn());
+    screen.getByLabelText<HTMLInputElement>(
+      "Keep me signed in on this device",
+    ).click();
+    fill(screen.getByLabelText("Email address"), "ada@example.test");
+    fill(screen.getByLabelText("Password"), "secret");
+    await submitPage("Sign in");
+
+    drawPage("auth/mfa");
+    mountMfa(document.querySelector("form")!, vi.fn());
+    fill(screen.getByLabelText("Authenticator or recovery code"), "123456");
+    await submitPage("Continue securely");
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+      factor: "123456",
+      remember: false,
+    });
   });
 
   it("completes a second factor from the MFA page", async () => {

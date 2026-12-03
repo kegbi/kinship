@@ -1,3 +1,4 @@
+import { TEST_SESSION } from "../../../../testing/fixtures.ts";
 import { createJournalRoutes } from "./routes.ts";
 import {
   createJournalManagement,
@@ -99,7 +100,11 @@ Deno.test("[JOURNAL-001] journal HTTP routes protect and expose the complete CRU
     protectedSessions: {
       resolve: () => {
         const context = { ...actor, workspaceName: "Journal" };
-        return Promise.resolve({ ...context, accessibleWorkspaces: [context] });
+        return Promise.resolve({
+          ...context,
+          session: TEST_SESSION,
+          accessibleWorkspaces: [context],
+        });
       },
     },
     timeline,
@@ -213,7 +218,11 @@ Deno.test("[JOURNAL-001] journal HTTP failures preserve concealment and problem 
     journal,
     protectedSessions: {
       resolve: () =>
-        Promise.resolve({ ...context, accessibleWorkspaces: [context] }),
+        Promise.resolve({
+          ...context,
+          session: TEST_SESSION,
+          accessibleWorkspaces: [context],
+        }),
     },
     timeline,
   });
@@ -289,7 +298,11 @@ Deno.test("[JOURNAL-001] journal HTTP failures preserve concealment and problem 
     journal,
     protectedSessions: {
       resolve: () =>
-        Promise.resolve({ ...context, accessibleWorkspaces: [context] }),
+        Promise.resolve({
+          ...context,
+          session: TEST_SESSION,
+          accessibleWorkspaces: [context],
+        }),
     },
     timeline: unavailableTimeline,
   });
@@ -327,7 +340,11 @@ Deno.test("[JOURNAL-001] journal HTTP forwards optional prose and conceals unpar
     } as never,
     protectedSessions: {
       resolve: () =>
-        Promise.resolve({ ...session, accessibleWorkspaces: [session] }),
+        Promise.resolve({
+          ...session,
+          session: TEST_SESSION,
+          accessibleWorkspaces: [session],
+        }),
     },
     timeline: {} as never,
   });
@@ -404,7 +421,11 @@ Deno.test("[GAP-023] journal HTTP forwards one page and refuses a malformed quer
     journal: {} as never,
     protectedSessions: {
       resolve: () =>
-        Promise.resolve({ ...session, accessibleWorkspaces: [session] }),
+        Promise.resolve({
+          ...session,
+          session: TEST_SESSION,
+          accessibleWorkspaces: [session],
+        }),
     },
     timeline: {
       list: (_actor: unknown, input: unknown) => {
@@ -531,7 +552,11 @@ Deno.test("[MCP-B6] journal grants admit bearer reads and writes independently a
     } as never,
     protectedSessions: {
       resolve: () =>
-        Promise.resolve({ ...session, accessibleWorkspaces: [session] }),
+        Promise.resolve({
+          ...session,
+          session: TEST_SESSION,
+          accessibleWorkspaces: [session],
+        }),
     },
     timeline: {
       get: answer({ item: { id }, status: "ready" }),
@@ -692,7 +717,11 @@ Deno.test("[MCP-D4] journal HTTP forwards requestId and expectedUpdatedAt and ma
     } as never,
     protectedSessions: {
       resolve: () =>
-        Promise.resolve({ ...session, accessibleWorkspaces: [session] }),
+        Promise.resolve({
+          ...session,
+          session: TEST_SESSION,
+          accessibleWorkspaces: [session],
+        }),
     },
     timeline: {} as never,
   });

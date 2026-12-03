@@ -1,3 +1,4 @@
+import { TEST_SESSION } from "../../../../testing/fixtures.ts";
 import { createJournalRoutes } from "./routes.ts";
 import type { LifeEventManagement, StoredLifeEvent } from "../../public.ts";
 import * as fixtures from "../../../../testing/fixtures.ts";
@@ -29,7 +30,11 @@ function app(lifeEvents: LifeEventManagement) {
     lifeEvents,
     protectedSessions: {
       resolve: () =>
-        Promise.resolve({ ...context, accessibleWorkspaces: [context] }),
+        Promise.resolve({
+          ...context,
+          session: TEST_SESSION,
+          accessibleWorkspaces: [context],
+        }),
     },
     timeline: {} as never,
   });
@@ -329,7 +334,11 @@ Deno.test("[MCP-B6] life-event writes admit a people:write token and never borro
     } as unknown as LifeEventManagement,
     protectedSessions: {
       resolve: () =>
-        Promise.resolve({ ...context, accessibleWorkspaces: [context] }),
+        Promise.resolve({
+          ...context,
+          session: TEST_SESSION,
+          accessibleWorkspaces: [context],
+        }),
     },
     timeline: {} as never,
   });

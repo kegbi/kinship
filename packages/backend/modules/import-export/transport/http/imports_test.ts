@@ -1,3 +1,4 @@
+import { TEST_SESSION } from "../../../../testing/fixtures.ts";
 import { createImportRoutes } from "./imports.ts";
 import {
   createImportManagement,
@@ -98,6 +99,7 @@ function app(role: "admin" | "member" = "admin") {
           ...actor,
           role,
           workspaceName: "Import",
+          session: TEST_SESSION,
           accessibleWorkspaces: [],
         }),
     },
@@ -227,6 +229,7 @@ Deno.test("[IMPORT-001] import HTTP maps lost authority and missing reports", as
         Promise.resolve({
           ...actor,
           workspaceName: "Import",
+          session: TEST_SESSION,
           accessibleWorkspaces: [],
         }),
     },
@@ -300,6 +303,7 @@ Deno.test("[IMPORT-002] import HTTP stages a CSV preview and applies its mapping
         Promise.resolve({
           ...actor,
           workspaceName: "Import",
+          session: TEST_SESSION,
           accessibleWorkspaces: [],
         }),
     },
@@ -381,6 +385,7 @@ Deno.test("[IMPORT-001] commit validates explicit contact-type choices and repor
         Promise.resolve({
           ...actor,
           workspaceName: "Import",
+          session: TEST_SESSION,
           accessibleWorkspaces: [],
         }),
     },
@@ -461,6 +466,7 @@ Deno.test("[IMPORT-001] HTTP carries Monica choices and exposes missing, duplica
         Promise.resolve({
           ...actor,
           workspaceName: "Import",
+          session: TEST_SESSION,
           accessibleWorkspaces: [],
         }),
     },
@@ -528,6 +534,7 @@ Deno.test("[AUD-K1] a dry-run source holding a NUL character is refused before s
         Promise.resolve({
           ...actor,
           workspaceName: "Import",
+          session: TEST_SESSION,
           accessibleWorkspaces: [],
         }),
     },

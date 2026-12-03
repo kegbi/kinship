@@ -25369,6 +25369,9 @@
             "maxLength": 128,
             "writeOnly": true
           },
+          "remember": {
+            "type": "boolean"
+          },
           "workspaceId": {
             "type": "string",
             "format": "uuid"
@@ -30589,6 +30592,23 @@
               "$ref": "#/components/schemas/LegalDocument"
             }
           },
+          "session": {
+            "type": "object",
+            "properties": {
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "remembered": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "expiresAt",
+              "remembered"
+            ],
+            "additionalProperties": false
+          },
           "uiState": {
             "$ref": "#/components/schemas/MemberUiState"
           },
@@ -30602,7 +30622,8 @@
           "workspace",
           "member",
           "workspaces",
-          "requiredLegalDocuments"
+          "requiredLegalDocuments",
+          "session"
         ],
         "additionalProperties": false
       },
@@ -30689,6 +30710,9 @@
             "minLength": 1,
             "maxLength": 128,
             "writeOnly": true
+          },
+          "remember": {
+            "type": "boolean"
           },
           "workspaceId": {
             "type": "string",

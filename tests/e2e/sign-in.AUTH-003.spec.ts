@@ -113,6 +113,11 @@ async function keyboardSignIn(
   await expect(page.getByLabel("Password")).toBeFocused();
   await page.keyboard.type(password);
   await page.keyboard.press("Tab");
+  // REL-136: the device is remembered unless the reader clears the box.
+  const keepSignedIn = page.getByLabel("Keep me signed in on this device");
+  await expect(keepSignedIn).toBeFocused();
+  await expect(keepSignedIn).toBeChecked();
+  await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Sign in" })).toBeFocused();
   await page.keyboard.press("Enter");
 }

@@ -60,7 +60,19 @@ export interface AuthenticatedSession {
   readonly token: string;
 }
 
+/**
+ * Who a session token belongs to, and what is known of the session itself.
+ *
+ * `expiresAt` is the expiry after this read, so a remembered session that this
+ * very read slid reports the new one with `renewed` true, and the transport
+ * re-issues the cookie with the matching lifetime (REL-136). `remembered` is
+ * derived from the row, not stored: see `isRememberedSession`.
+ */
 export interface SessionPrincipal {
+  readonly createdAt: Date;
+  readonly expiresAt: Date;
+  readonly remembered: boolean;
+  readonly renewed: boolean;
   readonly userId: string;
 }
 
@@ -85,6 +97,8 @@ export interface IdentityAuthenticationFacade {
     command: AuthenticationClient & {
       readonly credentialVersion?: Date | null;
       readonly previousToken?: string;
+      /** Keep this device signed in for fourteen days, sliding (REL-136). */
+      readonly remember?: boolean;
       readonly transaction: IdentityTransaction;
       readonly userId: string;
     },

@@ -62,6 +62,39 @@ function captureInvitationHandoff(): {
   return { active: Boolean(token) || marker, ...(token ? { token } : {}) };
 }
 
+/**
+ * The "keep me signed in" choice, carried across the page change to the
+ * second-factor step (REL-136): the pending challenge stores no choice, so the
+ * factor request sends it again. It lives for the one tab only, and storage
+ * that is blocked simply loses it, which means the twelve-hour session.
+ */
+const REMEMBER_KEY = "kinship.signin.remember";
+
+function keepRememberChoice(remember: boolean): void {
+  try {
+    sessionStorage.setItem(REMEMBER_KEY, remember ? "1" : "0");
+  } catch {
+    // Blocked storage: the factor step falls back to the default session.
+  }
+}
+
+function takeRememberChoice(): boolean | undefined {
+  try {
+    const stored = sessionStorage.getItem(REMEMBER_KEY);
+    return stored === "1" ? true : stored === "0" ? false : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function dropRememberChoice(): void {
+  try {
+    sessionStorage.removeItem(REMEMBER_KEY);
+  } catch {
+    // Nothing to clean up if storage is blocked.
+  }
+}
+
 export function mountSignIn(
   form: HTMLFormElement,
   navigate: Navigate = browserNavigate,
@@ -69,6 +102,14 @@ export function mountSignIn(
   const ui = formUi(form);
   if (!ui) return;
   let invitation = captureInvitationHandoff();
+  // An invitation signs in to accept it; the session that follows is the
+  // default one, so the choice is not offered there.
+  if (invitation.active) {
+    form.querySelector<HTMLElement>(".remember-device")?.setAttribute(
+      "hidden",
+      "",
+    );
+  }
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     begin(ui, "Checking your credentials securely…");
@@ -78,13 +119,18 @@ export function mountSignIn(
         email: String(data.get("email") ?? "").trim().toLowerCase(),
         password: String(data.get("password") ?? ""),
       };
+      // A checked box is present in the form data, an unchecked one is not.
+      const remember = data.has("remember");
       const result = invitation.active
         ? await authenticateWorkspaceInvitation({
           ...credentials,
           ...(invitation.token ? { token: invitation.token } : {}),
         })
-        : await signIn(credentials);
+        : await signIn({ ...credentials, remember });
       if (result.ok) {
+        if (!invitation.active && result.value.status === "mfa-required") {
+          keepRememberChoice(remember);
+        }
         const next = invitation.active
           ? result.value.status === "mfa-required"
             ? "/auth/mfa#invitation"
@@ -128,8 +174,9 @@ export function mountMfa(
     try {
       const result = invitation.active
         ? await completeWorkspaceInvitationMfa(factor)
-        : await completeMfa(factor);
+        : await completeMfa(factor, undefined, takeRememberChoice());
       if (result.ok) {
+        dropRememberChoice();
         const next = invitation.active ? "/invite/continue" : result.value.next;
         invitation = { active: false };
         clearSessionCache();

@@ -91,10 +91,10 @@ describe("AUTH-004 security sessions", () => {
     expect(rows.map((row) => row.querySelector("strong")?.textContent))
       .toEqual(["Firefox", "This session", "Browser session"]);
     expect(rows[0]!.querySelector("small")?.textContent).toBe(
-      "Last active Aug 15, 2026, 10:00 AM · 192.0.2.10",
+      "Last active Aug 15, 2026, 10:00 AM · Signed in until Aug 15, 2026, 8:00 PM · 192.0.2.10",
     );
     expect(rows[1]!.querySelector("small")?.textContent).toBe(
-      "Last active Aug 15, 2026, 10:00 AM",
+      "Last active Aug 15, 2026, 10:00 AM · Signed in until Aug 15, 2026, 8:00 PM",
     );
     await expectNoAxeViolations(document.body);
     const revoke = within(rows[0]!).getByRole<HTMLButtonElement>("button", {

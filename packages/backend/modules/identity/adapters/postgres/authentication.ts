@@ -13,7 +13,12 @@ import type {
 } from "../../ports/authentication.ts";
 import type { IdentityTransaction } from "../../ports/context.ts";
 import type { PasswordHasher } from "../../ports/security.ts";
-import { MFA_CHALLENGE_MILLISECONDS } from "../../domain/session_rules.ts";
+import {
+  isRememberedSession,
+  MFA_CHALLENGE_MILLISECONDS,
+  newSessionExpiry,
+  slidSessionExpiry,
+} from "../../domain/session_rules.ts";
 import { SecureTokenService } from "../crypto/secure_tokens.ts";
 import { AesGcmMfaSecretBox, verifyTotp } from "../crypto/totp.ts";
 
@@ -333,13 +338,14 @@ export class PostgresIdentityAuthentication
     readonly credentialVersion?: Date | null;
     readonly ipAddress?: string;
     readonly previousToken?: string;
+    readonly remember?: boolean;
     readonly transaction: IdentityTransaction;
     readonly userAgent?: string;
     readonly userId: string;
   }): Promise<AuthenticatedSession> {
     const database = databaseFromSession(command.transaction);
     const now = this.clock.now();
-    const expiresAt = new Date(now.getTime() + 12 * 60 * 60_000);
+    const expiresAt = newSessionExpiry(now, command.remember === true);
     const session = await this.tokens.create();
     const sessionHash = await this.#sessionHash(session.raw);
     const credential = await sql<{
@@ -432,10 +438,13 @@ export class PostgresIdentityAuthentication
       : this.database;
     const presenceStaleBefore = new Date(now.getTime() - 60_000);
     const result = await sql<{
+      readonly createdAt: Date;
+      readonly expiresAt: Date;
       readonly presenceStale: boolean;
       readonly userId: string;
     }>`
       select u.id::text as "userId",
+        s.created_at as "createdAt", s.expires_at as "expiresAt",
         s.last_seen_at < ${presenceStaleBefore} as "presenceStale"
       from crm.user_sessions s join crm.users u on u.id = s.user_id
       where s.session_hash = ${hash} and s.revoked_at is null
@@ -449,18 +458,56 @@ export class PostgresIdentityAuthentication
     `.execute(database);
     const principal = result.rows[0];
     if (!principal) return undefined;
+    const session = {
+      createdAt: new Date(principal.createdAt),
+      expiresAt: new Date(principal.expiresAt),
+    };
+    const remembered = isRememberedSession(session);
     // A read only records presence, so it neither locks the session nor
     // writes it more than once a minute; revocation is decided by the
     // predicate above on every request (AUD-K2). The update keeps its own
     // guards, so a revocation that lands in between is never overwritten.
-    if (principal.presenceStale) {
+    if (!principal.presenceStale) {
+      return {
+        ...session,
+        remembered,
+        renewed: false,
+        userId: principal.userId,
+      };
+    }
+    // A remembered session's expiry slides in the same write, and only when it
+    // would move by at least an hour, so a busy session adds no write of its
+    // own and writes its expiry about once an hour (REL-136). The extra guards
+    // keep an expired or revoked session from being revived by a late slide.
+    const slid = slidSessionExpiry({ ...session, now });
+    if (!slid) {
       await sql`
         update crm.user_sessions set last_seen_at = ${now}
         where session_hash = ${hash} and purpose = 'authenticated'
           and revoked_at is null and last_seen_at < ${presenceStaleBefore}
       `.execute(database);
+      return {
+        ...session,
+        remembered,
+        renewed: false,
+        userId: principal.userId,
+      };
     }
-    return { userId: principal.userId };
+    const renewed = await sql<{ readonly id: string }>`
+      update crm.user_sessions set last_seen_at = ${now}, expires_at = ${slid}
+      where session_hash = ${hash} and purpose = 'authenticated'
+        and revoked_at is null and last_seen_at < ${presenceStaleBefore}
+        and expires_at > ${now} and expires_at < ${slid}
+      returning id::text
+    `.execute(database);
+    const moved = renewed.rows.length === 1;
+    return {
+      createdAt: session.createdAt,
+      expiresAt: moved ? slid : session.expiresAt,
+      remembered,
+      renewed: moved,
+      userId: principal.userId,
+    };
   }
 
   async revokeSession(command: {

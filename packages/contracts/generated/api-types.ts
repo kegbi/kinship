@@ -3620,6 +3620,7 @@ export interface components {
         };
         readonly MfaInput: {
             readonly factor: string;
+            readonly remember?: boolean;
             /** Format: uuid */
             readonly workspaceId?: string;
         };
@@ -4979,6 +4980,11 @@ export interface components {
             readonly member: components["schemas"]["AuthenticatedMember"];
             readonly workspaces: readonly components["schemas"]["AuthenticatedWorkspace"][];
             readonly requiredLegalDocuments: readonly components["schemas"]["LegalDocument"][];
+            readonly session: {
+                /** Format: date-time */
+                readonly expiresAt: string;
+                readonly remembered: boolean;
+            };
             readonly uiState?: components["schemas"]["MemberUiState"];
             readonly preferences?: components["schemas"]["ResolvedMemberPreferences"];
         };
@@ -5008,6 +5014,7 @@ export interface components {
             /** Format: email */
             readonly email: string;
             readonly password: string;
+            readonly remember?: boolean;
             /** Format: uuid */
             readonly workspaceId?: string;
         };

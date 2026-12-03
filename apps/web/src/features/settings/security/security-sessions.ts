@@ -61,12 +61,17 @@ export function sessionsReducer(
   }
 }
 
-/** The line under a session's name: when it was last active, and where. */
+/**
+ * The line under a session's name: when it was last active, until when it
+ * stays signed in (a remembered session's moves while it is used, REL-136),
+ * and where.
+ */
 export function sessionDetail(
   session: MemberSession,
   lastActive: string,
+  signedInUntil: string,
 ): string {
-  return `Last active ${lastActive}${
+  return `Last active ${lastActive} · Signed in until ${signedInUntil}${
     session.ipAddress ? ` · ${session.ipAddress}` : ""
   }`;
 }

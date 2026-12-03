@@ -37,9 +37,24 @@ export interface TestWorkspaceActor extends TestActor {
   readonly workspaceName: string;
 }
 
+/** The session a hand-built resolution arrived on: twelve hours, not remembered. */
+export const TEST_SESSION = {
+  createdAt: new Date("2026-08-14T08:00:00.000Z"),
+  expiresAt: new Date("2026-08-14T20:00:00.000Z"),
+  remembered: false,
+  renewed: false,
+} as const;
+
 /** A resolved session: the active workspace plus what else it may reach. */
 export interface TestSessionActor extends TestWorkspaceActor {
   readonly accessibleWorkspaces: readonly TestWorkspaceActor[];
+  /** The session the request arrived on (REL-136). */
+  readonly session: {
+    readonly createdAt: Date;
+    readonly expiresAt: Date;
+    readonly remembered: boolean;
+    readonly renewed: boolean;
+  };
 }
 
 /** A person as the suites' person literals spell one. */
@@ -115,6 +130,12 @@ export function sessionActor(
 ): TestSessionActor {
   return {
     accessibleWorkspaces: [],
+    session: {
+      createdAt: new Date("2026-08-14T08:00:00.000Z"),
+      expiresAt: new Date("2026-08-14T20:00:00.000Z"),
+      remembered: false,
+      renewed: false,
+    },
     ...workspaceActor(),
     ...overrides,
   };

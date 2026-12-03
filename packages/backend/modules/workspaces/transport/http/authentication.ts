@@ -377,6 +377,9 @@ export function createAuthenticationRoutes(
         email: parsed.data.email,
         password: parsed.data.password,
         ...(previousSessionToken ? { previousSessionToken } : {}),
+        ...(parsed.data.remember === undefined
+          ? {}
+          : { remember: parsed.data.remember }),
         ...(parsed.data.workspaceId
           ? { requestedWorkspaceId: parsed.data.workspaceId }
           : {}),
@@ -446,6 +449,9 @@ export function createAuthenticationRoutes(
         challengeToken,
         factor: parsed.data.factor,
         ...(previousSessionToken ? { previousSessionToken } : {}),
+        ...(parsed.data.remember === undefined
+          ? {}
+          : { remember: parsed.data.remember }),
         ...(parsed.data.workspaceId
           ? { requestedWorkspaceId: parsed.data.workspaceId }
           : {}),
@@ -541,6 +547,10 @@ export function createAuthenticationRoutes(
       principal: { userId: resolved.userId },
       member: { id: resolved.memberId, role: resolved.role },
       requiredLegalDocuments: requirements.documents,
+      session: {
+        expiresAt: resolved.session.expiresAt.toISOString(),
+        remembered: resolved.session.remembered,
+      },
       ...(memberState?.status === "ready"
         ? {
           uiState: memberState.uiState,
