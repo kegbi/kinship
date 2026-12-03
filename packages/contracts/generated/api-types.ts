@@ -2368,6 +2368,7 @@ export interface components {
             /** Format: date-time */
             readonly expiresAt?: string;
             readonly name: string;
+            readonly password?: string;
             readonly scopes: readonly ("people:read" | "people:profile:read" | "relationships:read" | "tasks:read" | "tasks:create" | "tasks:write" | "interactions:create" | "people:write" | "people:delete" | "people:merge" | "relationships:write" | "interactions:read" | "interactions:write" | "reminders:read" | "reminders:write" | "journal:read" | "journal:write" | "gifts:read" | "gifts:write" | "files:read" | "files:write" | "search:read" | "today:read" | "vocabularies:read" | "vocabularies:write")[];
         };
         readonly ApiTokenCreated: {
@@ -2934,6 +2935,7 @@ export interface components {
         };
         readonly ExportRequest: {
             readonly format?: components["schemas"]["ExportFormat"];
+            readonly password?: string;
         };
         readonly ExportSummary: {
             /** Format: date-time */
@@ -4315,11 +4317,11 @@ export interface components {
         };
         readonly PersonalIdentityDeletionInput: {
             readonly confirmation: string;
-            readonly password: string;
+            readonly password?: string;
         };
         readonly PersonalLifecycleConfirmation: {
             readonly confirmation: string;
-            readonly password: string;
+            readonly password?: string;
         };
         readonly PersonalLifecyclePreview: {
             readonly activeSessionCount: number;
@@ -4983,6 +4985,8 @@ export interface components {
             readonly session: {
                 /** Format: date-time */
                 readonly expiresAt: string;
+                /** Format: date-time */
+                readonly recentlyAuthenticatedUntil: string;
                 readonly remembered: boolean;
             };
             readonly uiState?: components["schemas"]["MemberUiState"];
@@ -5368,7 +5372,7 @@ export interface components {
         readonly WorkspaceLifecycleConfirmation: {
             readonly confirmation: string;
             readonly impactToken: string;
-            readonly password: string;
+            readonly password?: string;
         };
         readonly WorkspaceLifecyclePreview: {
             readonly activeSessionCount: number;
@@ -6018,6 +6022,17 @@ export interface operations {
             /** @description RFC 9457 problem details */
             readonly 415: {
                 headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description RFC 9457 problem details */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds before another current-password attempt. */
+                    readonly "Retry-After"?: number;
                     readonly [name: string]: unknown;
                 };
                 content: {
@@ -15054,6 +15069,17 @@ export interface operations {
                 };
             };
             /** @description RFC 9457 problem details */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds before another current-password attempt. */
+                    readonly "Retry-After"?: number;
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description RFC 9457 problem details */
             readonly 503: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -15978,6 +16004,8 @@ export interface operations {
             /** @description RFC 9457 problem details */
             readonly 429: {
                 headers: {
+                    /** @description Seconds before another current-password attempt. */
+                    readonly "Retry-After"?: number;
                     readonly [name: string]: unknown;
                 };
                 content: {
@@ -16070,6 +16098,8 @@ export interface operations {
             /** @description RFC 9457 problem details */
             readonly 429: {
                 headers: {
+                    /** @description Seconds before another current-password attempt. */
+                    readonly "Retry-After"?: number;
                     readonly [name: string]: unknown;
                 };
                 content: {

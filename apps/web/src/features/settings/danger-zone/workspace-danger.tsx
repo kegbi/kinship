@@ -32,6 +32,11 @@ import {
 } from "../shared/context.ts";
 import { useHeldSubmit } from "../shared/hooks.ts";
 import {
+  enteredPassword,
+  isReauthenticationRequired,
+} from "../shared/reauthentication.ts";
+import { StepUpPassword } from "../shared/step-up-password.tsx";
+import {
   countLabel,
   type DangerAction,
   dangerReducer,
@@ -54,12 +59,19 @@ export function WorkspaceDanger(
 
   const first = useEffectEvent(async () => {
     const answer = await request(async () => {
-      const context = await resolveSettingsContext();
+      const context = await resolveSettingsContext({ stepUp: true });
       if (context?.role !== "owner") return { ok: true, value: undefined };
       const { workspaceId } = context;
       const loaded = await getWorkspaceLifecyclePreview(workspaceId);
       return loaded.ok
-        ? { ok: true, value: { preview: loaded.value, workspaceId } }
+        ? {
+          ok: true,
+          value: {
+            passwordRequired: context.passwordRequired === true,
+            preview: loaded.value,
+            workspaceId,
+          },
+        }
         : loaded;
     });
     if (!answer) return;
@@ -93,7 +105,7 @@ export function WorkspaceDanger(
     const command = {
       confirmation: field(form, "confirmation"),
       impactToken: preview.impactToken,
-      password: field(form, "password"),
+      ...enteredPassword(form),
     };
     const result = await settle<{
       readonly cleanupStatus: "pending" | "complete";
@@ -107,6 +119,9 @@ export function WorkspaceDanger(
     if (result.status !== "ready" || !result.data) {
       dispatch({
         message: result.problem?.detail ?? "The workspace was not changed.",
+        ...(isReauthenticationRequired(result.problem)
+          ? { passwordRequired: true }
+          : {}),
         type: "refused",
       });
       return;
@@ -168,6 +183,7 @@ export function WorkspaceDanger(
           hidden={withdrawn}
           label="Reset confirmation"
           onSubmit={submitReset}
+          passwordRequired={state.passwordRequired}
           submit="Reset workspace data"
         />
       </section>
@@ -186,6 +202,7 @@ export function WorkspaceDanger(
           hidden={withdrawn}
           label="Deletion confirmation"
           onSubmit={submitDelete}
+          passwordRequired={state.passwordRequired}
           submit="Delete workspace"
         />
       </section>
@@ -203,6 +220,7 @@ function DangerForm(
     readonly disabled: boolean;
     readonly hidden: boolean;
     readonly onSubmit: (event: SyntheticEvent<HTMLFormElement>) => void;
+    readonly passwordRequired: boolean;
   },
 ) {
   return (
@@ -228,15 +246,7 @@ function DangerForm(
           required
         />
       </label>
-      <label>
-        Current password<input
-          autoComplete="current-password"
-          maxLength={1024}
-          name="password"
-          required
-          type="password"
-        />
-      </label>
+      <StepUpPassword required={props.passwordRequired} />
       <button
         className={buttonVariants({ variant: "destructive" })}
         disabled={props.disabled}

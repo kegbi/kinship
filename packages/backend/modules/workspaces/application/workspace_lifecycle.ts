@@ -46,10 +46,18 @@ import {
 
 export { createWorkspaceCleanupReconciler };
 
+/**
+ * `recentlyAuthenticated` is the transport's word that the session was
+ * created less than three hours ago (REL-137): signing in counted as the
+ * password, so none is asked for or verified. Without it the current password
+ * is required, and a request that carries none is turned away, recorded and
+ * uncounted, as a request for it.
+ */
 type LifecycleInput = {
   readonly confirmation: string;
   readonly impactToken: string;
-  readonly password: string;
+  readonly password?: string;
+  readonly recentlyAuthenticated?: boolean;
 };
 
 type WorkspaceLifecycleMutationResult =
@@ -129,49 +137,57 @@ export function createWorkspaceLifecycle(
           await record("forbidden", occurredAt, transaction);
           return { status: "forbidden" as const };
         }
-        const admission = await dependencies.attemptBudget.reserve({
-          clientAddress: request.clientAddress,
-          occurredAt,
-          scope: "password",
-          subject: actor.userId,
-        });
-        reservationId = admission.reservationId;
-        if (admission.status === "rate-limited") {
-          await recordAuthenticationFailure(occurredAt, transaction);
-          await record("rate-limited", occurredAt, transaction);
+        if (input.recentlyAuthenticated) {
+          // Inside the grace nothing is verified and nothing is counted.
+          authenticated = true;
+        } else if (input.password === undefined) {
+          await record("reauthentication-required", occurredAt, transaction);
+          return { status: "reauthentication-required" as const };
+        } else {
+          const admission = await dependencies.attemptBudget.reserve({
+            clientAddress: request.clientAddress,
+            occurredAt,
+            scope: "password",
+            subject: actor.userId,
+          });
+          reservationId = admission.reservationId;
+          if (admission.status === "rate-limited") {
+            await recordAuthenticationFailure(occurredAt, transaction);
+            await record("rate-limited", occurredAt, transaction);
+            await dependencies.attemptBudget.finalize({
+              reservationId: admission.reservationId,
+              statusCode: 429,
+              transaction,
+            });
+            return {
+              retryAfterSeconds: admission.retryAfterSeconds,
+              status: "rate-limited" as const,
+            };
+          }
+          if (
+            !await dependencies.identity.verifyPassword({
+              password: input.password,
+              transaction,
+              userId: actor.userId,
+            })
+          ) {
+            await recordAuthenticationFailure(occurredAt, transaction);
+            await record("reauthentication-required", occurredAt, transaction);
+            await dependencies.attemptBudget.finalize({
+              reservationId: admission.reservationId,
+              statusCode: 401,
+              transaction,
+            });
+            return { status: "reauthentication-required" as const };
+          }
+          authenticated = true;
           await dependencies.attemptBudget.finalize({
             reservationId: admission.reservationId,
-            statusCode: 429,
-            transaction,
-          });
-          return {
-            retryAfterSeconds: admission.retryAfterSeconds,
-            status: "rate-limited" as const,
-          };
-        }
-        if (
-          !await dependencies.identity.verifyPassword({
-            password: input.password,
+            statusCode: 200,
             transaction,
             userId: actor.userId,
-          })
-        ) {
-          await recordAuthenticationFailure(occurredAt, transaction);
-          await record("reauthentication-required", occurredAt, transaction);
-          await dependencies.attemptBudget.finalize({
-            reservationId: admission.reservationId,
-            statusCode: 401,
-            transaction,
           });
-          return { status: "reauthentication-required" as const };
         }
-        authenticated = true;
-        await dependencies.attemptBudget.finalize({
-          reservationId: admission.reservationId,
-          statusCode: 200,
-          transaction,
-          userId: actor.userId,
-        });
         const current = await inspect(actor, transaction, true);
         if (!current) {
           await record("forbidden", occurredAt, transaction);

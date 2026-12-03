@@ -30,6 +30,25 @@ export const SESSION_REMEMBERED_CAP_MILLISECONDS = 30 * DAY;
  */
 export const SESSION_SLIDE_MINIMUM_MILLISECONDS = HOUR;
 
+/**
+ * How long a session counts as having just authenticated (REL-137). A
+ * sensitive action on a session younger than this needs no password; on an
+ * older one it needs the current password, which rotates the session so the
+ * next three hours need none. It counts from `created_at`, never from use, so
+ * a remembered session that slides for a month is still asked.
+ */
+export const RECENT_AUTHENTICATION_MILLISECONDS = 3 * HOUR;
+
+/** When a session stops counting as having just authenticated. */
+export function recentlyAuthenticatedUntil(createdAt: Date): Date {
+  return new Date(createdAt.getTime() + RECENT_AUTHENTICATION_MILLISECONDS);
+}
+
+/** Whether a session created at `createdAt` has just authenticated at `now`. */
+export function isRecentlyAuthenticated(createdAt: Date, now: Date): boolean {
+  return now.getTime() < recentlyAuthenticatedUntil(createdAt).getTime();
+}
+
 /** The expiry a session is created with (REL-136). */
 export function newSessionExpiry(now: Date, remember: boolean): Date {
   return new Date(

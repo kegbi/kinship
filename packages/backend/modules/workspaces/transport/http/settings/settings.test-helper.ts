@@ -113,7 +113,9 @@ export function services(
       completeMfa: () => Promise.resolve({ status: "challenge-expired" }),
       establishVerifiedEntry: () =>
         Promise.resolve({ status: "membership-inactive" }),
+      reauthenticate: () => Promise.resolve({ status: "invalid" }),
       resolve: () => Promise.resolve(actor),
+      rotateSession: () => Promise.resolve(undefined),
       signIn: () => Promise.resolve({ status: "invalid-credentials" }),
       signOut: () => Promise.resolve(true),
     },

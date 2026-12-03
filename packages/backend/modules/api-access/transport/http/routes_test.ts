@@ -6,6 +6,7 @@ import {
   assertStatus,
 } from "../../../../testing/assert.ts";
 import * as fixtures from "../../../../testing/fixtures.ts";
+import type { ReauthenticationResult } from "../../../../../http-kit/reauthentication.ts";
 
 const owner = fixtures.sessionActor({
   memberId: fixtures.uuid(1),
@@ -75,11 +76,174 @@ function fixture(role: "owner" | "member" = "owner") {
     },
     browserSecurity: { origin: "http://localhost", secureCookie: false },
     protectedSessions: {
+      reauthenticate: () => Promise.resolve({ status: "invalid" }),
       resolve: () => Promise.resolve({ ...owner, role }),
     },
   };
   return { calls, routes: createApiTokenRoutes(services), services };
 }
+
+/** A token-creation request on a session inside, or past, the grace. */
+async function createWithGrace(
+  recentlyAuthenticated: boolean,
+  reauthenticated: ReauthenticationResult,
+  body: Record<string, unknown> = {},
+) {
+  const { calls, services } = fixture();
+  const asked: string[] = [];
+  const routes = createApiTokenRoutes({
+    ...services,
+    protectedSessions: {
+      reauthenticate: (command) => {
+        asked.push(command.password);
+        return Promise.resolve(reauthenticated);
+      },
+      resolve: () =>
+        Promise.resolve({
+          ...owner,
+          session: { ...owner.session, recentlyAuthenticated },
+        }),
+    },
+  });
+  const response = await routes.request(
+    "http://localhost/api/v1/settings/api-tokens",
+    {
+      body: JSON.stringify({
+        name: "Desktop",
+        scopes: ["people:read"],
+        ...body,
+      }),
+      headers: {
+        "content-type": "application/json",
+        cookie: "kinship_session=old-token",
+        origin: "http://localhost",
+      },
+      method: "POST",
+    },
+  );
+  return { asked, calls, response };
+}
+
+Deno.test("[REL-137] creating a token inside the grace needs no password", async () => {
+  const { asked, calls, response } = await createWithGrace(true, {
+    status: "invalid",
+  });
+  assertStatus(response, 201);
+  assertEquals(calls, ["create:people:read"]);
+  assertEquals(asked, [], "nothing was verified");
+  assertEquals(response.headers.getSetCookie(), [], "and no cookie moved");
+});
+
+Deno.test("[REL-137] creating a token past the grace asks for the password and creates nothing", async () => {
+  const { asked, calls, response } = await createWithGrace(false, {
+    status: "invalid",
+  });
+  assertStatus(response, 403);
+  const body = await response.json() as { readonly code: string };
+  assertEquals(body.code, "reauthentication_required");
+  assertEquals(calls, [], "no token was minted");
+  assertEquals(asked, [], "nothing was verified without a password");
+});
+
+Deno.test("[REL-137] a correct password past the grace creates the token and rotates the session", async () => {
+  const { asked, calls, response } = await createWithGrace(
+    false,
+    {
+      expiresAt: new Date(Date.now() + 12 * 3_600_000),
+      sessionToken: "rotated-token",
+      status: "rotated",
+    },
+    { password: "correct horse battery staple" },
+  );
+  assertStatus(response, 201);
+  assertEquals(calls, ["create:people:read"]);
+  assertEquals(asked, ["correct horse battery staple"]);
+  assert(
+    (response.headers.getSetCookie()[0] ?? "").startsWith(
+      "kinship_session=rotated-token;",
+    ),
+    "the browser holds the new session",
+  );
+});
+
+Deno.test("[REL-137] a wrong or throttled password creates nothing", async () => {
+  for (
+    const [answer, status] of [
+      [{ status: "invalid" as const }, 403],
+      [{ retryAfterSeconds: 9, status: "rate-limited" as const }, 429],
+    ] as const
+  ) {
+    const { calls, response } = await createWithGrace(false, answer, {
+      password: "guess",
+    });
+    assertStatus(response, status);
+    assertEquals(calls, [], "no token was minted");
+  }
+});
+
+Deno.test("[REL-137] a member past the grace is refused for their role before any password is asked or checked", async () => {
+  const { calls, services } = fixture("member");
+  const asked: string[] = [];
+  const routes = createApiTokenRoutes({
+    ...services,
+    apiTokens: {
+      ...services.apiTokens,
+      create: () => {
+        calls.push("create");
+        return Promise.resolve({ status: "forbidden" });
+      },
+    },
+    protectedSessions: {
+      reauthenticate: (command) => {
+        asked.push(command.password);
+        return Promise.resolve({ status: "invalid" });
+      },
+      resolve: () =>
+        Promise.resolve({
+          ...owner,
+          role: "member",
+          session: { ...owner.session, recentlyAuthenticated: false },
+        }),
+    },
+  });
+  const response = await routes.request(
+    "http://localhost/api/v1/settings/api-tokens",
+    {
+      body: JSON.stringify({
+        name: "Desktop",
+        password: "guess",
+        scopes: ["people:read"],
+      }),
+      headers: {
+        "content-type": "application/json",
+        cookie: "kinship_session=old-token",
+        origin: "http://localhost",
+      },
+      method: "POST",
+    },
+  );
+  assertStatus(response, 403);
+  assertEquals(asked, [], "the role decision comes before the password");
+  assertEquals(calls, ["create"], "the use case decided it");
+});
+
+Deno.test("[REL-137] a personal token cannot create a token, with or without a session", async () => {
+  const { calls, routes } = fixture();
+  const response = await routes.request(
+    "http://localhost/api/v1/settings/api-tokens",
+    {
+      body: JSON.stringify({ name: "Escalate", scopes: ["people:read"] }),
+      headers: {
+        authorization: "Bearer agent",
+        "content-type": "application/json",
+        origin: "http://localhost",
+      },
+      method: "POST",
+    },
+  );
+  assertStatus(response, 401);
+  assertEquals(calls, [], "the route is session-only");
+});
 
 Deno.test("API-001 HTTP requires origin, accepted scopes, and admin membership", async () => {
   const ownerFixture = fixture();

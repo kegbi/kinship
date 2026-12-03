@@ -63,6 +63,23 @@ const OVERRIDES: Readonly<
   updateConversation: { body: { expectedUpdatedAt: INSTANT, title: "Ada" } },
   updateGift: { body: { expectedUpdatedAt: INSTANT, name: "Ada" } },
   updateDebt: { body: { expectedUpdatedAt: INSTANT, reason: "Ada" } },
+  // The password is optional inside the three-hour grace (REL-137), so the
+  // sampler omits it; the matrix probe sends it, past the grace, so the
+  // owner's request reaches the step-up these routes audit.
+  deleteWorkspace: {
+    body: {
+      confirmation: "sample",
+      impactToken: "a".repeat(64),
+      password: "sample",
+    },
+  },
+  resetWorkspace: {
+    body: {
+      confirmation: "sample",
+      impactToken: "a".repeat(64),
+      password: "sample",
+    },
+  },
   // Unions the sampler cannot choose a member of on its own.
   updatePersonalizationEntry: {
     body: { expectedUpdatedAt: INSTANT, name: "Ada" },

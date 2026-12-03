@@ -38,6 +38,19 @@ export function sqlLiteral(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
 
+/**
+ * Makes every live session of `email` look `hours` older (REL-137): a session
+ * created less than three hours ago has just authenticated, so the sensitive
+ * forms draw no "Current password" field until it is older than that.
+ */
+export function ageSessions(email: string, hours: number): void {
+  database(
+    `update crm.user_sessions set created_at = created_at - interval '${hours} hours', expires_at = expires_at - interval '${hours} hours' where purpose = 'authenticated' and revoked_at is null and user_id = (select id from crm.users where email = ${
+      sqlLiteral(email)
+    })`,
+  );
+}
+
 /** Executes `statement` and discards its output. */
 export function databaseSql(statement: string): void {
   withExecRetry(() =>

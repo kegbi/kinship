@@ -4,6 +4,7 @@ import {
   type WorkspaceLifecycleHttpServices,
 } from "./workspace_lifecycle.ts";
 import { assert, assertStatus } from "../../../../testing/assert.ts";
+import { TEST_SESSION } from "../../../../testing/fixtures.ts";
 
 const impactToken = "a".repeat(64);
 const headers = {
@@ -13,10 +14,18 @@ const headers = {
   "X-Workspace-Id": "00000000-0000-4000-8000-000000000101",
 };
 
-function fixture(status: string = "ready", resolved = true) {
+function fixture(
+  status: string = "ready",
+  resolved = true,
+  /** Fills with each lifecycle input; `false` puts the session past the grace. */
+  spy: { inputs: unknown[]; recentlyAuthenticated?: boolean } = {
+    inputs: [],
+  },
+) {
   const lifecycle = {
-    deleteWorkspace: () =>
-      Promise.resolve(
+    deleteWorkspace: (_actor: unknown, input: unknown) => {
+      spy.inputs.push(input);
+      return Promise.resolve(
         status === "ready"
           ? {
             cleanupStatus: "pending",
@@ -25,7 +34,8 @@ function fixture(status: string = "ready", resolved = true) {
           : status === "rate-limited"
           ? { retryAfterSeconds: 17, status }
           : { status },
-      ),
+      );
+    },
     preview: () =>
       Promise.resolve(
         status === "ready"
@@ -64,15 +74,17 @@ function fixture(status: string = "ready", resolved = true) {
       ),
     reconcilePendingCleanup: () =>
       Promise.resolve({ completed: 0, inspected: 0 }),
-    resetWorkspace: () =>
-      Promise.resolve(
+    resetWorkspace: (_actor: unknown, input: unknown) => {
+      spy.inputs.push(input);
+      return Promise.resolve(
         status === "ready"
           ? {
             cleanupStatus: "complete",
             status: "reset",
           }
           : { status },
-      ),
+      );
+    },
   };
   const app = new Hono();
   app.route(
@@ -89,6 +101,10 @@ function fixture(status: string = "ready", resolved = true) {
               ? {
                 memberId: "00000000-0000-4000-8000-000000000011",
                 role: "owner",
+                session: {
+                  ...TEST_SESSION,
+                  recentlyAuthenticated: spy.recentlyAuthenticated ?? true,
+                },
                 userId: "00000000-0000-4000-8000-000000000001",
                 workspaceId: "00000000-0000-4000-8000-000000000101",
                 workspaceName: "Family",
@@ -101,6 +117,73 @@ function fixture(status: string = "ready", resolved = true) {
   );
   return app;
 }
+
+Deno.test("[REL-137] each danger-zone write tells its use case whether the session has just authenticated", async () => {
+  for (const recentlyAuthenticated of [true, false]) {
+    const spy = { inputs: [] as unknown[], recentlyAuthenticated };
+    const app = fixture("ready", true, spy);
+    for (const [method, confirmation] of [["POST", "RESET Family"]] as const) {
+      await app.request("/api/v1/settings/workspace-lifecycle/reset", {
+        body: JSON.stringify({
+          confirmation,
+          impactToken,
+          ...(recentlyAuthenticated ? {} : { password: "correct" }),
+        }),
+        headers,
+        method,
+      });
+    }
+    await app.request("/api/v1/settings/workspace-lifecycle", {
+      body: JSON.stringify({
+        confirmation: "DELETE Family",
+        impactToken,
+        ...(recentlyAuthenticated ? {} : { password: "correct" }),
+      }),
+      headers,
+      method: "DELETE",
+    });
+    assert(
+      spy.inputs.length === 2 &&
+        spy.inputs.every((input) =>
+          (input as { recentlyAuthenticated?: boolean })
+            .recentlyAuthenticated === recentlyAuthenticated
+        ),
+      `the flag follows the session (${recentlyAuthenticated}): ${
+        JSON.stringify(spy.inputs)
+      }`,
+    );
+    assert(
+      spy.inputs.every((input) =>
+        recentlyAuthenticated
+          ? !("password" in (input as object))
+          : (input as { password?: string }).password === "correct"
+      ),
+      "a password is passed on only when the request carried one",
+    );
+  }
+});
+
+Deno.test("[REL-137] a stale session without a password is asked for one, not told it expired", async () => {
+  const app = fixture("reauthentication-required", true, {
+    inputs: [],
+    recentlyAuthenticated: false,
+  });
+  for (
+    const [path, method, confirmation] of [
+      ["/api/v1/settings/workspace-lifecycle/reset", "POST", "RESET Family"],
+      ["/api/v1/settings/workspace-lifecycle", "DELETE", "DELETE Family"],
+    ] as const
+  ) {
+    const response = await app.request(path, {
+      body: JSON.stringify({ confirmation, impactToken }),
+      headers,
+      method,
+    });
+    assertStatus(response, 403, `${method} asks for a password`);
+    const body = await response.json() as { readonly code: string };
+    assert(body.code === "reauthentication_required", "stable problem type");
+  }
+});
 
 Deno.test("WORKSPACE-002 API exposes private impact and destructive session effects", async () => {
   const app = fixture();

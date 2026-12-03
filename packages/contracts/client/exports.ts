@@ -23,11 +23,20 @@ export function listExports(
 export function createWorkspaceExport(
   workspaceId?: string,
   format?: ExportFormat,
+  /** The current password, once the session is past the three-hour grace. */
+  password?: string,
 ): Promise<ApiResult<ExportSummary>> {
   return request("/api/v1/exports", {
     method: "POST",
     headers: workspaceHeader(workspaceId),
-    ...(format ? { body: JSON.stringify({ format }) } : {}),
+    ...(format || password
+      ? {
+        body: JSON.stringify({
+          ...(format ? { format } : {}),
+          ...(password ? { password } : {}),
+        }),
+      }
+      : {}),
   });
 }
 

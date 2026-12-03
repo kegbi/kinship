@@ -34,6 +34,7 @@ import {
   type FailureTable,
 } from "../../../../../http-kit/failures.ts";
 import { requireMatchingOrigin } from "../../../../../http-kit/origin.ts";
+import { rotateVerifiedSession } from "../../../../../http-kit/reauthentication.ts";
 import {
   definedProblem,
   type ProblemDefinition,
@@ -165,6 +166,29 @@ function refused(
   return failure(context, result);
 }
 
+/**
+ * What the use case is told about who the caller is (REL-137): the password
+ * if the request carried one, and whether the session has just authenticated,
+ * in which case it is not asked for.
+ */
+function stepUpInput(
+  input: {
+    readonly confirmation: string;
+    readonly password?: string | undefined;
+  },
+  actor: { readonly session: { readonly recentlyAuthenticated: boolean } },
+): {
+  readonly confirmation: string;
+  readonly password?: string;
+  readonly recentlyAuthenticated: boolean;
+} {
+  return {
+    confirmation: input.confirmation,
+    ...(input.password === undefined ? {} : { password: input.password }),
+    recentlyAuthenticated: actor.session.recentlyAuthenticated,
+  };
+}
+
 /** The cleared session cookie both writes may send. */
 function clearSessionCookie(
   context: Context,
@@ -234,7 +258,7 @@ export function createPersonalLifecycleRoutes(
       if (actor instanceof Response) return actor;
       const result = await services.personalLifecycle.leaveWorkspace(
         actor,
-        input.data,
+        stepUpInput(input.data, actor),
         { clientAddress: clientAddress(context) },
       ).catch(() => undefined);
       if (result?.status !== "left") {
@@ -242,6 +266,10 @@ export function createPersonalLifecycleRoutes(
       }
       if (result.signedOut) {
         clearSessionCookie(context, services.browserSecurity);
+      } else if (!actor.session.recentlyAuthenticated) {
+        // The use case just verified the password: the session that survives
+        // this leave is rotated, so the next three hours need no password.
+        await rotateVerifiedSession(context, services, actor.userId);
       }
       return context.json(
         {
@@ -274,7 +302,7 @@ export function createPersonalLifecycleRoutes(
       if (actor instanceof Response) return actor;
       const result = await services.personalLifecycle.deleteIdentity(
         actor,
-        input.data,
+        stepUpInput(input.data, actor),
         { clientAddress: clientAddress(context) },
       ).catch(() => undefined);
       if (result?.status !== "deleted") {

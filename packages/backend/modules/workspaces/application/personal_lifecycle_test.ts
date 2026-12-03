@@ -4,7 +4,7 @@ import {
 } from "./personal_lifecycle.ts";
 import type { PersonalLifecycleMembership } from "../domain/personal_lifecycle_rules.ts";
 import type { PersonalLifecycleTransaction } from "../ports/context.ts";
-import { assertEquals } from "../../../testing/assert.ts";
+import { assert, assertEquals } from "../../../testing/assert.ts";
 import * as fixtures from "../../../testing/fixtures.ts";
 import { fixedClock } from "../../../testing/fakes.ts";
 
@@ -283,6 +283,52 @@ Deno.test("personal lifecycle requires reauthentication for leave", async () => 
     "password-verified",
     "audit:authentication.failed:",
   ], "no membership effects");
+});
+
+Deno.test("[REL-137] inside the grace leaving and deleting need no password and verify none", async () => {
+  const leave = fixture({ verified: false });
+  const left = await leave.lifecycle.leaveWorkspace(actor, {
+    confirmation: "LEAVE Family",
+    recentlyAuthenticated: true,
+  }, request);
+  assertEquals(left.status, "left");
+  assert(
+    !leave.effects.includes("password-verified"),
+    "no password is verified in the grace",
+  );
+
+  const erase = fixture({ verified: false });
+  const deleted = await erase.lifecycle.deleteIdentity(actor, {
+    confirmation: "DELETE owner@example.test",
+    // Sent anyway, and wrong: ignored while the session has just authenticated.
+    password: "wrong",
+    recentlyAuthenticated: true,
+  }, request);
+  assertEquals(deleted.status, "deleted");
+  assert(
+    !erase.effects.includes("password-verified"),
+    "nor to delete the identity",
+  );
+});
+
+Deno.test("[REL-137] past the grace a request without a password asks for one and changes nothing", async () => {
+  const leave = fixture();
+  assertEquals(
+    await leave.lifecycle.leaveWorkspace(actor, {
+      confirmation: "LEAVE Family",
+    }, request),
+    { status: "reauthentication-required" },
+  );
+  assertEquals(leave.effects, [], "nothing is verified, counted, or left");
+
+  const erase = fixture();
+  assertEquals(
+    await erase.lifecycle.deleteIdentity(actor, {
+      confirmation: "DELETE owner@example.test",
+    }, request),
+    { status: "reauthentication-required" },
+  );
+  assertEquals(erase.effects, [], "nothing is verified, counted, or deleted");
 });
 
 Deno.test("personal lifecycle rejects mistyped and final-owner leave requests", async () => {

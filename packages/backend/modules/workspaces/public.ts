@@ -60,6 +60,7 @@ export { protectedSessionHttpStatus } from "./domain/session_rules.ts";
 export type {
   AuthenticationRequestStatusCode,
   ProtectedSessionResult,
+  ReauthenticationResult,
   SignInDevice,
 } from "./domain/session_rules.ts";
 export type {

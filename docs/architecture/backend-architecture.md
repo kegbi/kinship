@@ -516,6 +516,38 @@ this surface are unchanged: presence is still recorded at most once a minute
 without locking the session (AUD-K2), and revocation is still decided by the
 resolution predicate on every request.
 
+Step-up re-authentication (REL-137). A session counts as having just
+authenticated for three hours after `user_sessions.created_at`; sliding never
+extends it. The resolution reports `session.recentlyAuthenticated` (decided by
+the coordinator's clock) and the session bootstrap exposes
+`recentlyAuthenticatedUntil`. The sensitive actions are creating an API token,
+exporting workspace data, leaving a workspace, deleting the personal identity,
+and resetting or deleting a workspace. Inside the grace they need no password.
+Past it they carry the current password: the HTTP kit's
+`requireRecentAuthentication` (token creation and export) calls
+`protectedSessions.reauthenticate`, which reserves from the same durable
+password attempt budget as every other password check, verifies through
+identity's `verifyPassword`, records a refusal in the authentication audit, and
+rotates the session in the same transaction that clears the throttle
+(`rotateSession`: lock the live row, revoke it, insert a new one created now in
+the same remembered mode). The two lifecycle use cases keep verifying and
+auditing their own password, as they always have; the transport only tells them
+whether the grace holds and, for a leave that keeps the session, rotates it
+afterwards. A refusal is `403 reauthentication_required` (never `401`, which
+stays "your session ended"), a throttled password is `429` with `Retry-After`,
+and a session that ended meanwhile is `401 session_invalid`. Every one of these
+routes is session-only in the route registry, so a personal API token cannot
+satisfy or bypass the rule. Changing the password, the email address, two-factor
+factors, and recovery codes are in the same category but have no routes yet;
+they adopt the same guard when they are built (changing the password keeps
+requiring the current password every time). A successful `reauthenticate`
+records the same authentication audit event a sign-in does, beside the failure
+events. The lifecycle routes verify in their own use case and write their own
+lifecycle audit rows, and the rotation that may follow a leave writes none of
+its own. An action that ends the browser's session (reset or deleting a
+workspace, deleting the identity, a leave that signs out) does not rotate: the
+cookie is cleared and signing in again starts a fresh grace.
+
 The calendar feed (GAP-052, `INTEGRATION-002`) is the one read whose credential
 travels in its path, because a calendar application cannot send a header:
 `GET /api/v1/calendar-feeds/{secret}.ics`. The secret is an `api-access` token

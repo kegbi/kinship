@@ -22,17 +22,28 @@ Deno.test("AUTH-005 contract exposes preview, leave, and reauthenticated identit
     string,
     { readonly required?: readonly string[] }
   >;
+  // REL-137: the password is the re-authentication, asked for only once the
+  // session is three hours old, so it is an optional member of the input and
+  // the server answers 403 reauthentication_required when it is needed.
   assert(
-    schemas.PersonalIdentityDeletionInput?.required?.includes("password"),
-    "deletion requires reauthentication credential",
+    schemas.PersonalIdentityDeletionInput?.required?.includes("password") ===
+      false,
+    "deletion takes the reauthentication credential only past the grace",
+  );
+  assert(
+    (document.components.schemas as Record<string, {
+      readonly properties?: Record<string, unknown>;
+    }>).PersonalIdentityDeletionInput?.properties?.password !== undefined,
+    "and still documents it",
   );
   assert(
     schemas.PersonalIdentityDeletionInput?.required?.includes("confirmation"),
     "deletion requires exact confirmation",
   );
   assert(
-    schemas.PersonalLifecycleConfirmation?.required?.includes("password"),
-    "leave requires recent authentication",
+    schemas.PersonalLifecycleConfirmation?.required?.includes("password") ===
+      false,
+    "leave takes the current password only past the three-hour grace (REL-137)",
   );
   assert(
     schemas.PersonalLifecyclePreview?.required?.includes("blockingWorkspaces"),

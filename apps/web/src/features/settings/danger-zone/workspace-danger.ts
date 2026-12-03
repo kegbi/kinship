@@ -12,6 +12,11 @@ import type { WorkspaceLifecyclePreview } from "../../../../../../packages/contr
 export type DangerAction = "reset" | "delete";
 
 export interface DangerState {
+  /**
+   * Whether the forms draw the current-password field (REL-137): shown until
+   * the session says it has just authenticated, and once the server asks.
+   */
+  readonly passwordRequired: boolean;
   readonly phase: "loading" | "ready" | "withdrawn";
   readonly preview: WorkspaceLifecyclePreview | undefined;
   readonly workspaceId: string | undefined;
@@ -22,15 +27,22 @@ export interface DangerState {
 export type DangerEvent =
   | {
     readonly type: "loaded";
+    readonly passwordRequired: boolean;
     readonly preview: WorkspaceLifecyclePreview;
     readonly workspaceId: string;
   }
   | { readonly type: "withdrawn"; readonly message: string }
   | { readonly type: "submitting"; readonly action: DangerAction }
-  | { readonly type: "refused"; readonly message: string };
+  | {
+    readonly type: "refused";
+    readonly message: string;
+    /** The server asked for the password: draw the field. */
+    readonly passwordRequired?: boolean;
+  };
 
 export const initialDanger: DangerState = {
   busy: undefined,
+  passwordRequired: true,
   phase: "loading",
   preview: undefined,
   status: "Loading current impact…",
@@ -45,6 +57,7 @@ export function dangerReducer(
     case "loaded":
       return {
         ...state,
+        passwordRequired: event.passwordRequired,
         phase: "ready",
         preview: event.preview,
         status: "Current impact loaded. Review it before confirming.",
@@ -59,7 +72,13 @@ export function dangerReducer(
         status: "Reauthenticating and revalidating current impact…",
       };
     case "refused":
-      return { ...state, busy: undefined, status: event.message };
+      return {
+        ...state,
+        busy: undefined,
+        passwordRequired: state.passwordRequired ||
+          event.passwordRequired === true,
+        status: event.message,
+      };
   }
 }
 

@@ -43,6 +43,11 @@ export function formatName(format: ExportFormat): string {
 }
 
 export interface ExportsState {
+  /**
+   * Whether the page draws the current-password field (REL-137): shown until
+   * the session says it has just authenticated, and once the server asks.
+   */
+  readonly passwordRequired: boolean;
   readonly phase: "loading" | "ready" | "no-session" | "member";
   /** The format the next export is created in. */
   readonly format: ExportFormat;
@@ -60,8 +65,10 @@ export interface ExportsState {
 export type ExportsAction =
   | {
     readonly type: "context";
+    readonly passwordRequired: boolean;
     readonly timePreferences: TimePreferences | undefined;
   }
+  | { readonly type: "password-required" }
   | { readonly type: "no-session" }
   | { readonly type: "member" }
   | { readonly type: "status"; readonly message: string }
@@ -82,6 +89,7 @@ export const initialExports: ExportsState = {
   downloads: {},
   exports: undefined,
   format: "json",
+  passwordRequired: true,
   phase: "loading",
   preparing: [],
   retry: false,
@@ -101,9 +109,12 @@ export function exportsReducer(
     case "context":
       return {
         ...state,
+        passwordRequired: action.passwordRequired,
         phase: "ready",
         timePreferences: action.timePreferences,
       };
+    case "password-required":
+      return { ...state, passwordRequired: true };
     case "no-session":
       return {
         ...state,

@@ -26,6 +26,8 @@ export function createApiToken(
   input: {
     readonly expiresAt?: string;
     readonly name: string;
+    /** The current password, once the session is past the three-hour grace. */
+    readonly password?: string;
     readonly scopes: readonly ApiTokenScope[];
   },
   workspaceId?: string,

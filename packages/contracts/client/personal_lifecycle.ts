@@ -18,7 +18,7 @@ export function getPersonalLifecyclePreview(
 }
 
 export function leaveCurrentWorkspace(
-  input: { readonly confirmation: string; readonly password: string },
+  input: { readonly confirmation: string; readonly password?: string },
   workspaceId?: string,
 ): Promise<
   ApiResult<
@@ -37,7 +37,7 @@ export function leaveCurrentWorkspace(
 }
 
 export function deletePersonalIdentity(
-  input: { readonly confirmation: string; readonly password: string },
+  input: { readonly confirmation: string; readonly password?: string },
   workspaceId?: string,
 ): Promise<
   ApiResult<{ readonly next: "/auth/sign-in"; readonly status: "deleted" }>

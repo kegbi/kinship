@@ -18,7 +18,9 @@ function services(
       completeMfa: () => Promise.resolve({ status: "challenge-expired" }),
       establishVerifiedEntry: () =>
         Promise.resolve({ status: "membership-inactive" }),
+      reauthenticate: () => Promise.resolve({ status: "invalid" }),
       resolve: () => Promise.resolve(undefined),
+      rotateSession: () => Promise.resolve(undefined),
       signIn: () => Promise.resolve({ status: "invalid-credentials" }),
       signOut,
     },
@@ -226,6 +228,8 @@ Deno.test("rate-limit completion and required-work failure map to their exact pu
 const remembered = {
   createdAt: new Date("2026-12-01T08:00:00.000Z"),
   expiresAt: new Date("2026-12-15T08:00:00.000Z"),
+  recentlyAuthenticated: false,
+  recentlyAuthenticatedUntil: new Date("2026-12-01T11:00:00.000Z"),
   remembered: true,
   renewed: false,
 };
@@ -254,6 +258,7 @@ Deno.test("[REL-136] the session bootstrap says when the session ends and whethe
   const body = await response.json() as {
     readonly session?: {
       readonly expiresAt?: string;
+      readonly recentlyAuthenticatedUntil?: string;
       readonly remembered?: boolean;
     };
   };
@@ -262,6 +267,12 @@ Deno.test("[REL-136] the session bootstrap says when the session ends and whethe
     body.session?.expiresAt === "2026-12-15T08:00:00.000Z" &&
       body.session.remembered === true,
     `the bootstrap carries the session lifetime: ${JSON.stringify(body)}`,
+  );
+  assert(
+    body.session?.recentlyAuthenticatedUntil === "2026-12-01T11:00:00.000Z",
+    `[REL-137] and when the session stops counting as just authenticated: ${
+      JSON.stringify(body)
+    }`,
   );
 });
 

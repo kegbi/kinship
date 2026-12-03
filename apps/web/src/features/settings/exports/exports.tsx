@@ -26,8 +26,11 @@ import {
 import { buttonVariants } from "@/components/ui/variants.ts";
 import { settle, useLatestRequest } from "../../../islands/core/index.ts";
 import { formatInstant } from "../../../lib/time-presentation.ts";
+import { clearSessionCache } from "../../../lib/workspace-context.ts";
 import { mountSettingsSurface } from "../form/settings-form.tsx";
 import { managesWorkspace, resolveSettingsContext } from "../shared/context.ts";
+import { isReauthenticationRequired } from "../shared/reauthentication.ts";
+import { StepUpPassword } from "../shared/step-up-password.tsx";
 import {
   EXPORT_FORMATS,
   exportCompleted,
@@ -46,6 +49,7 @@ export function ExportsPage(props: { readonly onSettled?: () => void }) {
   const creating = useRef(false);
   const focusDownload = useRef<string | undefined>(undefined);
   const history = useRef<HTMLOListElement>(null);
+  const stepUp = useRef<HTMLDivElement>(null);
   const settled = useRef(props.onSettled);
 
   const load = async () => {
@@ -61,7 +65,10 @@ export function ExportsPage(props: { readonly onSettled?: () => void }) {
   };
 
   const first = useEffectEvent(async () => {
-    const context = await resolveSettingsContext({ timePreferences: true });
+    const context = await resolveSettingsContext({
+      stepUp: true,
+      timePreferences: true,
+    });
     if (!context) {
       dispatch({ type: "no-session" });
       return;
@@ -72,6 +79,7 @@ export function ExportsPage(props: { readonly onSettled?: () => void }) {
     }
     workspace.current = context.workspaceId;
     dispatch({
+      passwordRequired: context.passwordRequired === true,
       timePreferences: context.timePreferences,
       type: "context",
     });
@@ -98,13 +106,22 @@ export function ExportsPage(props: { readonly onSettled?: () => void }) {
     if (creating.current) return;
     creating.current = true;
     const format = state.format;
+    const password = stepUp.current?.querySelector<HTMLInputElement>(
+      'input[name="password"]',
+    )?.value;
     dispatch({ creating: true, type: "creating" });
     const result = await settle(() =>
       createWorkspaceExport(
         workspaceId,
         format === "json" ? undefined : format,
+        password || undefined,
       )
     );
+    if (isReauthenticationRequired(result.problem)) {
+      dispatch({ type: "password-required" });
+    }
+    // A password rotated the session: its cached grace is out of date.
+    if (result.status === "ready" && password) clearSessionCache();
     if (result.status === "ready" && result.data) {
       await load();
       dispatch({
@@ -202,6 +219,9 @@ export function ExportsPage(props: { readonly onSettled?: () => void }) {
           </div>
         ))}
       </fieldset>
+      <div ref={stepUp}>
+        <StepUpPassword required={state.passwordRequired} />
+      </div>
       {stateLine}
       <button
         className={buttonVariants({ variant: "outline" })}

@@ -106,8 +106,9 @@ creation stays local to the members page.
 Personal and workspace scopes must be visibly labeled. Permission-dependent
 navigation never replaces server authorization. Destructive workspace actions
 are isolated from ordinary preferences and require owner permission,
-reauthentication when policy requires it, impact disclosure, typed confirmation,
-and invariant checks.
+reauthentication when policy requires it (the current password, unless the
+session was created less than three hours ago), impact disclosure, typed
+confirmation, and invariant checks.
 
 ## Person Workspace
 

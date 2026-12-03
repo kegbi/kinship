@@ -25,7 +25,12 @@ export const workspaceDeleted = z.strictObject({
 export const workspaceLifecycleConfirmation = z.strictObject({
   confirmation: z.string().min(1).max(300),
   impactToken: z.string().regex(/^[0-9a-f]{64}$/),
-  password: z.string().min(1).max(1024),
+  /**
+   * The current password, required only when the session was created three or
+   * more hours ago (REL-137). Absent inside that grace; answering `403
+   * reauthentication_required` is how the server asks for it.
+   */
+  password: z.string().min(1).max(1024).optional().meta({ writeOnly: true }),
 }).meta({ id: "WorkspaceLifecycleConfirmation" });
 
 export const workspaceLifecyclePreview = z.strictObject({

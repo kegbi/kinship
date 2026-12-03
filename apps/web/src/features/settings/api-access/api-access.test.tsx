@@ -321,6 +321,102 @@ describe("API-001 personal API tokens", () => {
     await waitFor(() => expect(createButton().disabled).toBe(false));
   });
 
+  /** A session that signed in an hour ago: inside the three-hour grace. */
+  const freshSession = () =>
+    workspaceSession({
+      session: {
+        expiresAt: new Date(Date.now() + 11 * 3_600_000).toISOString(),
+        recentlyAuthenticatedUntil: new Date(Date.now() + 2 * 3_600_000)
+          .toISOString(),
+        remembered: false,
+      },
+    });
+
+  it("[REL-137] asks for the password past the grace and sends it with the token", async () => {
+    shell();
+    const api = stubApi({
+      ...base,
+      [CREATE]: jsonResponse({ secret, status: "created" }, 201),
+      [LIST]: listed(),
+    });
+    await mount();
+    fill("Desktop");
+    act(() => {
+      fireEvent.input(screen.getByLabelText("Current password"), {
+        target: { value: "current password" },
+      });
+    });
+    submit();
+    await waitFor(() => expect(createButton().disabled).toBe(false));
+    expect(api.bodies()).toEqual([{
+      name: "Desktop",
+      password: "current password",
+      scopes: ["people:read"],
+    }]);
+  });
+
+  it("[REL-137] asks for no password inside the grace", async () => {
+    shell();
+    const api = stubApi({
+      [SESSION]: jsonResponse(freshSession()),
+      [CREATE]: jsonResponse({ secret, status: "created" }, 201),
+      [LIST]: listed(),
+    });
+    await mount();
+    expect(screen.queryByLabelText("Current password")).toBeNull();
+    fill("Desktop");
+    submit();
+    await waitFor(() => expect(createButton().disabled).toBe(false));
+    expect(api.bodies()).toEqual([{
+      name: "Desktop",
+      scopes: ["people:read"],
+    }]);
+  });
+
+  it("[REL-137] shows the password field when the server asks, keeping the form as typed", async () => {
+    shell();
+    const api = stubApi({
+      [SESSION]: jsonResponse(freshSession()),
+      [CREATE]: [
+        problemResponse(403, {
+          code: "reauthentication_required",
+          detail: "Enter your current password to continue.",
+        }),
+        jsonResponse({ secret, status: "created" }, 201),
+      ],
+      [LIST]: listed(),
+    });
+    await mount();
+    fill("Desktop");
+    submit();
+    await waitFor(() =>
+      expect(state().textContent).toBe(
+        "Enter your current password to continue.",
+      )
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Token name").value).toBe(
+      "Desktop",
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Read people").checked).toBe(
+      true,
+    );
+    act(() => {
+      fireEvent.input(screen.getByLabelText("Current password"), {
+        target: { value: "current password" },
+      });
+    });
+    submit();
+    await waitFor(() => expect(createButton().disabled).toBe(false));
+    expect(api.bodies()).toEqual([
+      { name: "Desktop", scopes: ["people:read"] },
+      {
+        name: "Desktop",
+        password: "current password",
+        scopes: ["people:read"],
+      },
+    ]);
+  });
+
   it("keeps a token created before the page loaded off the URL and creates it once loaded", async () => {
     shell();
     const session = deferred<Response>();

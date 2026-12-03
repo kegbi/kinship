@@ -282,6 +282,83 @@ describe("AUTH-005 personal lifecycle", () => {
     );
   });
 
+  /** A session that signed in an hour ago: inside the three-hour grace. */
+  const freshSession = () =>
+    workspaceSession({
+      session: {
+        expiresAt: new Date(Date.now() + 11 * 3_600_000).toISOString(),
+        recentlyAuthenticatedUntil: new Date(Date.now() + 2 * 3_600_000)
+          .toISOString(),
+        remembered: false,
+      },
+    });
+  const typeConfirmation = (form: HTMLFormElement, value: string) =>
+    act(() => {
+      fireEvent.input(within(form).getByLabelText(/confirmation/i), {
+        target: { value },
+      });
+    });
+
+  it("[REL-137] asks for no password inside the grace and sends none", async () => {
+    shell();
+    const api = stubApi({
+      [LEAVE]: jsonResponse({ next: "/app", status: "left" }),
+      [PREVIEW]: jsonResponse(preview()),
+      [SESSION]: jsonResponse(freshSession()),
+    });
+    const navigate = vi.fn();
+    await mount(navigate);
+    expect(screen.queryByLabelText("Current password")).toBeNull();
+    typeConfirmation(leaveForm(), "LEAVE Circle");
+    submit(leaveForm());
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/app"));
+    expect(api.bodies()).toEqual([{ confirmation: "LEAVE Circle" }]);
+  });
+
+  it("[REL-137] shows the password field when the server asks, keeping the typed confirmation", async () => {
+    shell();
+    const api = stubApi({
+      [DELETE]: [
+        problemResponse(403, {
+          code: "reauthentication_required",
+          detail: "Enter your current password to continue.",
+        }),
+        jsonResponse({ next: "/auth/sign-in", status: "deleted" }),
+      ],
+      [PREVIEW]: jsonResponse(preview()),
+      [SESSION]: jsonResponse(freshSession()),
+    });
+    const navigate = vi.fn();
+    await mount(navigate);
+    typeConfirmation(deleteForm(), "DELETE owner@example.test");
+    submit(deleteForm());
+    await waitFor(() =>
+      expect(status().textContent).toBe(
+        "Enter your current password to continue.",
+      )
+    );
+    const password = within(deleteForm()).getByLabelText<HTMLInputElement>(
+      "Current password",
+    );
+    expect(password.required).toBe(true);
+    expect(
+      within(deleteForm()).getByLabelText<HTMLInputElement>(/confirmation/i)
+        .value,
+    ).toBe("DELETE owner@example.test");
+    act(() => {
+      fireEvent.input(password, { target: { value: "current password" } });
+    });
+    submit(deleteForm());
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/auth/sign-in"));
+    expect(api.bodies()).toEqual([
+      { confirmation: "DELETE owner@example.test" },
+      {
+        confirmation: "DELETE owner@example.test",
+        password: "current password",
+      },
+    ]);
+  });
+
   it("clears the workspace when leaving names no next workspace", async () => {
     shell();
     sessionStorage.setItem("kinship.active-workspace", ids.workspace);

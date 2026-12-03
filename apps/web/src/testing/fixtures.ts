@@ -124,7 +124,13 @@ export function workspaceSession(
     preferences: preferences(),
     principal: { userId: ids.user },
     requiredLegalDocuments: [],
-    session: { expiresAt: "2026-08-15T20:00:00.000Z", remembered: false },
+    // Past the three-hour grace by default, so a sensitive form asks for the
+    // password up front; `recentlyAuthenticated()` is the fresh session.
+    session: {
+      expiresAt: "2026-08-15T20:00:00.000Z",
+      recentlyAuthenticatedUntil: "2026-08-15T11:00:00.000Z",
+      remembered: false,
+    },
     status: "authenticated",
     workspace,
     workspaces: [workspace],

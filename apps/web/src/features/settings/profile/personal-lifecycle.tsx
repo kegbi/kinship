@@ -42,6 +42,11 @@ import {
 } from "../shared/context.ts";
 import { useHeldSubmit } from "../shared/hooks.ts";
 import {
+  enteredPassword,
+  isReauthenticationRequired,
+} from "../shared/reauthentication.ts";
+import { StepUpPassword } from "../shared/step-up-password.tsx";
+import {
   blockersText,
   initialLifecycle,
   type LifecycleAction,
@@ -70,12 +75,19 @@ export function PersonalLifecycle(
 
   const first = useEffectEvent(async () => {
     const answer = await request(async () => {
-      const context = await resolveSettingsContext();
+      const context = await resolveSettingsContext({ stepUp: true });
       if (!context) return { ok: true, value: undefined };
       const { workspaceId } = context;
       const loaded = await getPersonalLifecyclePreview(workspaceId);
       return loaded.ok
-        ? { ok: true, value: { preview: loaded.value, workspaceId } }
+        ? {
+          ok: true,
+          value: {
+            passwordRequired: context.passwordRequired === true,
+            preview: loaded.value,
+            workspaceId,
+          },
+        }
         : loaded;
     });
     if (!answer) return;
@@ -109,7 +121,7 @@ export function PersonalLifecycle(
     dispatch({ action, type: "submitting" });
     const command = {
       confirmation: field(form, "confirmation"),
-      password: field(form, "password"),
+      ...enteredPassword(form),
     };
     if (action === "leave") {
       const result = await settle(() =>
@@ -118,6 +130,9 @@ export function PersonalLifecycle(
       if (result.status !== "ready" || !result.data) {
         dispatch({
           message: result.problem?.detail ?? "The workspace could not be left.",
+          ...(isReauthenticationRequired(result.problem)
+            ? { passwordRequired: true }
+            : {}),
           type: "refused",
         });
         return;
@@ -135,6 +150,9 @@ export function PersonalLifecycle(
       dispatch({
         message: result.problem?.detail ??
           "Your personal identity was not deleted.",
+        ...(isReauthenticationRequired(result.problem)
+          ? { passwordRequired: true }
+          : {}),
         type: "refused",
       });
       return;
@@ -217,6 +235,7 @@ export function PersonalLifecycle(
         id="leave-workspace-form"
         label="Leave confirmation"
         onSubmit={submitLeave}
+        passwordRequired={state.passwordRequired}
         submit="Leave workspace"
         title="Leave this workspace"
       >
@@ -229,6 +248,7 @@ export function PersonalLifecycle(
         id="delete-identity-form"
         label="Deletion confirmation"
         onSubmit={submitDelete}
+        passwordRequired={state.passwordRequired}
         submit="Delete personal identity"
         title="Delete personal identity"
         trailer=" exactly, then reauthenticate."
@@ -254,6 +274,7 @@ function LifecycleForm(
     readonly submit: string;
     readonly disabled: boolean;
     readonly onSubmit: (event: SyntheticEvent<HTMLFormElement>) => void;
+    readonly passwordRequired: boolean;
   },
 ) {
   return (
@@ -278,15 +299,7 @@ function LifecycleForm(
           required
         />
       </label>
-      <label>
-        Current password<input
-          autoComplete="current-password"
-          maxLength={1024}
-          name="password"
-          required
-          type="password"
-        />
-      </label>
+      <StepUpPassword required={props.passwordRequired} />
       <button
         className={buttonVariants({ variant: "destructive" })}
         disabled={props.disabled}

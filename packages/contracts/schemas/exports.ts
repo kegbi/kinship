@@ -34,6 +34,12 @@ export const exportFormat = z.enum(["csv", "json", "vcard"]).meta({
 /** What a new workspace export asks for; JSON when nothing is said. */
 export const exportRequest = z.strictObject({
   format: exportFormat.optional(),
+  /**
+   * The current password, required only when the session was created three or
+   * more hours ago (REL-137); answering `403 reauthentication_required` is how
+   * the server asks for it.
+   */
+  password: z.string().min(1).max(1024).optional().meta({ writeOnly: true }),
 }).meta({ id: "ExportRequest" });
 
 export const exportManifest = z.strictObject({

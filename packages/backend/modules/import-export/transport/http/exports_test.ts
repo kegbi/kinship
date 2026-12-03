@@ -2,6 +2,7 @@ import { TEST_SESSION } from "../../../../testing/fixtures.ts";
 import { createExportRoutes } from "./exports.ts";
 import type { ExportManagement, ExportManifest } from "../../public.ts";
 import { assert, assertStatus } from "../../../../testing/assert.ts";
+import type { ReauthenticationResult } from "../../../../../http-kit/reauthentication.ts";
 
 const exportId = "00000000-0000-4000-8000-000000000004";
 const personId = "00000000-0000-4000-8000-000000000006";
@@ -74,14 +75,25 @@ function management(): ExportManagement {
 function app(
   role: "admin" | "member" = "admin",
   exports: ExportManagement = management(),
+  grace: {
+    readonly reauthenticate?: (password: string) => ReauthenticationResult;
+    readonly recentlyAuthenticated?: boolean;
+  } = {},
 ) {
   return createExportRoutes({
     browserSecurity: { origin: "http://localhost", secureCookie: false },
     exports,
     protectedSessions: {
+      reauthenticate: (command) =>
+        Promise.resolve(
+          grace.reauthenticate?.(command.password) ?? { status: "invalid" },
+        ),
       resolve: () =>
         Promise.resolve({
-          session: TEST_SESSION,
+          session: {
+            ...TEST_SESSION,
+            recentlyAuthenticated: grace.recentlyAuthenticated ?? true,
+          },
           accessibleWorkspaces: [],
           memberId: crypto.randomUUID(),
           role,
@@ -133,6 +145,97 @@ Deno.test("[EXPORT-001] export HTTP creates history and short-lived downloads", 
       .status === 410,
     "expired reference rejected",
   );
+});
+
+/** A workspace export request, with or without a password in its body. */
+function exportWithPassword(
+  target: ReturnType<typeof app>,
+  body: Record<string, unknown>,
+) {
+  return target.request("http://localhost/api/v1/exports", {
+    body: JSON.stringify(body),
+    headers: {
+      "content-type": "application/json",
+      cookie: "kinship_session=old-token",
+      origin: "http://localhost",
+    },
+    method: "POST",
+  });
+}
+
+Deno.test("[REL-137] exporting workspace data past the grace needs the password, and creates nothing without it", async () => {
+  const created = { count: 0 };
+  const createdCount = () => created.count;
+  const counting: ExportManagement = {
+    ...management(),
+    createWorkspace: () => {
+      created.count += 1;
+      return Promise.resolve(summary);
+    },
+  };
+  const stale = app("admin", counting, {
+    recentlyAuthenticated: false,
+    reauthenticate: (password) =>
+      password === "correct"
+        ? {
+          expiresAt: new Date(Date.now() + 3_600_000),
+          sessionToken: "rotated-token",
+          status: "rotated",
+        }
+        : { status: "invalid" },
+  });
+  const asked = await exportWithPassword(stale, { format: "json" });
+  assertStatus(asked, 403, "no password asks for one");
+  assert(
+    (await asked.json() as { code: string }).code ===
+      "reauthentication_required",
+    "with the stable problem type",
+  );
+  const wrong = await exportWithPassword(stale, { password: "wrong" });
+  assertStatus(wrong, 403, "a wrong password is refused");
+  assert(
+    createdCount() === 0,
+    "nothing was exported without a verified password",
+  );
+
+  const right = await exportWithPassword(stale, { password: "correct" });
+  assertStatus(right, 201, "the right password exports");
+  assert(createdCount() === 1, "once");
+  assert(
+    (right.headers.getSetCookie()[0] ?? "").startsWith(
+      "kinship_session=rotated-token;",
+    ),
+    "and the session is rotated",
+  );
+});
+
+Deno.test("[REL-137] a member past the grace is refused for their role before any password is asked", async () => {
+  const asked: string[] = [];
+  const member = app("member", management(), {
+    recentlyAuthenticated: false,
+    reauthenticate: (password) => {
+      asked.push(password);
+      return { status: "invalid" };
+    },
+  });
+  const response = await exportWithPassword(member, { password: "guess" });
+  assertStatus(response, 403, "the role is refused");
+  assert(
+    asked.length === 0,
+    "no password was checked for a role that may not export",
+  );
+  assert(
+    (await response.json() as { code: string }).code !==
+      "reauthentication_required",
+    "and the refusal is about the role, not the password",
+  );
+});
+
+Deno.test("[REL-137] exporting inside the grace needs no password", async () => {
+  const fresh = app("admin", management(), { recentlyAuthenticated: true });
+  const response = await exportWithPassword(fresh, { format: "json" });
+  assertStatus(response, 201);
+  assert(response.headers.getSetCookie().length === 0, "no cookie moved");
 });
 
 Deno.test("[EXPORT-001] export HTTP enforces scope while allowing member vCard", async () => {

@@ -147,6 +147,17 @@ function dependencies(
         revokeSession() {
           return Promise.resolve(true);
         },
+        rotateSession() {
+          effects.push("identity.rotate");
+          return Promise.resolve({
+            expiresAt: new Date("2026-08-15T00:00:00.000Z"),
+            token: "rotated-session-token",
+          });
+        },
+        verifyPassword() {
+          effects.push("identity.verify");
+          return Promise.resolve(true);
+        },
       },
       identityEntry: {
         issueVerifiedIdentityEntry() {
@@ -243,6 +254,197 @@ Deno.test("[REL-136] a resolution carries the session's own lifetime for the coo
   assert(
     resolved.session.createdAt.toISOString() === "2026-08-14T08:00:00.000Z",
     "and when the session began",
+  );
+});
+
+Deno.test("[REL-137] a resolution says whether the session has just authenticated, and until when", async () => {
+  const fixture = dependencies();
+  const active = fixtures.workspaceActor({ role: "owner" });
+  const resolveAt = async (createdAt: string) =>
+    (await createProtectedSessionCoordinator({
+      ...fixture.deps,
+      identity: {
+        ...fixture.deps.identity,
+        resolveSession: () =>
+          Promise.resolve(
+            principal(active.userId, { createdAt: new Date(createdAt) }),
+          ),
+      },
+      workspace: {
+        ...fixture.deps.workspace,
+        listActiveContexts: () => Promise.resolve([active]),
+      },
+    }).resolve({ sessionToken: "active-session-token" }))?.session;
+  // The clock reads 2026-08-14T12:00Z.
+  const recent = await resolveAt("2026-08-14T09:30:00.000Z");
+  assert(
+    recent?.recentlyAuthenticated === true &&
+      recent.recentlyAuthenticatedUntil.toISOString() ===
+        "2026-08-14T12:30:00.000Z",
+    "a session two and a half hours old is inside the grace",
+  );
+  const edge = await resolveAt("2026-08-14T09:00:00.000Z");
+  assert(edge?.recentlyAuthenticated === false, "three hours is outside it");
+  const old = await resolveAt("2026-08-12T09:00:00.000Z");
+  assert(
+    old?.recentlyAuthenticated === false &&
+      old.recentlyAuthenticatedUntil.toISOString() ===
+        "2026-08-12T12:00:00.000Z",
+    "an old session is outside it, however long it was kept alive",
+  );
+});
+
+function reauthenticationFixture(
+  overrides: Partial<ProtectedSessionDependencies["identity"]> = {},
+) {
+  const fixture = dependencies();
+  const coordinator = createProtectedSessionCoordinator({
+    ...fixture.deps,
+    identity: { ...fixture.deps.identity, ...overrides },
+    attemptBudget: {
+      ...fixture.deps.attemptBudget,
+      reserve: (command) => {
+        fixture.effects.push(
+          `budget.${command.scope}.${command.subject}.${command.clientAddress}`,
+        );
+        return fixture.deps.attemptBudget.reserve(command);
+      },
+    },
+  });
+  const actor = fixtures.workspaceActor({ role: "owner" });
+  const command = {
+    ipAddress: "203.0.113.7",
+    password: "correct horse battery staple",
+    sessionToken: "old-session-token",
+    userAgent: "Firefox",
+    userId: actor.userId,
+  };
+  return { actor, command, coordinator, ...fixture };
+}
+
+Deno.test("[REL-137] the password path verifies once, throttled, and rotates the session", async () => {
+  const { actor, command, coordinator, effects } = reauthenticationFixture();
+  const result = await coordinator.reauthenticate(command);
+  assert(
+    result.status === "rotated" &&
+      result.sessionToken === "rotated-session-token" &&
+      result.expiresAt.toISOString() === "2026-08-15T00:00:00.000Z",
+    `the new session is handed back: ${JSON.stringify(result)}`,
+  );
+  assert(
+    effects.join(",") === [
+      `budget.password.${actor.userId}.203.0.113.7`,
+      "budget.password.begin",
+      "transaction.begin",
+      "identity.verify",
+      "identity.rotate",
+      "budget.password-reservation.finalize.200.transactional",
+      "workspace.audit.resolve",
+      "audit.succeeded",
+      "audit.postcondition",
+      "transaction.commit",
+    ].join(","),
+    `reserve, verify, rotate, then reset the throttle with the rotation: ${
+      effects.join(",")
+    }`,
+  );
+});
+
+Deno.test("[REL-137] a wrong password neither rotates nor goes unthrottled", async () => {
+  const { command, coordinator, effects } = reauthenticationFixture({
+    verifyPassword: () => Promise.resolve(false),
+  });
+  const result = await coordinator.reauthenticate(command);
+  assert(result.status === "invalid", "the refusal is plain");
+  assert(!effects.includes("identity.rotate"), "the session is not rotated");
+  assert(
+    effects.includes("budget.password-reservation.finalize.401") &&
+      effects.includes("audit.failed"),
+    `the attempt counts against the budget and is audited: ${
+      effects.join(",")
+    }`,
+  );
+});
+
+Deno.test("[REL-137] a throttled password is refused before it is verified", async () => {
+  const fixture = dependencies();
+  const effects = fixture.effects;
+  const coordinator = createProtectedSessionCoordinator({
+    ...fixture.deps,
+    attemptBudget: {
+      finalize: (command) => {
+        effects.push(`finalize.${command.statusCode}`);
+        return Promise.resolve();
+      },
+      reserve: () =>
+        Promise.resolve({
+          reservationId: "limited",
+          retryAfterSeconds: 33,
+          status: "rate-limited" as const,
+        }),
+    },
+  });
+  const result = await coordinator.reauthenticate({
+    ipAddress: "203.0.113.7",
+    password: "guess",
+    sessionToken: "old-session-token",
+    userId: fixtures.workspaceActor({ role: "owner" }).userId,
+  });
+  assert(
+    result.status === "rate-limited" && result.retryAfterSeconds === 33,
+    "the caller is told when to come back",
+  );
+  assert(
+    !effects.includes("identity.verify") &&
+      !effects.includes("identity.rotate") &&
+      effects.includes("finalize.429") && effects.includes("audit.failed"),
+    `nothing is verified or rotated, and the refusal is audited: ${
+      effects.join(",")
+    }`,
+  );
+});
+
+Deno.test("[REL-137] a session that ended before the rotation is reported, after a correct password", async () => {
+  const { command, coordinator, effects } = reauthenticationFixture({
+    rotateSession: () => Promise.resolve(undefined),
+  });
+  const result = await coordinator.reauthenticate(command);
+  assert(result.status === "session-ended", "the session is over");
+  assert(
+    effects.includes("budget.password-reservation.finalize.200.transactional"),
+    "a correct password still clears its throttle",
+  );
+});
+
+Deno.test("[REL-137] an outage finalizes the reservation as unavailable and rethrows", async () => {
+  const { command, coordinator, effects } = reauthenticationFixture({
+    verifyPassword: () => Promise.reject(new Error("database down")),
+  });
+  await assertRejects(
+    () => coordinator.reauthenticate(command),
+    "an outage is not an answer",
+  );
+  assert(
+    effects.includes("budget.password-reservation.finalize.503"),
+    `the slot is released: ${effects.join(",")}`,
+  );
+});
+
+Deno.test("[REL-137] a session can be rotated after another path verified the password", async () => {
+  const { command, coordinator, effects } = reauthenticationFixture();
+  const result = await coordinator.rotateSession({
+    ipAddress: command.ipAddress,
+    sessionToken: command.sessionToken,
+    userId: command.userId,
+  });
+  assert(
+    result?.sessionToken === "rotated-session-token",
+    "the new session is handed back",
+  );
+  assert(
+    !effects.includes("identity.verify") &&
+      !effects.some((effect) => effect.startsWith("budget")),
+    "nothing is verified or throttled again",
   );
 });
 

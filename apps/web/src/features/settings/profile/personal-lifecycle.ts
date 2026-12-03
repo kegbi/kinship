@@ -14,6 +14,11 @@ import type { PersonalLifecyclePreview } from "../../../../../../packages/contra
 export type LifecycleAction = "leave" | "delete";
 
 export interface LifecycleState {
+  /**
+   * Whether the forms draw the current-password field (REL-137): shown until
+   * the session says it has just authenticated, and once the server asks.
+   */
+  readonly passwordRequired: boolean;
   readonly phase: "loading" | "ready" | "unavailable";
   readonly preview: PersonalLifecyclePreview | undefined;
   /** The workspace the impact was read for, which both actions act on. */
@@ -25,15 +30,22 @@ export interface LifecycleState {
 export type LifecycleEvent =
   | {
     readonly type: "loaded";
+    readonly passwordRequired: boolean;
     readonly preview: PersonalLifecyclePreview;
     readonly workspaceId: string;
   }
   | { readonly type: "unavailable"; readonly message: string }
   | { readonly type: "submitting"; readonly action: LifecycleAction }
-  | { readonly type: "refused"; readonly message: string };
+  | {
+    readonly type: "refused";
+    readonly message: string;
+    /** The server asked for the password: draw the field. */
+    readonly passwordRequired?: boolean;
+  };
 
 export const initialLifecycle: LifecycleState = {
   busy: undefined,
+  passwordRequired: true,
   phase: "loading",
   preview: undefined,
   status: "",
@@ -53,6 +65,7 @@ export function lifecycleReducer(
     case "loaded":
       return {
         ...state,
+        passwordRequired: event.passwordRequired,
         phase: "ready",
         preview: event.preview,
         workspaceId: event.workspaceId,
@@ -62,7 +75,13 @@ export function lifecycleReducer(
     case "submitting":
       return { ...state, busy: event.action, status: SUBMITTING[event.action] };
     case "refused":
-      return { ...state, busy: undefined, status: event.message };
+      return {
+        ...state,
+        busy: undefined,
+        passwordRequired: state.passwordRequired ||
+          event.passwordRequired === true,
+        status: event.message,
+      };
   }
 }
 

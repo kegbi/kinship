@@ -43,6 +43,15 @@ async function register(
     firstName: "Lifecycle",
     lastName: "Member",
   });
+  // These suites exercise the current-password step-up (REL-137), which only
+  // applies past the three-hour grace: age the fresh session beyond it.
+  await sql`
+    update crm.user_sessions
+    set created_at = created_at - interval '4 hours',
+      expires_at = expires_at - interval '4 hours'
+    where user_id = ${signedIn.userId}::uuid and purpose = 'authenticated'
+      and revoked_at is null
+  `;
   return { ...signedIn, email, workspaceName };
 }
 

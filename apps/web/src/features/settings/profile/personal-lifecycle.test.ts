@@ -32,11 +32,25 @@ const preview = (
 describe("AUTH-005 personal lifecycle state", () => {
   it("loads the impact, then holds only the action in flight", () => {
     const loaded = lifecycleReducer(initialLifecycle, {
+      passwordRequired: false,
       preview: preview(),
       type: "loaded",
       workspaceId: "workspace",
     });
     expect(loaded).toMatchObject({ phase: "ready", workspaceId: "workspace" });
+    // [REL-137] The field stays hidden for a fresh session, appears once the
+    // server asks, and a later plain refusal does not take it away.
+    expect(loaded.passwordRequired).toBe(false);
+    const asked = lifecycleReducer(loaded, {
+      message: "Password.",
+      passwordRequired: true,
+      type: "refused",
+    });
+    expect(asked.passwordRequired).toBe(true);
+    expect(
+      lifecycleReducer(asked, { message: "No.", type: "refused" })
+        .passwordRequired,
+    ).toBe(true);
     const leaving = lifecycleReducer(loaded, {
       action: "leave",
       type: "submitting",

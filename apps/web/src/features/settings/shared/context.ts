@@ -7,30 +7,45 @@
 import type { SessionContext } from "../../../../../../packages/contracts/generated/auth-client.ts";
 import type { TimePreferences } from "../../../lib/time-presentation.ts";
 import { resolveWorkspaceSession } from "../../../lib/workspace-context.ts";
+import { sessionNeedsPassword } from "./reauthentication.ts";
 
 export interface SettingsContext {
   readonly workspaceId: string;
   readonly role: SessionContext["member"]["role"];
+  /**
+   * Whether a sensitive form should draw its password field up front: the
+   * session is past the three-hour grace (REL-137). Present only when asked
+   * for with `stepUp`.
+   */
+  readonly passwordRequired?: boolean;
   readonly timePreferences?: TimePreferences | undefined;
 }
 
 /**
  * Resolves the session, with the time preferences it carries when
- * `timePreferences` is set (AUD-F3); answers `undefined` when the session
- * could not be confirmed.
+ * `timePreferences` is set (AUD-F3), and whether a sensitive form needs the
+ * current password when `stepUp` is set (REL-137); answers `undefined` when
+ * the session could not be confirmed.
  */
 export async function resolveSettingsContext(
-  options: { readonly timePreferences?: boolean } = {},
+  options: {
+    readonly stepUp?: boolean;
+    readonly timePreferences?: boolean;
+  } = {},
 ): Promise<SettingsContext | undefined> {
   const session = await resolveWorkspaceSession();
   if (session.status !== "ready") return undefined;
   const workspaceId = session.session.workspace.id;
   const role = session.session.member.role;
-  if (!options.timePreferences) return { role, workspaceId };
+  const stepUp = options.stepUp
+    ? { passwordRequired: sessionNeedsPassword(session.session) }
+    : {};
+  if (!options.timePreferences) return { role, workspaceId, ...stepUp };
   return {
     role,
     timePreferences: session.session.preferences,
     workspaceId,
+    ...stepUp,
   };
 }
 

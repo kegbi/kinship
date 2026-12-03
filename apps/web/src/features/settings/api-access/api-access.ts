@@ -20,6 +20,12 @@ import {
 } from "../../../lib/time-presentation.ts";
 
 export interface ApiAccessState {
+  /**
+   * Whether the create form draws the current-password field (REL-137): shown
+   * until the session says it has just authenticated, and once the server
+   * asks.
+   */
+  readonly passwordRequired: boolean;
   readonly phase: "loading" | "ready" | "no-session" | "member";
   readonly records: readonly ApiTokenListEntry[] | undefined;
   readonly scopes: readonly ApiTokenScope[] | undefined;
@@ -32,8 +38,10 @@ export interface ApiAccessState {
 export type ApiAccessAction =
   | {
     readonly type: "context";
+    readonly passwordRequired: boolean;
     readonly timePreferences: TimePreferences | undefined;
   }
+  | { readonly type: "password-required" }
   | { readonly type: "no-session" }
   | { readonly type: "member" }
   | {
@@ -48,6 +56,7 @@ export type ApiAccessAction =
 
 export const initialApiAccess: ApiAccessState = {
   busy: false,
+  passwordRequired: true,
   phase: "loading",
   records: undefined,
   scopes: undefined,
@@ -64,9 +73,12 @@ export function apiAccessReducer(
     case "context":
       return {
         ...state,
+        passwordRequired: action.passwordRequired,
         phase: "ready",
         timePreferences: action.timePreferences,
       };
+    case "password-required":
+      return { ...state, passwordRequired: true };
     case "no-session":
       return {
         ...state,

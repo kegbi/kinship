@@ -12,6 +12,7 @@ import { defineRoute, type RouteDescriptor } from "../registry.ts";
 import {
   originAndWorkspaceHeaders,
   problemResponses,
+  rateLimitedProblem,
   workspaceHeaders,
 } from "./common.ts";
 import {
@@ -65,6 +66,7 @@ export const createWorkspaceExport = defineRoute({
         "application/json": exportSummary,
       },
     },
+    429: rateLimitedProblem,
     ...problemResponses(400, 401, 403, 413, 503),
   },
 });

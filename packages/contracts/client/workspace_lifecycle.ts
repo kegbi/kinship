@@ -21,7 +21,7 @@ export function resetWorkspace(
   input: {
     readonly confirmation: string;
     readonly impactToken: string;
-    readonly password: string;
+    readonly password?: string;
   },
   workspaceId?: string,
 ): Promise<
@@ -44,7 +44,7 @@ export function deleteWorkspace(
   input: {
     readonly confirmation: string;
     readonly impactToken: string;
-    readonly password: string;
+    readonly password?: string;
   },
   workspaceId?: string,
 ): Promise<

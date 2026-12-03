@@ -29,10 +29,16 @@ const record = {
 describe("API-001 API access state", () => {
   it("moves through its phases and keeps the secret until dismissed", () => {
     const ready = apiAccessReducer(initialApiAccess, {
+      passwordRequired: false,
       timePreferences: utc,
       type: "context",
     });
     expect(ready.phase).toBe("ready");
+    // [REL-137] The field stays hidden for a fresh session until the server asks.
+    expect(ready.passwordRequired).toBe(false);
+    expect(
+      apiAccessReducer(ready, { type: "password-required" }).passwordRequired,
+    ).toBe(true);
     const created = apiAccessReducer(ready, { secret: "s", type: "created" });
     expect(created).toMatchObject({
       secret: "s",

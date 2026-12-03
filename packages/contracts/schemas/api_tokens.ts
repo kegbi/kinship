@@ -49,6 +49,12 @@ export const apiTokenScope = z.enum([
 export const apiTokenCreateInput = z.strictObject({
   expiresAt: z.iso.datetime({ offset: true }).optional(),
   name: z.string().trim().min(1).max(100),
+  /**
+   * The current password, required only when the session was created three or
+   * more hours ago (REL-137); answering `403 reauthentication_required` is how
+   * the server asks for it.
+   */
+  password: z.string().min(1).max(1024).optional().meta({ writeOnly: true }),
   scopes: z.array(apiTokenScope).min(1).max(apiTokenScope.options.length)
     .refine((scopes) => new Set(scopes).size === scopes.length, {
       message: "Select each scope only once.",

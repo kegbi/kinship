@@ -505,6 +505,8 @@ Deno.test({
         assertSessionPostcondition: () => Promise.resolve(),
         resolveSession: () => Promise.resolve(undefined),
         revokeSession: () => Promise.resolve(true),
+        rotateSession: () => Promise.resolve(undefined),
+        verifyPassword: () => Promise.resolve(false),
       },
       responseEqualizer: immediateResponseEqualizer,
       transaction: {
@@ -681,6 +683,8 @@ Deno.test({
             assertSessionPostcondition: () => Promise.resolve(),
             resolveSession: () => Promise.resolve(undefined),
             revokeSession: () => Promise.resolve(true),
+            rotateSession: () => Promise.resolve(undefined),
+            verifyPassword: () => Promise.resolve(false),
           },
           responseEqualizer: immediateResponseEqualizer,
           transaction,

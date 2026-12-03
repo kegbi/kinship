@@ -272,6 +272,16 @@ rows on that page; they do not create additional page routes.
   state on security, import, export, or billing work.
 - Destructive vocabulary replacement shows impact counts and the replacement
   target before confirmation.
+- Sensitive actions (creating an API token, exporting workspace data, leaving a
+  workspace, deleting the account, resetting or deleting a workspace) follow one
+  re-authentication rule: within three hours of signing in the form shows no
+  password field; past that it shows "Current password", up front when the
+  session says so and otherwise as soon as the server asks, keeping what the
+  reader typed. A correct password also starts a fresh three hours, except where
+  the action itself signs the reader out (reset, workspace or account deletion):
+  they sign in again, which starts one.
+- The security page's session list shows when each session was last active and
+  until when it stays signed in, which moves for a "Keep me signed in" session.
 - Personal account deletion requires reauthentication and explains membership
   consequences from `settings.profile`. Workspace reset/deletion additionally
   requires owner permission, impact counts, typed confirmation, and a final

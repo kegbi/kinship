@@ -20,9 +20,15 @@ describe("EXPORT-001 export state", () => {
   it("moves through its phases and keeps each download until a new history", () => {
     const ready = exportsReducer(initialExports, {
       timePreferences: undefined,
+      passwordRequired: false,
       type: "context",
     });
     expect(ready.phase).toBe("ready");
+    // [REL-137] The field stays hidden for a fresh session until the server asks.
+    expect(ready.passwordRequired).toBe(false);
+    expect(
+      exportsReducer(ready, { type: "password-required" }).passwordRequired,
+    ).toBe(true);
     const loaded = exportsReducer(ready, { exports: [run], type: "loaded" });
     expect(loaded.status).toBe("1 export.");
     const preparing = exportsReducer(loaded, {

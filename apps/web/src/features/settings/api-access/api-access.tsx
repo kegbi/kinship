@@ -22,7 +22,13 @@ import { Badge } from "@/components/ui/badge.tsx";
 import { buttonVariants } from "@/components/ui/variants.ts";
 import { settle, useLatestRequest } from "../../../islands/core/index.ts";
 import { mountSettingsSurface } from "../form/settings-form.tsx";
+import { clearSessionCache } from "../../../lib/workspace-context.ts";
 import { managesWorkspace, resolveSettingsContext } from "../shared/context.ts";
+import {
+  enteredPassword,
+  isReauthenticationRequired,
+} from "../shared/reauthentication.ts";
+import { StepUpPassword } from "../shared/step-up-password.tsx";
 import { useHeldSubmit } from "../shared/hooks.ts";
 import {
   ACCESS_TEXT,
@@ -72,7 +78,10 @@ export function ApiAccess(props: { readonly onSettled?: () => void }) {
   };
 
   const first = useEffectEvent(async () => {
-    const context = await resolveSettingsContext({ timePreferences: true });
+    const context = await resolveSettingsContext({
+      stepUp: true,
+      timePreferences: true,
+    });
     if (!context) {
       dispatch({ type: "no-session" });
       return;
@@ -83,6 +92,7 @@ export function ApiAccess(props: { readonly onSettled?: () => void }) {
     }
     workspace.current = context.workspaceId;
     dispatch({
+      passwordRequired: context.passwordRequired === true,
       timePreferences: context.timePreferences,
       type: "context",
     });
@@ -112,6 +122,9 @@ export function ApiAccess(props: { readonly onSettled?: () => void }) {
       if (said) dispatch({ message: said, type: "status" });
       await load();
     } else {
+      if (isReauthenticationRequired(result.problem)) {
+        dispatch({ type: "password-required" });
+      }
       dispatch({ message: result.problem?.detail ?? failed, type: "status" });
     }
     busy.current = false;
@@ -134,16 +147,20 @@ export function ApiAccess(props: { readonly onSettled?: () => void }) {
       });
       return;
     }
+    const entered = enteredPassword(form);
     void change(
       "Creating API token…",
       (workspaceId) =>
         createApiToken({
           ...(expires ? { expiresAt: new Date(expires).toISOString() } : {}),
           name,
+          ...entered,
           scopes,
         }, workspaceId),
       (created) => {
         dispatch({ secret: created.secret, type: "created" });
+        // A password rotated the session: its cached grace is out of date.
+        if ("password" in entered) clearSessionCache();
         form.reset();
         return undefined;
       },
@@ -233,6 +250,7 @@ export function ApiAccess(props: { readonly onSettled?: () => void }) {
               Expiry <span className="optional-label">Optional</span>
               <input name="expiresAt" type="datetime-local" />
             </label>
+            <StepUpPassword required={state.passwordRequired} />
             <fieldset className="scope-picker">
               <legend>Scopes</legend>
               <p>

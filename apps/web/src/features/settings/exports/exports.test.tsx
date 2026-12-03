@@ -135,6 +135,89 @@ describe("EXPORT-001 settings export", () => {
     ]);
   });
 
+  /** A session that signed in an hour ago: inside the three-hour grace. */
+  const freshSession = () =>
+    workspaceSession({
+      session: {
+        expiresAt: new Date(Date.now() + 11 * 3_600_000).toISOString(),
+        recentlyAuthenticatedUntil: new Date(Date.now() + 2 * 3_600_000)
+          .toISOString(),
+        remembered: false,
+      },
+    });
+
+  it("[REL-137] asks for the password past the grace and sends it with the export", async () => {
+    shell();
+    const api = stubApi({
+      ...base,
+      [CREATE]: jsonResponse(run, 201),
+      [LIST]: [listed(), listed(run)],
+    });
+    await mount();
+    const password = screen.getByLabelText<HTMLInputElement>(
+      "Current password",
+    );
+    act(() => {
+      fireEvent.input(password, { target: { value: "current password" } });
+    });
+    click(create());
+    await waitFor(() =>
+      expect(state().textContent).toBe("Export completed for 1 person.")
+    );
+    expect(api.bodies()).toEqual([{ password: "current password" }]);
+  });
+
+  it("[REL-137] asks for no password inside the grace", async () => {
+    shell();
+    const api = stubApi({
+      [SESSION]: jsonResponse(freshSession()),
+      [CREATE]: jsonResponse(run, 201),
+      [LIST]: [listed(), listed(run)],
+    });
+    await mount();
+    expect(screen.queryByLabelText("Current password")).toBeNull();
+    click(create());
+    await waitFor(() =>
+      expect(state().textContent).toBe("Export completed for 1 person.")
+    );
+    expect(api.bodies()).toEqual([]);
+  });
+
+  it("[REL-137] shows the password field when the server asks, then retries with it", async () => {
+    shell();
+    const api = stubApi({
+      [SESSION]: jsonResponse(freshSession()),
+      [CREATE]: [
+        problemResponse(403, {
+          code: "reauthentication_required",
+          detail: "Enter your current password to continue.",
+        }),
+        jsonResponse(run, 201),
+      ],
+      [LIST]: [listed(), listed(run)],
+    });
+    await mount();
+    click(create());
+    await waitFor(() =>
+      expect(state().textContent).toBe(
+        "Enter your current password to continue.",
+      )
+    );
+    expect(create().disabled).toBe(false);
+    const password = screen.getByLabelText<HTMLInputElement>(
+      "Current password",
+    );
+    act(() => {
+      fireEvent.input(password, { target: { value: "current password" } });
+    });
+    click(create());
+    await waitFor(() =>
+      expect(state().textContent).toBe("Export completed for 1 person.")
+    );
+    // The first request carried no body at all: nothing was typed yet.
+    expect(api.bodies()).toEqual([{ password: "current password" }]);
+  });
+
   it("keeps creation unavailable until its action is wired", async () => {
     expect(
       readFileSync("apps/web/src/pages/app/settings/export.astro", "utf8"),

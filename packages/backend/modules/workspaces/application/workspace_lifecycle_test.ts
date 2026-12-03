@@ -339,6 +339,61 @@ Deno.test("[WORKSPACE-002] destructive step-up is bounded and durably audited", 
   );
 });
 
+Deno.test("[REL-137] inside the grace a destructive action needs no password and verifies none", async () => {
+  const { effects, lifecycle } = setup({ failObject: false });
+  const preview = await lifecycle.preview(actor);
+  assert(preview.status === "ready", "the preview is missing");
+  const reset = await lifecycle.resetWorkspace(actor, {
+    confirmation: "RESET Family",
+    impactToken: preview.impactToken,
+    recentlyAuthenticated: true,
+  }, { clientAddress: "203.0.113.13" });
+  assert(reset.status === "reset", `the reset proceeds: ${reset.status}`);
+  assert(
+    !effects.some((effect) => effect.startsWith("finalize:")),
+    "no password attempt is reserved or counted in the grace",
+  );
+  // A password sent anyway is ignored, so a wrong one cannot block it.
+  const deleted = await lifecycle.deleteWorkspace(actor, {
+    confirmation: "DELETE Family",
+    impactToken: preview.impactToken,
+    password: "wrong",
+    recentlyAuthenticated: true,
+  }, { clientAddress: "203.0.113.13" });
+  assert(
+    deleted.status === "deleted",
+    `the delete proceeds: ${deleted.status}`,
+  );
+});
+
+Deno.test("[REL-137] past the grace a destructive action without a password asks for one, unthrottled", async () => {
+  const { effects, lifecycle } = setup();
+  for (const action of ["resetWorkspace", "deleteWorkspace"] as const) {
+    const result = await lifecycle[action](actor, {
+      confirmation: action === "resetWorkspace"
+        ? "RESET Family"
+        : "DELETE Family",
+      impactToken: "current-impact",
+    }, { clientAddress: "203.0.113.13" });
+    assert(
+      result.status === "reauthentication-required",
+      `${action} asks for the password: ${result.status}`,
+    );
+  }
+  assert(
+    effects.includes("attempt:reset:reauthentication-required") &&
+      effects.includes("attempt:delete:reauthentication-required"),
+    "each ask is recorded",
+  );
+  assert(
+    !effects.some((effect) =>
+      effect.startsWith("finalize:") || effect.startsWith("erase:") ||
+      effect === "reset" || effect.startsWith("delete:")
+    ),
+    "nothing is counted against the budget, and nothing is erased",
+  );
+});
+
 Deno.test("[WORKSPACE-002] lifecycle rejects non-owner and invalid confirmations", async () => {
   const { lifecycle } = setup();
   const member = { ...actor, role: "member" as const };

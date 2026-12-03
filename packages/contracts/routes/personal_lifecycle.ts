@@ -12,6 +12,7 @@ import { defineRoute, type RouteDescriptor } from "../registry.ts";
 import {
   originAndWorkspaceHeaders,
   problemResponses,
+  rateLimitedProblem,
   workspaceHeaders,
 } from "./common.ts";
 import {
@@ -43,7 +44,8 @@ export const deletePersonalIdentity = defineRoute({
         "application/json": personalIdentityDeleted,
       },
     },
-    ...problemResponses(400, 401, 403, 409, 429, 503),
+    429: rateLimitedProblem,
+    ...problemResponses(400, 401, 403, 409, 503),
   },
 });
 
@@ -87,7 +89,8 @@ export const leaveCurrentWorkspace = defineRoute({
         "application/json": workspaceLeft,
       },
     },
-    ...problemResponses(400, 401, 403, 409, 429, 503),
+    429: rateLimitedProblem,
+    ...problemResponses(400, 401, 403, 409, 503),
   },
 });
 

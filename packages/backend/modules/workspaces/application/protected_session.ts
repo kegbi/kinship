@@ -20,7 +20,14 @@
  * to, or nothing at all.
  */
 
-import type { ProtectedSessionResult } from "../domain/session_rules.ts";
+import {
+  isRecentlyAuthenticated,
+  recentlyAuthenticatedUntil,
+} from "../../identity/public.ts";
+import type {
+  ProtectedSessionResult,
+  ReauthenticationResult,
+} from "../domain/session_rules.ts";
 import { client, requested } from "../domain/session_rules.ts";
 import type {
   ActiveWorkspaceContext,
@@ -95,10 +102,36 @@ export function createProtectedSessionCoordinator(
     readonly userAgent?: string;
     readonly userId: string;
   }): Promise<ProtectedSessionResult>;
+  /**
+   * The step-up for a sensitive action on a session older than the grace
+   * (REL-137): verifies the current password through the same throttle as
+   * every other password attempt, then rotates the session so the next three
+   * hours need no password. A wrong password rotates nothing.
+   */
+  reauthenticate(command: {
+    readonly ipAddress: string;
+    readonly password: string;
+    readonly sessionToken: string;
+    readonly userAgent?: string;
+    readonly userId: string;
+  }): Promise<ReauthenticationResult>;
   resolve(command: {
     readonly requestedWorkspaceId?: string;
     readonly sessionToken: string;
   }): Promise<ResolvedSessionContext | undefined>;
+  /**
+   * Rotates a session after some other path has already verified the
+   * password (the lifecycle use cases verify their own), so nothing is
+   * verified or throttled here. Nothing when the session is no longer live.
+   */
+  rotateSession(command: {
+    readonly ipAddress?: string;
+    readonly sessionToken: string;
+    readonly userAgent?: string;
+    readonly userId: string;
+  }): Promise<
+    { readonly expiresAt: Date; readonly sessionToken: string } | undefined
+  >;
   /** Whether an active session was ended; a stale token is not an error. */
   signOut(sessionToken: string): Promise<boolean>;
   signIn(command: SignInCommand): Promise<ProtectedSessionResult>;
@@ -268,6 +301,116 @@ export function createProtectedSessionCoordinator(
     },
     establishVerifiedEntry: (command) =>
       establishSession(dependencies, command),
+    async reauthenticate(command) {
+      const admission = await dependencies.attemptBudget.reserve({
+        clientAddress: command.ipAddress,
+        occurredAt: dependencies.clock.now(),
+        scope: "password",
+        subject: command.userId,
+      });
+      if (admission.status === "rate-limited") {
+        try {
+          await recordFailure(dependencies, command.userId);
+        } catch (error) {
+          await dependencies.attemptBudget.finalize({
+            reservationId: admission.reservationId,
+            statusCode: 503,
+          });
+          throw error;
+        }
+        await dependencies.attemptBudget.finalize({
+          reservationId: admission.reservationId,
+          statusCode: 429,
+        });
+        return {
+          retryAfterSeconds: admission.retryAfterSeconds,
+          status: "rate-limited",
+        };
+      }
+      let outcome: "invalid" | "rotated" | "session-ended";
+      let rotated: { expiresAt: Date; sessionToken: string } | undefined;
+      try {
+        outcome = await dependencies.transaction.run(async (transaction) => {
+          const verified = await dependencies.identity.verifyPassword({
+            password: command.password,
+            transaction,
+            userId: command.userId,
+          });
+          if (!verified) return "invalid" as const;
+          const session = await dependencies.identity.rotateSession({
+            ...client(command),
+            token: command.sessionToken,
+            transaction,
+            userId: command.userId,
+          });
+          // A correct password clears its throttle with the rotation, or with
+          // the end it found the session at, as a sign-in does.
+          await dependencies.attemptBudget.finalize({
+            reservationId: admission.reservationId,
+            statusCode: 200,
+            transaction,
+            userId: command.userId,
+          });
+          if (!session) return "session-ended" as const;
+          // A successful re-authentication leaves the same authentication
+          // audit event a sign-in does, so it is as visible as its failures.
+          const context = await dependencies.workspace.resolveAuditContext({
+            transaction,
+            userId: command.userId,
+          });
+          if (context) {
+            const occurredAt = dependencies.clock.now();
+            const auditEventId = await dependencies.audit.record({
+              context,
+              occurredAt,
+              outcome: "succeeded",
+              transaction,
+            });
+            await dependencies.audit.assertPostcondition({
+              auditEventId,
+              context,
+              occurredAt,
+              outcome: "succeeded",
+              transaction,
+            });
+          }
+          rotated = {
+            expiresAt: session.expiresAt,
+            sessionToken: session.token,
+          };
+          return "rotated" as const;
+        });
+        if (outcome === "invalid") {
+          await recordFailure(dependencies, command.userId);
+          await dependencies.attemptBudget.finalize({
+            reservationId: admission.reservationId,
+            statusCode: 401,
+          });
+        }
+      } catch (error) {
+        await dependencies.attemptBudget.finalize({
+          reservationId: admission.reservationId,
+          statusCode: 503,
+        });
+        throw error;
+      }
+      return outcome === "rotated" && rotated
+        ? { ...rotated, status: "rotated" }
+        : { status: outcome === "invalid" ? "invalid" : "session-ended" };
+    },
+    rotateSession(command) {
+      return dependencies.transaction.run(async (transaction) => {
+        const session = await dependencies.identity.rotateSession({
+          ...client(command),
+          token: command.sessionToken,
+          transaction,
+          userId: command.userId,
+        });
+        return session
+          ? { expiresAt: session.expiresAt, sessionToken: session.token }
+          : undefined;
+      });
+    },
     async resolve(command) {
       // Two statements on one connection and no transaction around them
       // (BEQ-04): the session, then every workspace the user may enter. The
@@ -296,6 +439,13 @@ export function createProtectedSessionCoordinator(
             session: {
               createdAt: principal.createdAt,
               expiresAt: principal.expiresAt,
+              recentlyAuthenticated: isRecentlyAuthenticated(
+                principal.createdAt,
+                dependencies.clock.now(),
+              ),
+              recentlyAuthenticatedUntil: recentlyAuthenticatedUntil(
+                principal.createdAt,
+              ),
               remembered: principal.remembered,
               renewed: principal.renewed,
             },

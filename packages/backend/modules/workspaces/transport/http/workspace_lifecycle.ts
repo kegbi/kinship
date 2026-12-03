@@ -174,16 +174,28 @@ export function createWorkspaceLifecycleRoutes(
       const actor = await requireSession(context);
       if (actor instanceof Response) return actor;
       const request = { clientAddress: clientAddress(context) };
+      // Inside the three-hour grace signing in was the password (REL-137):
+      // none is asked for. Past it the request carries the current password,
+      // which the use case verifies and audits as it always has; a session
+      // this ends needs no rotation, and the cookie is cleared below.
+      const command = {
+        confirmation: input.data.confirmation,
+        impactToken: input.data.impactToken,
+        ...(input.data.password === undefined
+          ? {}
+          : { password: input.data.password }),
+        recentlyAuthenticated: actor.session.recentlyAuthenticated,
+      };
       const result =
         await (action === "reset"
           ? services.workspaceLifecycle.resetWorkspace(
             actor,
-            input.data,
+            command,
             request,
           )
           : services.workspaceLifecycle.deleteWorkspace(
             actor,
-            input.data,
+            command,
             request,
           )).catch(() => undefined);
       if (

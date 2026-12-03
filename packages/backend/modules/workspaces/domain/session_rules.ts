@@ -72,6 +72,20 @@ export type ProtectedSessionResult =
     readonly workspace: { readonly id: string; readonly name: string };
   };
 
+/**
+ * How a sensitive action's step-up ends (REL-137). `rotated` hands back the
+ * session that replaced the old one; `invalid` is a wrong password;
+ * `session-ended` means the session was revoked or expired meanwhile.
+ */
+export type ReauthenticationResult =
+  | { readonly status: "invalid" | "session-ended" }
+  | { readonly retryAfterSeconds: number; readonly status: "rate-limited" }
+  | {
+    readonly expiresAt: Date;
+    readonly sessionToken: string;
+    readonly status: "rotated";
+  };
+
 /** What the delivery layer answers, and what the budget records. */
 export function protectedSessionHttpStatus(
   result: ProtectedSessionResult,

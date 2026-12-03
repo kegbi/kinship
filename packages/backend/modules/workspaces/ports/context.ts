@@ -38,6 +38,13 @@ export interface ActiveWorkspaceContext {
 export interface ResolvedSessionDetails {
   readonly createdAt: Date;
   readonly expiresAt: Date;
+  /**
+   * Whether the session has just authenticated (REL-137): created less than
+   * three hours ago, so a sensitive action needs no password. It is decided
+   * by the coordinator's clock; `recentlyAuthenticatedUntil` is when it stops.
+   */
+  readonly recentlyAuthenticated: boolean;
+  readonly recentlyAuthenticatedUntil: Date;
   readonly remembered: boolean;
   readonly renewed: boolean;
 }

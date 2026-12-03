@@ -21,14 +21,23 @@ export const personalIdentityDeleted = z.strictObject({
   status: z.literal("deleted"),
 }).meta({ id: "PersonalIdentityDeleted" });
 
+/**
+ * The current password, required only when the session was created three or
+ * more hours ago (REL-137); answering `403 reauthentication_required` is how
+ * the server asks for it.
+ */
+const stepUpPassword = z.string().min(1).max(1024).optional().meta({
+  writeOnly: true,
+});
+
 export const personalIdentityDeletionInput = z.strictObject({
   confirmation: z.string().min(1).max(300),
-  password: z.string().min(1).max(1024),
+  password: stepUpPassword,
 }).meta({ id: "PersonalIdentityDeletionInput" });
 
 export const personalLifecycleConfirmation = z.strictObject({
   confirmation: z.string().min(1).max(300),
-  password: z.string().min(1).max(1024),
+  password: stepUpPassword,
 }).meta({ id: "PersonalLifecycleConfirmation" });
 
 export const personalLifecyclePreview = z.strictObject({

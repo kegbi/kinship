@@ -22,7 +22,10 @@
 
 import { type Env, Hono } from "hono";
 import type { ExportManagement } from "../../public.ts";
-import type { createProtectedSessionCoordinator } from "../../../workspaces/public.ts";
+import {
+  type createProtectedSessionCoordinator,
+  privileged,
+} from "../../../workspaces/public.ts";
 import {
   createExportDownload,
   createWorkspaceExport,
@@ -46,6 +49,7 @@ import {
   type FailureTable,
 } from "../../../../../http-kit/failures.ts";
 import { requireMatchingOrigin } from "../../../../../http-kit/origin.ts";
+import { requireRecentAuthentication } from "../../../../../http-kit/reauthentication.ts";
 import {
   definedProblem,
   type ProblemDefinition,
@@ -68,7 +72,10 @@ type ProtectedSessions = ReturnType<typeof createProtectedSessionCoordinator>;
 export interface ExportHttpServices {
   readonly browserSecurity: BrowserSecurityPolicy;
   readonly exports: ExportManagement;
-  readonly protectedSessions: Pick<ProtectedSessions, "resolve">;
+  readonly protectedSessions: Pick<
+    ProtectedSessions,
+    "reauthenticate" | "resolve"
+  >;
 }
 
 /**
@@ -259,6 +266,18 @@ export function createExportRoutes(
     }
     const actor = await requireActor(context);
     if (actor instanceof Response) return actor;
+    // Exporting the workspace's data is a sensitive action (REL-137): free
+    // inside the three-hour grace, otherwise it carries the current password.
+    // A member is refused by the use case before anything is read (AUD-K5),
+    // so no password is asked of a role that may not export.
+    const refused = privileged(actor)
+      ? await requireRecentAuthentication(
+        context,
+        services,
+        request.data.password,
+      )
+      : undefined;
+    if (refused) return refused;
     const result = await services.exports.createWorkspace(
       actor,
       request.data.format ?? "json",

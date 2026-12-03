@@ -37,10 +37,16 @@ export interface TestWorkspaceActor extends TestActor {
   readonly workspaceName: string;
 }
 
-/** The session a hand-built resolution arrived on: twelve hours, not remembered. */
+/**
+ * The session a hand-built resolution arrived on: twelve hours, not
+ * remembered, and inside the three-hour grace, so a sensitive action needs no
+ * password unless a suite says otherwise (REL-137).
+ */
 export const TEST_SESSION = {
   createdAt: new Date("2026-08-14T08:00:00.000Z"),
   expiresAt: new Date("2026-08-14T20:00:00.000Z"),
+  recentlyAuthenticated: true,
+  recentlyAuthenticatedUntil: new Date("2026-08-14T11:00:00.000Z"),
   remembered: false,
   renewed: false,
 } as const;
@@ -52,6 +58,8 @@ export interface TestSessionActor extends TestWorkspaceActor {
   readonly session: {
     readonly createdAt: Date;
     readonly expiresAt: Date;
+    readonly recentlyAuthenticated: boolean;
+    readonly recentlyAuthenticatedUntil: Date;
     readonly remembered: boolean;
     readonly renewed: boolean;
   };
@@ -130,12 +138,7 @@ export function sessionActor(
 ): TestSessionActor {
   return {
     accessibleWorkspaces: [],
-    session: {
-      createdAt: new Date("2026-08-14T08:00:00.000Z"),
-      expiresAt: new Date("2026-08-14T20:00:00.000Z"),
-      remembered: false,
-      renewed: false,
-    },
+    session: { ...TEST_SESSION },
     ...workspaceActor(),
     ...overrides,
   };

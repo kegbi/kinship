@@ -95,6 +95,7 @@ const NOW = new Date("2026-12-10T12:00:00.000Z");
 function recorded(
   answer: (sql: string) => Record<string, unknown>[],
   now: Date = NOW,
+  verify: PasswordHasher["verify"] = () => Promise.resolve(true),
 ) {
   const queries: CompiledQuery[] = [];
   class Driver extends DummyDriver {
@@ -120,7 +121,10 @@ function recorded(
   });
   const authentication = new PostgresIdentityAuthentication(
     database,
-    { hash: () => Promise.resolve("hash") } as unknown as PasswordHasher,
+    {
+      hash: () => Promise.resolve("hash"),
+      verify,
+    } as unknown as PasswordHasher,
     {
       create: () => Promise.resolve({ raw: "raw-token" }),
       hash: (value: string) => Promise.resolve(`hash(${value})`),
@@ -280,4 +284,106 @@ Deno.test("[REL-136] a slide that lost a race with a revocation reports no renew
     [],
   );
   assertEquals(principal?.renewed, false);
+});
+
+/** Rotating a session whose row the lock query finds, or does not find. */
+async function rotated(
+  row: { readonly createdAt: Date; readonly expiresAt: Date } | undefined,
+) {
+  const { authentication, database, queries } = recorded((sql) =>
+    sql.includes("for update")
+      ? row ? [{ ...row, ipAddress: "203.0.113.9", userAgent: "Firefox" }] : []
+      : []
+  );
+  const session = await authentication.rotateSession({
+    ipAddress: "203.0.113.10",
+    token: "old-token",
+    transaction: { opaque: database },
+    userAgent: "Firefox 2",
+    userId: "00000000-0000-4000-8000-0000000000aa",
+  });
+  const sqls = queries.map((query) => query.sql.trim());
+  return {
+    insert: queries.find((query) =>
+      query.sql.includes("insert into crm.user_sessions")
+    ),
+    revoked: sqls.some((sql) =>
+      sql.startsWith("update crm.user_sessions set revoked_at")
+    ),
+    session,
+    writes:
+      sqls.filter((sql) => sql.startsWith("insert") || sql.startsWith("update"))
+        .length,
+  };
+}
+
+Deno.test("[REL-137] rotating a session replaces it with one created now, keeping its mode", async () => {
+  const createdAt = new Date(NOW.getTime() - 5 * HOUR);
+  const fixed = await rotated({
+    createdAt,
+    expiresAt: new Date(createdAt.getTime() + 12 * HOUR),
+  });
+  assertEquals(fixed.revoked, true, "the old row is revoked");
+  assertEquals(fixed.session?.token, "raw-token");
+  assertEquals(
+    fixed.session?.expiresAt,
+    new Date(NOW.getTime() + 12 * HOUR),
+    "a twelve-hour session starts a fresh twelve hours",
+  );
+  assertEquals(
+    fixed.insert?.parameters.filter((value) =>
+      value instanceof Date && value.getTime() === NOW.getTime()
+    ).length,
+    2,
+    "created_at and last_seen_at are now, so the next three hours are covered",
+  );
+
+  const longCreated = new Date(NOW.getTime() - 20 * DAY);
+  const kept = await rotated({
+    createdAt: longCreated,
+    expiresAt: new Date(longCreated.getTime() + 29 * DAY),
+  });
+  assertEquals(
+    kept.session?.expiresAt,
+    new Date(NOW.getTime() + 14 * DAY),
+    "a remembered session starts a fresh fourteen days",
+  );
+});
+
+Deno.test("[REL-137] rotating a session that is not live changes nothing", async () => {
+  const gone = await rotated(undefined);
+  assertEquals(gone.session, undefined);
+  assertEquals(gone.writes, 0, "no row is revoked or created");
+});
+
+Deno.test("[REL-137] a password is verified against the account's own hash", async () => {
+  const check = async (
+    rows: Record<string, unknown>[],
+    verify: PasswordHasher["verify"],
+  ) => {
+    const { authentication, database } = recorded(() => rows, NOW, verify);
+    return await authentication.verifyPassword({
+      password: "secret",
+      transaction: { opaque: database },
+      userId: "00000000-0000-4000-8000-0000000000aa",
+    });
+  };
+  assertEquals(
+    await check(
+      [{ passwordHash: "hash" }],
+      (password, hash) =>
+        Promise.resolve(password === "secret" && hash === "hash"),
+    ),
+    true,
+  );
+  assertEquals(
+    await check([{ passwordHash: "hash" }], () => Promise.resolve(false)),
+    false,
+  );
+  assertEquals(
+    await check([{ passwordHash: null }], () => Promise.resolve(true)),
+    false,
+    "an account without a password never verifies",
+  );
+  assertEquals(await check([], () => Promise.resolve(true)), false);
 });

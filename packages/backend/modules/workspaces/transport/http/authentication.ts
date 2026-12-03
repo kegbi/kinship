@@ -549,6 +549,8 @@ export function createAuthenticationRoutes(
       requiredLegalDocuments: requirements.documents,
       session: {
         expiresAt: resolved.session.expiresAt.toISOString(),
+        recentlyAuthenticatedUntil: resolved.session
+          .recentlyAuthenticatedUntil.toISOString(),
         remembered: resolved.session.remembered,
       },
       ...(memberState?.status === "ready"

@@ -1,6 +1,6 @@
 import { expect, test } from "./support/test.ts";
 import { registerVerified } from "./support/api.ts";
-import { database } from "./support/database.ts";
+import { ageSessions, database } from "./support/database.ts";
 import { origin, password } from "./support/env.ts";
 import { bareToken } from "./support/mail.ts";
 import { expectAccessible } from "./support/page-checks.ts";
@@ -47,7 +47,9 @@ test(
 
     const reset = page.locator("[data-danger-reset]");
     await reset.getByLabel("Reset confirmation").fill("RESET Lifecycle circle");
-    await reset.getByLabel("Current password").fill(password);
+    // REL-137: a session created minutes ago has just authenticated, so the
+    // form asks for no password.
+    await expect(reset.getByLabel("Current password")).toHaveCount(0);
     await reset.getByRole("button", { name: "Reset workspace data" }).click();
     await expect(page).toHaveURL(/\/auth\/sign-in$/);
     expect(database(
@@ -56,6 +58,9 @@ test(
     )).toBe("1:0:1");
 
     await signInAcceptingCompliance(page, email);
+    // Past three hours the form asks for the current password (REL-137).
+    ageSessions(email, 4);
+    await page.evaluate(() => sessionStorage.clear());
     await page.goto("/app/settings/workspace/danger-zone");
     const deletion = page.locator("[data-danger-delete]");
     await deletion.getByLabel("Deletion confirmation").fill(

@@ -1,7 +1,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./support/test.ts";
 import { registerVerified } from "./support/api.ts";
-import { database } from "./support/database.ts";
+import { ageSessions, database } from "./support/database.ts";
 import { origin, password } from "./support/env.ts";
 import { bareToken } from "./support/mail.ts";
 import { expectAccessible } from "./support/page-checks.ts";
@@ -78,8 +78,10 @@ test("[AUTH-005] leaves a workspace or deletes personal identity safely", {
   await expect(leaveForm.locator("#leave-confirmation-value")).toHaveText(
     "LEAVE Leave circle",
   );
+  // REL-137: a session created minutes ago has just authenticated, so leaving
+  // asks for no password.
+  await expect(leaveForm.getByLabel("Current password")).toHaveCount(0);
   await leaveForm.getByLabel("Leave confirmation").fill("LEAVE Leave circle");
-  await leaveForm.getByLabel("Current password").fill(password);
   await leaveForm.getByRole("button", { name: "Leave workspace" }).click();
   await expect(page).toHaveURL(/\/auth\/sign-in$/);
   expect(database(
@@ -95,6 +97,9 @@ test("[AUTH-005] leaves a workspace or deletes personal identity safely", {
     "Delete circle",
   );
   addBackupOwner(deletingWorkspace);
+  // Past three hours the form asks for the current password (REL-137).
+  ageSessions(deletingEmail, 4);
+  await page.evaluate(() => sessionStorage.clear());
   await page.goto("/app/settings/profile");
   await page.locator("#lifecycle-impact").scrollIntoViewIfNeeded();
   const deleteForm = page.locator("#delete-identity-form");

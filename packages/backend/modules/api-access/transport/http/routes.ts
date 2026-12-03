@@ -16,7 +16,10 @@
 
 import { Hono } from "hono";
 import { API_TOKEN_SCOPES, type ApiTokenManagement } from "../../public.ts";
-import type { createProtectedSessionCoordinator } from "../../../workspaces/public.ts";
+import {
+  type createProtectedSessionCoordinator,
+  privileged,
+} from "../../../workspaces/public.ts";
 import {
   createApiToken,
   getApiTokens,
@@ -31,6 +34,7 @@ import {
   type FailureTable,
 } from "../../../../../http-kit/failures.ts";
 import { requireMatchingOrigin } from "../../../../../http-kit/origin.ts";
+import { requireRecentAuthentication } from "../../../../../http-kit/reauthentication.ts";
 import {
   definedProblem,
   type ProblemDefinition,
@@ -58,7 +62,10 @@ export interface ApiTokenHttpServices {
     "create" | "introspect" | "list" | "revoke"
   >;
   readonly browserSecurity: BrowserSecurityPolicy;
-  readonly protectedSessions: Pick<ProtectedSessions, "resolve">;
+  readonly protectedSessions: Pick<
+    ProtectedSessions,
+    "reauthenticate" | "resolve"
+  >;
 }
 
 const TOKENS_NOT_LOADED: ProblemDefinition = {
@@ -158,6 +165,14 @@ export function createApiTokenRoutes(
     }
     const actor = await requireActor(context);
     if (actor instanceof Response) return actor;
+    // A new credential is a sensitive action (REL-137): free inside the
+    // three-hour grace, otherwise it carries the current password. A role
+    // that may not mint a token is refused by the use case before anything is
+    // read (AUD-K5), so no password is asked of it or checked for it.
+    const refused = privileged(actor)
+      ? await requireRecentAuthentication(context, services, body.data.password)
+      : undefined;
+    if (refused) return refused;
     const result = await services.apiTokens.create(actor, {
       ...(body.data.expiresAt ? { expiresAt: body.data.expiresAt } : {}),
       name: body.data.name,

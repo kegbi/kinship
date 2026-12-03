@@ -46,7 +46,10 @@ import {
 import type { ApplicationDatabase } from "../../packages/backend/platform/postgres/database.ts";
 import { assert } from "../../packages/backend/testing/assert.ts";
 import { fakeObjectStore } from "../../packages/backend/testing/fakes.ts";
-import { sessionActor } from "../../packages/backend/testing/fixtures.ts";
+import {
+  sessionActor,
+  TEST_SESSION,
+} from "../../packages/backend/testing/fixtures.ts";
 
 const ROLES = ["owner", "admin", "member"] as const;
 type Role = typeof ROLES[number];
@@ -133,7 +136,15 @@ function keyset(fill: number) {
  * The deployment's services, with a session that is whichever role the
  * cookie names and a legal guard with nothing outstanding.
  */
-function roleServices(database: Kysely<ApplicationDatabase>): ApiServices {
+function roleServices(
+  database: Kysely<ApplicationDatabase>,
+  /**
+   * Whether the session is inside the three-hour grace (REL-137). The audited
+   * routes are probed past it, so their step-up (a password, a throttle
+   * reservation) is what the owner's request reaches over the empty database.
+   */
+  recentlyAuthenticated = true,
+): ApiServices {
   const services = composeApiServices(database, {
     davEnabled: true,
     davKeyset: keyset(0x69),
@@ -163,7 +174,10 @@ function roleServices(database: Kysely<ApplicationDatabase>): ApiServices {
       ...sessions,
       resolve: (command: { readonly sessionToken: string }) =>
         Promise.resolve(
-          sessionActor({ role: command.sessionToken as Role }),
+          sessionActor({
+            role: command.sessionToken as Role,
+            session: { ...TEST_SESSION, recentlyAuthenticated },
+          }),
         ),
     } as typeof sessions,
   };
@@ -178,7 +192,7 @@ type Probe = (operationId: string, role: Role) => Promise<boolean>;
  */
 function probe(): Probe {
   const unavailable = createApiApp(roleServices(unavailableDatabase()));
-  const empty = createApiApp(roleServices(emptyDatabase()));
+  const empty = createApiApp(roleServices(emptyDatabase(), false));
   const routes = new Map(API_ROUTES.map((route) => [route.operationId, route]));
   return async (operationId, role) => {
     const route = routes.get(operationId);

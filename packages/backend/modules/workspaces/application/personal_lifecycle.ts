@@ -45,6 +45,12 @@ import type {
 } from "../ports/session.ts";
 import type { IdentityPersonalLifecycleFacade } from "../../identity/public.ts";
 
+/** What a request offers in place of "who you are" (REL-137). */
+interface LifecycleReauthentication {
+  readonly password?: string;
+  readonly recentlyAuthenticated?: boolean;
+}
+
 export interface PersonalLifecycleDependencies {
   readonly attemptBudget: AuthenticationAttemptBudget;
   readonly audit: PersonalLifecycleAudit;
@@ -95,9 +101,19 @@ export function createPersonalLifecycle(
       work,
     );
 
+  /**
+   * Runs `work` once the caller has re-authenticated. Inside the three-hour
+   * grace (`recentlyAuthenticated`, the transport's word that the session was
+   * created less than three hours ago, REL-137) signing in was the password:
+   * none is verified or counted. Otherwise the current password is required,
+   * and a request without one is turned away, uncounted, as a request for it.
+   */
   const withStepUp = async <T>(
     actor: PersonalLifecycleActor,
-    password: string,
+    reauthentication: {
+      readonly password?: string;
+      readonly recentlyAuthenticated?: boolean;
+    },
     request: { readonly clientAddress: string },
     work: (transaction: PersonalLifecycleTransaction) => Promise<T>,
   ): Promise<
@@ -108,6 +124,15 @@ export function createPersonalLifecycle(
       readonly status: "rate-limited";
     }
   > => {
+    if (reauthentication.recentlyAuthenticated) {
+      return await dependencies.transaction.run(work, {
+        workspaceId: actor.workspaceId,
+      });
+    }
+    const password = reauthentication.password;
+    if (password === undefined) {
+      return { status: "reauthentication-required" };
+    }
     let reservationId: string | undefined;
     try {
       return await dependencies.transaction.run(async (transaction) => {
@@ -206,10 +231,10 @@ export function createPersonalLifecycle(
       }, { workspaceId: actor.workspaceId }),
     leaveWorkspace: (
       actor: PersonalLifecycleActor,
-      input: { readonly confirmation: string; readonly password: string },
+      input: LifecycleReauthentication & { readonly confirmation: string },
       request: { readonly clientAddress: string },
     ) =>
-      withStepUp(actor, input.password, request, async (transaction) => {
+      withStepUp(actor, input, request, async (transaction) => {
         const snapshot = await dependencies.memberships.inspect({
           lock: true,
           transaction,
@@ -275,10 +300,10 @@ export function createPersonalLifecycle(
       }),
     deleteIdentity: (
       actor: PersonalLifecycleActor,
-      input: { readonly confirmation: string; readonly password: string },
+      input: LifecycleReauthentication & { readonly confirmation: string },
       request: { readonly clientAddress: string },
     ) =>
-      withStepUp(actor, input.password, request, async (transaction) => {
+      withStepUp(actor, input, request, async (transaction) => {
         const identity = await dependencies.identity.inspectIdentity({
           now: dependencies.clock.now(),
           transaction,

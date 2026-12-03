@@ -1,9 +1,12 @@
 import { assertEquals } from "../../../testing/assert.ts";
 import {
+  isRecentlyAuthenticated,
   isRememberedSession,
   MFA_CHALLENGE_MILLISECONDS,
   MFA_CHALLENGE_SECONDS,
   newSessionExpiry,
+  RECENT_AUTHENTICATION_MILLISECONDS,
+  recentlyAuthenticatedUntil,
   slidSessionExpiry,
 } from "./session_rules.ts";
 
@@ -104,4 +107,24 @@ Deno.test("[REL-136] an expired session stays expired", () => {
     slidSessionExpiry({ createdAt: created, expiresAt, now: at(15 * DAY) }),
     undefined,
   );
+});
+
+Deno.test("[REL-137] a session has just authenticated for three hours after it was created", () => {
+  assertEquals(RECENT_AUTHENTICATION_MILLISECONDS, 3 * HOUR);
+  assertEquals(recentlyAuthenticatedUntil(created), at(3 * HOUR));
+  assertEquals(isRecentlyAuthenticated(created, at(0)), true);
+  assertEquals(isRecentlyAuthenticated(created, at(3 * HOUR - 1)), true);
+  assertEquals(isRecentlyAuthenticated(created, at(3 * HOUR)), false);
+  assertEquals(isRecentlyAuthenticated(created, at(2 * DAY)), false);
+});
+
+Deno.test("[REL-137] sliding never extends the grace: it counts from creation, not from use", () => {
+  const expiresAt = newSessionExpiry(created, true);
+  const later = at(5 * HOUR);
+  assertEquals(
+    slidSessionExpiry({ createdAt: created, expiresAt, now: later }) !==
+      undefined,
+    true,
+  );
+  assertEquals(isRecentlyAuthenticated(created, later), false);
 });

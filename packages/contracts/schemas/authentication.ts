@@ -83,6 +83,13 @@ export const sessionContext = z.strictObject({
    */
   session: z.strictObject({
     expiresAt: z.iso.datetime({ offset: true }),
+    /**
+     * When the session stops counting as just authenticated (REL-137): three
+     * hours after it was created. Before this instant a sensitive action
+     * needs no password; after it the action carries the current password and
+     * the session is rotated. Past it is not an expired session.
+     */
+    recentlyAuthenticatedUntil: z.iso.datetime({ offset: true }),
     remembered: z.boolean(),
   }),
   uiState: memberUiState.optional(),

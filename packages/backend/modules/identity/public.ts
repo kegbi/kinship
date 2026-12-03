@@ -5,7 +5,11 @@ export {
   authenticationRetentionCutoffs,
   IdentityConflictError,
 } from "./domain/identity_rules.ts";
-export { MFA_CHALLENGE_SECONDS } from "./domain/session_rules.ts";
+export {
+  isRecentlyAuthenticated,
+  MFA_CHALLENGE_SECONDS,
+  recentlyAuthenticatedUntil,
+} from "./domain/session_rules.ts";
 export { createAuthenticationRetention } from "./application/authentication_retention.ts";
 export type { AuthenticationRetentionResult } from "./application/authentication_retention.ts";
 export type {

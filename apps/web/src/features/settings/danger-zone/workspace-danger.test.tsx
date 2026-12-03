@@ -188,7 +188,99 @@ describe("WORKSPACE-002 workspace danger zone", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("withdraws both forms without an owner session or an impact", async () => {
+  /** A session that signed in an hour ago: inside the three-hour grace. */
+  const freshSession = () =>
+    workspaceSession({
+      session: {
+        expiresAt: new Date(Date.now() + 11 * 3_600_000).toISOString(),
+        recentlyAuthenticatedUntil: new Date(Date.now() + 2 * 3_600_000)
+          .toISOString(),
+        remembered: false,
+      },
+    });
+  const typeConfirmation = (form: HTMLFormElement, value: string) =>
+    act(() => {
+      fireEvent.input(within(form).getByLabelText(/confirmation/i), {
+        target: { value },
+      });
+    });
+
+  it("[REL-137] asks for no password inside the grace and sends none", async () => {
+    shell();
+    const api = stubApi({
+      [DELETE]: jsonResponse({
+        cleanupStatus: "complete",
+        next: "/auth/sign-in",
+        status: "deleted",
+      }),
+      [PREVIEW]: jsonResponse(preview),
+      [SESSION]: jsonResponse(freshSession()),
+    });
+    const navigate = vi.fn();
+    await mount(navigate);
+    expect(screen.queryByLabelText("Current password")).toBeNull();
+    typeConfirmation(deleteForm(), "DELETE Family");
+    submit(deleteForm());
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/auth/sign-in"));
+    expect(api.bodies()).toEqual([{
+      confirmation: "DELETE Family",
+      impactToken: "a".repeat(64),
+    }]);
+  });
+
+  it("[REL-137] shows the password field when the server asks, keeping what was typed", async () => {
+    shell();
+    const api = stubApi({
+      [PREVIEW]: jsonResponse(preview),
+      [RESET]: [
+        problemResponse(403, {
+          code: "reauthentication_required",
+          detail: "Enter your current password to continue.",
+        }),
+        jsonResponse({
+          cleanupStatus: "complete",
+          next: "/auth/sign-in",
+          status: "reset",
+        }),
+      ],
+      [SESSION]: jsonResponse(freshSession()),
+    });
+    const navigate = vi.fn();
+    await mount(navigate);
+    expect(screen.queryByLabelText("Current password")).toBeNull();
+    typeConfirmation(resetForm(), "RESET Family");
+    submit(resetForm());
+    await waitFor(() =>
+      expect(status().textContent).toBe(
+        "Enter your current password to continue.",
+      )
+    );
+    const password = within(resetForm()).getByLabelText<HTMLInputElement>(
+      "Current password",
+    );
+    expect(password.required).toBe(true);
+    expect(
+      within(resetForm()).getByLabelText<HTMLInputElement>(
+        /confirmation/i,
+      ).value,
+    ).toBe("RESET Family");
+    expect(button("Reset workspace data").disabled).toBe(false);
+    act(() => {
+      fireEvent.input(password, { target: { value: "current" } });
+    });
+    submit(resetForm());
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/auth/sign-in"));
+    expect(api.bodies()).toEqual([
+      { confirmation: "RESET Family", impactToken: "a".repeat(64) },
+      {
+        confirmation: "RESET Family",
+        impactToken: "a".repeat(64),
+        password: "current",
+      },
+    ]);
+  });
+
+  it("[REL-137] withdraws both forms without an owner session or an impact", async () => {
     for (
       const [routes, message] of [
         [{

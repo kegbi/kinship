@@ -403,6 +403,78 @@ export class PostgresIdentityAuthentication
     return { expiresAt, token: session.raw };
   }
 
+  async rotateSession(command: {
+    readonly ipAddress?: string;
+    readonly token: string;
+    readonly transaction: IdentityTransaction;
+    readonly userAgent?: string;
+    readonly userId: string;
+  }): Promise<AuthenticatedSession | undefined> {
+    const database = databaseFromSession(command.transaction);
+    const now = this.clock.now();
+    const previousHash = await this.#sessionHash(command.token);
+    const current = await sql<{
+      readonly createdAt: Date;
+      readonly expiresAt: Date;
+      readonly ipAddress: string | null;
+      readonly userAgent: string | null;
+    }>`
+      select created_at as "createdAt", expires_at as "expiresAt",
+        host(ip_address) as "ipAddress", user_agent as "userAgent"
+      from crm.user_sessions
+      where session_hash = ${previousHash} and user_id = ${command.userId}::uuid
+        and purpose = 'authenticated' and revoked_at is null
+        and expires_at > ${now}
+      for update
+    `.execute(database);
+    const previous = current.rows[0];
+    if (!previous) return undefined;
+    const expiresAt = newSessionExpiry(
+      now,
+      isRememberedSession({
+        createdAt: new Date(previous.createdAt),
+        expiresAt: new Date(previous.expiresAt),
+      }),
+    );
+    const session = await this.tokens.create();
+    await sql`
+      update crm.user_sessions set revoked_at = ${now}, last_seen_at = ${now}
+      where session_hash = ${previousHash} and purpose = 'authenticated'
+        and revoked_at is null
+    `.execute(database);
+    await sql`
+      insert into crm.user_sessions (
+        id, user_id, session_hash, purpose, ip_address, user_agent,
+        created_at, last_seen_at, expires_at, revoked_at
+      ) values (
+        ${this.ids.create()}::uuid, ${command.userId}::uuid,
+        ${await this.#sessionHash(session.raw)}, 'authenticated',
+        ${command.ipAddress ?? previous.ipAddress}::inet,
+        ${command.userAgent ?? previous.userAgent},
+        ${now}, ${now}, ${expiresAt}, null
+      )
+    `.execute(database);
+    return { expiresAt, token: session.raw };
+  }
+
+  async verifyPassword(command: {
+    readonly password: string;
+    readonly transaction: IdentityTransaction;
+    readonly userId: string;
+  }): Promise<boolean> {
+    const result = await sql<{ readonly passwordHash: string | null }>`
+      select password_hash as "passwordHash"
+      from crm.users
+      where id = ${command.userId}::uuid and status = 'active'
+        and deleted_at is null
+      for no key update
+    `.execute(databaseFromSession(command.transaction));
+    const passwordHash = result.rows[0]?.passwordHash;
+    return passwordHash
+      ? await this.hasher.verify(command.password, passwordHash)
+      : false;
+  }
+
   async assertSessionPostcondition(command: {
     readonly expiresAt: Date;
     readonly token: string;

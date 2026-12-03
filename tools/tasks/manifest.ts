@@ -597,6 +597,7 @@ export const MODULES: readonly TaskModule[] = [
         "packages/http-kit/logging_test.ts",
         "packages/http-kit/origin_test.ts",
         "packages/http-kit/problem_test.ts",
+        "packages/http-kit/reauthentication_test.ts",
         "packages/http-kit/request_id_test.ts",
         "packages/http-kit/route_admission_test.ts",
         "packages/http-kit/route_test.ts",
@@ -863,6 +864,7 @@ export const MODULES: readonly TaskModule[] = [
         "packages/http-kit/logging_test.ts",
         "packages/http-kit/origin_test.ts",
         "packages/http-kit/problem_test.ts",
+        "packages/http-kit/reauthentication_test.ts",
         "packages/http-kit/request_id_test.ts",
         "packages/http-kit/route_admission_test.ts",
         "packages/http-kit/route_test.ts",
@@ -2160,6 +2162,8 @@ export const MODULES: readonly TaskModule[] = [
       "tests/integration/session_cookie_postgres_test.ts",
       // REL-136: remembered sessions, sliding expiry, and the cookie re-issue.
       "tests/integration/remembered_session_postgres_test.ts",
+      // REL-137: step-up re-authentication, its throttle, and session rotation.
+      "tests/integration/step_up_postgres_test.ts",
     ],
     coverage: {
       directory: "identity-domain",

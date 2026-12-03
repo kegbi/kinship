@@ -836,6 +836,26 @@
               }
             }
           },
+          "429": {
+            "description": "RFC 9457 problem details",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before another current-password attempt.",
+                "schema": {
+                  "description": "Seconds before another current-password attempt.",
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "RFC 9457 problem details",
             "content": {
@@ -14503,6 +14523,26 @@
               }
             }
           },
+          "429": {
+            "description": "RFC 9457 problem details",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before another current-password attempt.",
+                "schema": {
+                  "description": "Seconds before another current-password attempt.",
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "RFC 9457 problem details",
             "content": {
@@ -15673,6 +15713,16 @@
           },
           "429": {
             "description": "RFC 9457 problem details",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before another current-password attempt.",
+                "schema": {
+                  "description": "Seconds before another current-password attempt.",
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15869,6 +15919,16 @@
           },
           "429": {
             "description": "RFC 9457 problem details",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds before another current-password attempt.",
+                "schema": {
+                  "description": "Seconds before another current-password attempt.",
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20791,6 +20851,12 @@
             "minLength": 1,
             "maxLength": 100
           },
+          "password": {
+            "writeOnly": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
           "scopes": {
             "minItems": 1,
             "maxItems": 25,
@@ -22923,6 +22989,12 @@
         "properties": {
           "format": {
             "$ref": "#/components/schemas/ExportFormat"
+          },
+          "password": {
+            "writeOnly": true,
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
           }
         },
         "additionalProperties": false
@@ -27890,14 +27962,14 @@
             "maxLength": 300
           },
           "password": {
+            "writeOnly": true,
             "type": "string",
             "minLength": 1,
             "maxLength": 1024
           }
         },
         "required": [
-          "confirmation",
-          "password"
+          "confirmation"
         ],
         "additionalProperties": false
       },
@@ -27910,14 +27982,14 @@
             "maxLength": 300
           },
           "password": {
+            "writeOnly": true,
             "type": "string",
             "minLength": 1,
             "maxLength": 1024
           }
         },
         "required": [
-          "confirmation",
-          "password"
+          "confirmation"
         ],
         "additionalProperties": false
       },
@@ -30599,12 +30671,17 @@
                 "type": "string",
                 "format": "date-time"
               },
+              "recentlyAuthenticatedUntil": {
+                "type": "string",
+                "format": "date-time"
+              },
               "remembered": {
                 "type": "boolean"
               }
             },
             "required": [
               "expiresAt",
+              "recentlyAuthenticatedUntil",
               "remembered"
             ],
             "additionalProperties": false
@@ -31959,6 +32036,7 @@
             "pattern": "^[0-9a-f]{64}$"
           },
           "password": {
+            "writeOnly": true,
             "type": "string",
             "minLength": 1,
             "maxLength": 1024
@@ -31966,8 +32044,7 @@
         },
         "required": [
           "confirmation",
-          "impactToken",
-          "password"
+          "impactToken"
         ],
         "additionalProperties": false
       },

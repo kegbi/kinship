@@ -103,6 +103,29 @@ export interface IdentityAuthenticationFacade {
       readonly userId: string;
     },
   ): Promise<AuthenticatedSession>;
+  /**
+   * Replaces the live session a token names with a new one created now, for
+   * the same user and in the same mode (remembered or not), and revokes the
+   * old one (REL-137). Nothing changes, and nothing is returned, when the
+   * token names no live session of that user.
+   */
+  rotateSession(
+    command: AuthenticationClient & {
+      readonly token: string;
+      readonly transaction: IdentityTransaction;
+      readonly userId: string;
+    },
+  ): Promise<AuthenticatedSession | undefined>;
+  /**
+   * Whether a password is the active account's own. The account row is held
+   * `for no key update` until the transaction ends, as every other
+   * re-authentication does, so a password change cannot interleave.
+   */
+  verifyPassword(command: {
+    readonly password: string;
+    readonly transaction: IdentityTransaction;
+    readonly userId: string;
+  }): Promise<boolean>;
   assertSessionPostcondition(command: {
     readonly expiresAt: Date;
     readonly token: string;
