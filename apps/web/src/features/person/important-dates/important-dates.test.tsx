@@ -382,7 +382,8 @@ describe("PEOPLE-005 important-date island", () => {
     await user.type(fields.getByLabelText("Year"), "1990");
     await user.selectOptions(fields.getByLabelText("Month"), "4");
     await user.click(fields.getByLabelText("The stated year is approximate"));
-    await user.click(fields.getByLabelText("Show age when the year is known"));
+    expect(fields.queryByLabelText("Show age when the year is known"))
+      .toBeNull();
     await user.selectOptions(fields.getByLabelText("Date type"), "custom");
     expect(fields.getByLabelText("Custom label")).toBeTruthy();
     expect(
@@ -458,7 +459,7 @@ describe("PEOPLE-005 important-date island", () => {
   it("publishes exact birthday age and first-meeting values to the hero", async () => {
     shell();
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-08-29T12:00:00.000Z"));
+    vi.setSystemTime(new Date(2026, 7, 29, 12));
     stubApi({
       [listRoute]: listed([
         date({
@@ -484,16 +485,46 @@ describe("PEOPLE-005 important-date island", () => {
     expect(block().queryByRole("button", { name: /^Show all/ })).toBeNull();
   });
 
-  it("publishes a birthday without age when age display is not enabled", async () => {
+  it("publishes an approximate age beside an approximate birth year", async () => {
     shell();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 7, 29, 12));
+    stubApi({
+      [listRoute]: listed([
+        date({
+          day: 12,
+          isYearApproximate: true,
+          month: 2,
+          precision: "full",
+          year: 2003,
+        }),
+      ]),
+    });
+    await mount();
+    expect(summary.vital("birthday")).toBe(
+      "Age about 23 · February 12, about 2003",
+    );
+    expect(summary.vital("first-meeting")).toBe("Not recorded");
+  });
+
+  it("publishes no age for a deceased person or an unknown year", async () => {
+    shell();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 7, 29, 12));
     stubApi({
       [listRoute]: listed([
         date({ day: 12, month: 3, precision: "full", year: 1992 }),
+        date({
+          day: 27,
+          id: "00000000-0000-4000-8000-000000000205",
+          kind: "deceased",
+          month: 11,
+          precision: "month_day",
+        }),
       ]),
     });
     await mount();
     expect(summary.vital("birthday")).toBe("March 12, 1992");
-    expect(summary.vital("first-meeting")).toBe("Not recorded");
   });
 
   it("collapses an empty archived important-dates block", async () => {

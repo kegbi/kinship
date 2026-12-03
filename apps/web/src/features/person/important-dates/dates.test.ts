@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ImportantDate } from "../../../../../../packages/contracts/generated/auth-client.ts";
 import { problemBody } from "../../../testing/api.ts";
 import {
+  birthdayAge,
   collapsedDateIds,
   CONFIRM_DELETE,
   dateInput,
@@ -104,32 +105,140 @@ describe("PEOPLE-005 important-date presentation", () => {
     );
   });
 
-  it("states an age only when it is asked for and the year is exact", () => {
-    const now = new Date("2026-08-29T12:00:00.000Z");
+  it("states an exact age from the birthday and an approximate one for an approximate year", () => {
+    const now = new Date(2026, 7, 29, 12);
     const birthday = date({
       day: 12,
-      isAgeBased: true,
       month: 3,
       precision: "full",
       year: 1992,
     });
     expect(formatBirthday(birthday, now)).toBe("Age 34 · March 12, 1992");
-    expect(formatBirthday({ ...birthday, isAgeBased: false }, now))
-      .toBe("March 12, 1992");
+    // The age no longer waits for the "show age" flag (REL-134).
+    expect(formatBirthday({ ...birthday, isAgeBased: true }, now)).toBe(
+      "Age 34 · March 12, 1992",
+    );
     expect(formatBirthday({ ...birthday, isYearApproximate: true }, now))
-      .toBe("March 12, about 1992");
+      .toBe("Age about 34 · March 12, about 1992");
     expect(formatBirthday(date({ isAgeBased: true }), now))
       .toBe("February 29 (year unknown)");
-    // Before this year's birthday the age is a year less.
-    expect(formatBirthday({ ...birthday, month: 9 }, now)).toBe(
-      "Age 33 · September 12, 1992",
-    );
-    expect(formatBirthday({ ...birthday, day: 30, month: 8 }, now)).toBe(
-      "Age 33 · August 30, 1992",
-    );
-    expect(formatBirthday({ ...birthday, year: 2030 }, now)).toBe(
-      "March 12, 2030",
-    );
+    // A person recorded as deceased has no current age.
+    expect(formatBirthday(birthday, now, true)).toBe("March 12, 1992");
+  });
+
+  it.each(
+    [
+      {
+        name: "on the birthday",
+        now: [2026, 2, 12],
+        born: [1992, 2, 12],
+        age: 34,
+      },
+      {
+        name: "the day before",
+        now: [2026, 2, 11],
+        born: [1992, 2, 12],
+        age: 33,
+      },
+      {
+        name: "the day after",
+        now: [2026, 2, 13],
+        born: [1992, 2, 12],
+        age: 34,
+      },
+      {
+        name: "earlier month",
+        now: [2026, 1, 28],
+        born: [1992, 2, 12],
+        age: 33,
+      },
+      { name: "born today", now: [2026, 8, 29], born: [2026, 8, 29], age: 0 },
+      {
+        name: "born tomorrow",
+        now: [2026, 8, 29],
+        born: [2026, 8, 30],
+        age: undefined,
+      },
+      {
+        name: "Feb 29 on Feb 28 of a non-leap year",
+        now: [2027, 2, 28],
+        born: [2000, 2, 29],
+        age: 27,
+      },
+      {
+        name: "Feb 29 the day before in a non-leap year",
+        now: [2027, 2, 27],
+        born: [2000, 2, 29],
+        age: 26,
+      },
+      {
+        name: "Feb 29 on a leap day",
+        now: [2028, 2, 29],
+        born: [2000, 2, 29],
+        age: 28,
+      },
+      {
+        name: "Feb 29 on Feb 28 of a leap year",
+        now: [2028, 2, 28],
+        born: [2000, 2, 29],
+        age: 27,
+      },
+    ] as const,
+  )("computes the exact age $name", ({ age, born, now }) => {
+    const birthday = date({
+      day: born[2],
+      month: born[1],
+      precision: "full",
+      year: born[0],
+    });
+    expect(birthdayAge(birthday, new Date(now[0], now[1] - 1, now[2], 12)))
+      .toEqual(
+        age === undefined ? undefined : { approximate: false, years: age },
+      );
+  });
+
+  it("marks the age approximate when the year or the day is not exact", () => {
+    const now = new Date(2026, 1, 12, 12);
+    expect(birthdayAge(
+      date({
+        day: 12,
+        isYearApproximate: true,
+        month: 2,
+        precision: "full",
+        year: 2003,
+      }),
+      now,
+    )).toEqual({ approximate: true, years: 23 });
+    expect(
+      birthdayAge(
+        date({
+          precision: "year",
+          year: 2003,
+          month: undefined,
+          day: undefined,
+        }),
+        now,
+      ),
+    )
+      .toEqual({ approximate: true, years: 23 });
+    expect(
+      birthdayAge(
+        date({ precision: "year_month", year: 2003, month: 3, day: undefined }),
+        now,
+      ),
+    )
+      .toEqual({ approximate: true, years: 22 });
+  });
+
+  it("states no age when the year is unknown or in the future", () => {
+    const now = new Date(2026, 7, 29, 12);
+    expect(birthdayAge(date(), now)).toBeUndefined();
+    expect(birthdayAge(date({ precision: "month", day: undefined }), now))
+      .toBeUndefined();
+    expect(birthdayAge(
+      date({ day: 1, month: 1, precision: "full", year: 2030 }),
+      now,
+    )).toBeUndefined();
   });
 
   it.each([

@@ -84,7 +84,6 @@ test(
     await expect(page.locator("#important-date-day")).toBeHidden();
     await page.locator("#important-date-year").fill("1984");
     await page.getByLabel("The stated year is approximate").check();
-    await page.getByLabel("Show age when the year is known").check();
     await page.getByRole("button", { name: "Save date" }).click();
     const birthday = savedDates.getByRole("listitem").filter({
       hasText: "Birthday",
@@ -146,7 +145,7 @@ test(
     await expect(section.getByText("May 6 (year unknown)")).toBeVisible();
     await expect(section.getByText("April 2012")).toBeVisible();
     await expect(page.locator('[data-person-vital-value="birthday"]'))
-      .toHaveText("February 29, about 1984");
+      .toHaveText(/^Age about \d+ · February 29, about 1984$/);
     await expect(page.locator('[data-person-vital-value="first-meeting"]'))
       .toHaveText("April 2012");
 

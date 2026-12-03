@@ -150,16 +150,18 @@ function preloadedAnswer(
 function publishDates(dates: readonly ImportantDate[], now: Date): void {
   setRailCount("important-dates", dates.length);
   setRailEmpty("important-dates", dates.length === 0);
+  const deceased = dates.find((date) => date.kind === "deceased");
   const birthday = dates.find((date) => date.kind === "birthday");
   setVitalStat(
     "birthday",
-    birthday ? formatBirthday(birthday, now) : undefined,
+    birthday
+      ? formatBirthday(birthday, now, deceased !== undefined)
+      : undefined,
   );
   const firstMeeting = dates.find((date) => date.kind === "first_met");
   setFirstMeetingDate(
     firstMeeting ? formatImportantDate(firstMeeting) : undefined,
   );
-  const deceased = dates.find((date) => date.kind === "deceased");
   setDeceasedDate(deceased ? formatImportantDate(deceased) : undefined);
 }
 
@@ -322,7 +324,8 @@ export function ImportantDates(props: ImportantDatesProps) {
     const text = (name: string) => String(data.get(name) ?? "");
     const input = dateInput({
       day: text("day"),
-      isAgeBased: data.has("isAgeBased"),
+      // No control sets the flag any more; an edit keeps what is stored.
+      isAgeBased: editor.date?.isAgeBased ?? false,
       isYearApproximate: data.has("isYearApproximate"),
       kind: editor.kind,
       label: text("label"),
@@ -570,9 +573,8 @@ function DateFields(
       (fields.namedItem(component) as HTMLInputElement).value = "";
     }
     if (!keeps.has("year")) {
-      for (const flag of ["isYearApproximate", "isAgeBased"]) {
-        (fields.namedItem(flag) as HTMLInputElement).checked = false;
-      }
+      (fields.namedItem("isYearApproximate") as HTMLInputElement).checked =
+        false;
     }
     props.onPrecision(next);
   };
@@ -688,16 +690,6 @@ function DateFields(
           type="checkbox"
         />
         The stated year is approximate
-      </label>
-      <label className="checkbox-row">
-        <input
-          defaultChecked={date?.isAgeBased ?? false}
-          disabled={!hasYear}
-          id="important-date-age"
-          name="isAgeBased"
-          type="checkbox"
-        />
-        Show age when the year is known
       </label>
       <label>
         Notes (optional)

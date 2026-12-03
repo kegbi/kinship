@@ -42,20 +42,57 @@ export function formatImportantDate(date: ImportantDate): string {
   }
 }
 
-/** The birthday vital: the age first, when it is asked for and known. */
-export function formatBirthday(date: ImportantDate, now: Date): string {
-  const formatted = formatImportantDate(date);
-  if (!date.isAgeBased || date.year === undefined || date.isYearApproximate) {
-    return formatted;
+/** A person's age, and whether it is only an estimate. */
+export interface BirthdayAge {
+  readonly years: number;
+  readonly approximate: boolean;
+}
+
+/**
+ * The age a birthday gives on `now`'s local calendar day: whole years since
+ * the year, one less before this year's birthday (a Feb 29 birthday falls on
+ * Feb 28 in a common year, as the annual reminder does). It is approximate
+ * when the year is, or when the month or day is unknown. No age without a
+ * year, or when the year is still to come.
+ */
+export function birthdayAge(
+  date: ImportantDate,
+  now: Date,
+): BirthdayAge | undefined {
+  if (date.year === undefined) return undefined;
+  const month = now.getMonth() + 1;
+  let years = now.getFullYear() - date.year;
+  if (date.month !== undefined) {
+    const lastDay = new Date(now.getFullYear(), date.month, 0).getDate();
+    const day = date.day === undefined
+      ? undefined
+      : Math.min(date.day, lastDay);
+    if (
+      month < date.month ||
+      (month === date.month && day !== undefined && now.getDate() < day)
+    ) years -= 1;
   }
-  let age = now.getFullYear() - date.year;
-  if (
-    date.month !== undefined &&
-    (now.getMonth() + 1 < date.month ||
-      (now.getMonth() + 1 === date.month && date.day !== undefined &&
-        now.getDate() < date.day))
-  ) age -= 1;
-  return age < 0 ? formatted : `Age ${age} · ${formatted}`;
+  if (years < 0) return undefined;
+  return {
+    approximate: date.isYearApproximate || date.month === undefined ||
+      date.day === undefined,
+    years,
+  };
+}
+
+/**
+ * The birthday vital: the age first when the year is known — "Age 34" or
+ * "Age about 23" — and none for a deceased person.
+ */
+export function formatBirthday(
+  date: ImportantDate,
+  now: Date,
+  deceased = false,
+): string {
+  const formatted = formatImportantDate(date);
+  const age = deceased ? undefined : birthdayAge(date, now);
+  if (!age) return formatted;
+  return `Age ${age.approximate ? "about " : ""}${age.years} · ${formatted}`;
 }
 
 /** What a date is called in its row and its controls' names. */

@@ -17,7 +17,11 @@ The profile header combines:
 
 - avatar, display name, nickname, favorite state, and self-contact state;
 - work title and company;
-- birthday/age or deceased state;
+- birthday and age (the age is shown whenever the birth year is known, "Age
+  about N" when the year is approximate, and omitted for an unknown year or a
+  recorded date of death; a missing month or day also gives "Age about N"; the
+  stored `is_age_based` flag is kept for import compatibility and no longer
+  drives display) or deceased state;
 - last shared activity and last call;
 - short description;
 - stay-in-touch cadence;

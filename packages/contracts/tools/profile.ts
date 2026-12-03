@@ -132,7 +132,7 @@ export const PROFILE_TOOLS: readonly AgentTool[] = [
     name: "add_important_date",
     title: "Add an important date",
     description:
-      `Adds an important date to a person and returns it with its id. ${DATE_PRECISION} A person has at most one birthday, one deceased date, and one first-met date; any other date is kind custom and needs a label, which the other kinds must not have. isYearApproximate marks a guessed year and isAgeBased shows the date as an age; both need a year. There is no retry key: repeating a custom date adds a second one. Archived people are read-only.`,
+      `Adds an important date to a person and returns it with its id. ${DATE_PRECISION} A person has at most one birthday, one deceased date, and one first-met date; any other date is kind custom and needs a label, which the other kinds must not have. isYearApproximate marks a guessed year and isAgeBased is kept for import compatibility and no longer drives display, since a birthday with a known year always shows the age; both need a year. There is no retry key: repeating a custom date adds a second one. Archived people are read-only.`,
     route: createImportantDate,
   }),
   defineTool({
