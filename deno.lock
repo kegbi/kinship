@@ -11,7 +11,7 @@
     "npm:kysely-postgres-js@3.0.0": "3.0.0_kysely@0.29.4_postgres@3.4.9",
     "npm:kysely@0.29.4": "0.29.4",
     "npm:openapi-typescript@7.13.0": "7.13.0_typescript@5.9.3",
-    "npm:postgres@3.4.9": "3.4.9",
+    "npm:postgres@4.2.0": "4.2.0",
     "npm:typescript@5.9.3": "5.9.3",
     "npm:zod-openapi@6.0.2": "6.0.2_zod@4.6.6",
     "npm:zod@4.6.6": "4.6.6"
@@ -526,10 +526,10 @@
       "integrity": "sha512-o2t/xNSYJQDW6rVGGFPXKmZ0BEz2dGn66c2B+cO/k9ZNcU2qPWPycQPQ+B+P2MBXbKYq0xV9BZmFIvkUrmFWAQ==",
       "dependencies": [
         "kysely",
-        "postgres"
+        "postgres@3.4.9"
       ],
       "optionalPeers": [
-        "postgres"
+        "postgres@3.4.9"
       ]
     },
     "kysely@0.29.4": {
@@ -608,6 +608,9 @@
     "postgres@3.4.9": {
       "integrity": "sha512-GD3qdB0x1z9xgFI6cdRD6xu2Sp2WCOEoe3mtnyB5Ee0XrrL5Pe+e4CCnJrRMnL1zYtRDZmQQVbvOttLnKDLnaw=="
     },
+    "postgres@4.2.0": {
+      "integrity": "sha512-9/HKJPaDuY7bhg97y8aYcTaF9hNAXGu85Fo/TNGnPkVoTGZWLsJNcLmhjv291K4mxC4glRdsfsbV42986JbntQ=="
+    },
     "require-from-string@2.0.2": {
       "integrity": "sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw=="
     },
@@ -677,7 +680,7 @@
       "npm:kysely-postgres-js@3.0.0",
       "npm:kysely@0.29.4",
       "npm:openapi-typescript@7.13.0",
-      "npm:postgres@3.4.9",
+      "npm:postgres@4.2.0",
       "npm:typescript@5.9.3",
       "npm:zod-openapi@6.0.2",
       "npm:zod@4.6.6"

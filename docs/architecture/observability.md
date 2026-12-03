@@ -165,6 +165,13 @@ answered with a timeout by then, ends as unavailable instead of holding its
 handler forever. A connection that arrives after the bound goes straight back to
 the pool, or is let go if that pool has ended.
 
+The pool has run on Postgres.js 4 since REL-135, whose rewritten pool does not
+strand a reservation that way; the bound stays as defence against any wait that
+never ends. The pool asks for 3.4's parameter typing (`infer: true`) so that raw
+`sql` templates keep their meaning, and every launcher's `--allow-env` names the
+`PG*` settings 4 reads, which include `PGMIN`, `PGSSLMODE`, and the
+`PGQUERY_TIMEOUT` family as well as 3.4's.
+
 Postgres.js can also fail outside any query: a connection that dies with a write
 still queued throws from the driver's own timer and leaves that query unsettled.
 While the loop runs, the worker listens for uncaught errors and unhandled

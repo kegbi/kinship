@@ -134,3 +134,22 @@ Deno.test("[REL-131] a late connection whose pool has already ended is let go qu
   // An unhandled rejection from the release fails this test.
   await new Promise((resolve) => setTimeout(resolve, 10));
 });
+
+Deno.test("[REL-135] a reservation that gave up leaves the pool's queue", async () => {
+  // Postgres.js 4 lets a queued reservation be cancelled, so it does not
+  // later take a connection only to hand it straight back.
+  let cancelled = 0;
+  const db = database(
+    pool(() =>
+      Object.assign(new Promise<postgres.ReservedSql>(() => {}), {
+        cancel: () => {
+          cancelled += 1;
+        },
+      })
+    ),
+    10,
+  );
+  const outcome = await settledWithin(sql`select 1`.execute(db), 1_000);
+  assertEquals(outcome.status, "rejected");
+  assertEquals(cancelled, 1, "the stranded waiter stayed queued");
+});

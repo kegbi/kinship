@@ -110,11 +110,20 @@ function reserveWithin(
 ): Promise<postgres.ReservedSql> {
   return new Promise((resolve, reject) => {
     let expired = false;
+    const waiting: Promise<postgres.ReservedSql> & {
+      readonly cancel?: () => unknown;
+    } = reserve();
     const timer = setTimeout(() => {
       expired = true;
       reject(new ReserveTimeoutError(milliseconds));
+      // Postgres.js 4 takes a cancelled waiter out of its queue (REL-135).
+      try {
+        waiting.cancel?.();
+      } catch {
+        // A driver without the cancel still releases a late connection below.
+      }
     }, milliseconds);
-    reserve().then((reserved) => {
+    waiting.then((reserved) => {
       clearTimeout(timer);
       if (!expired) {
         resolve(reserved);
@@ -189,6 +198,11 @@ export function connectDatabase(
       ? { debug: (_connection: number, text: string) => onStatement(text) }
       : {}),
     idle_timeout: DATABASE_IDLE_TIMEOUT_SECONDS,
+    // Postgres.js 4 leaves a Date, boolean, bigint, or array untyped for the
+    // server to decide; 3.4 typed each from the value. Raw `sql` templates are
+    // not type-checked, so the pool keeps 3.4's typing (REL-135) until every
+    // template states its own casts.
+    infer: true,
     max: DATABASE_POOL_MAX,
     max_lifetime: DATABASE_MAX_LIFETIME_SECONDS,
     prepare: true,

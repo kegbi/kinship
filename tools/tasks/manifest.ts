@@ -125,6 +125,19 @@ export const POSTGRES_ENV = [
   "PGAPPNAME",
   "PGTARGETSESSIONATTRS",
   "PGTARGET_SESSION_ATTRS",
+  // Postgres.js 4 reads these as well (REL-135).
+  "PGMIN",
+  "PGSSLMODE",
+  "PGCHANNEL_BINDING",
+  "PGCHANNELBINDING",
+  "PGREQUIRE_AUTH",
+  "PGREQUIREAUTH",
+  "PGQUEUE_TIMEOUT",
+  "PGQUERY_TIMEOUT",
+  "PGCANCEL_TIMEOUT",
+  "PGSCHEDULER",
+  "PGINFER",
+  "PGSLOT",
 ] as const;
 
 export const OBJECT_STORAGE_ENV = [
@@ -1325,6 +1338,7 @@ export const MODULES: readonly TaskModule[] = [
       // Personal tokens on the reminder and Today planning routes (MCP-B5).
       "tests/integration/api_tokens_planning_postgres_test.ts",
       // The worker loop under a cut database connection (BEQ-09).
+      "tests/integration/postgres_driver_postgres_test.ts",
       "tests/integration/worker_resilience_postgres_test.ts",
     ],
     coverage: {

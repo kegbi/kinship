@@ -57,6 +57,8 @@ export function openSql(
     ? requireAdminDatabaseUrl()
     : databaseUrl;
   return postgres(url, {
+    // Fixtures write values as the application pool does (REL-135).
+    infer: true,
     max: options.max ?? 2,
     onnotice: () => undefined,
     ...(options.prepare === undefined ? {} : { prepare: options.prepare }),
