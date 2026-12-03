@@ -301,7 +301,26 @@ describe("PEOPLE-005 important-date island", () => {
     expect(
       within(form()).getByLabelText<HTMLInputElement>("Year").disabled,
     ).toBe(true);
-    await user.selectOptions(within(form()).getByLabelText("Month"), "2");
+    const months = within(form()).getByLabelText<HTMLSelectElement>("Month");
+    expect(
+      Array.from(months.options).map((option) => option.textContent),
+    ).toEqual([
+      "Select month",
+      "January / 1",
+      "February / 2",
+      "March / 3",
+      "April / 4",
+      "May / 5",
+      "June / 6",
+      "July / 7",
+      "August / 8",
+      "September / 9",
+      "October / 10",
+      "November / 11",
+      "December / 12",
+    ]);
+    await user.selectOptions(months, "2");
+    expect(months.value).toBe("2");
     await user.type(within(form()).getByLabelText("Day"), "29");
     await user.click(within(form()).getByRole("button", { name: "Save date" }));
     await waitFor(() => expect(api.bodies()).toHaveLength(1));

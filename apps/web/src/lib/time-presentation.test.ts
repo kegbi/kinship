@@ -6,6 +6,8 @@ import {
   formatInstant,
   formatPartialDate,
   loadTimePreferences,
+  MONTH_NUMBERS,
+  monthOptionLabel,
 } from "./time-presentation.ts";
 
 const SESSION = "GET /api/v1/session";
@@ -152,5 +154,25 @@ describe("APR-009 explicit date presentation", () => {
     expect(await loadTimePreferences(ids.workspace)).toEqual(saved);
     expect(await loadTimePreferences("another-workspace")).toBeUndefined();
     expect(api.calls()).toEqual([SESSION]);
+  });
+});
+
+describe("REL-133 month choice labels", () => {
+  it("names each month and keeps its number after a slash", () => {
+    expect(MONTH_NUMBERS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(MONTH_NUMBERS.map(monthOptionLabel)).toEqual([
+      "January / 1",
+      "February / 2",
+      "March / 3",
+      "April / 4",
+      "May / 5",
+      "June / 6",
+      "July / 7",
+      "August / 8",
+      "September / 9",
+      "October / 10",
+      "November / 11",
+      "December / 12",
+    ]);
   });
 });

@@ -13,23 +13,9 @@ import type {
   ImportantDateInput,
   ProblemDetails,
 } from "../../../../../../packages/contracts/generated/auth-client.ts";
+import { MONTH_NAMES } from "../../../lib/time-presentation.ts";
 
 // --- How a date reads -------------------------------------------------------
-
-const MONTH_NAMES = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
 
 function monthName(month: number | undefined): string {
   return month === undefined ? "Unknown month" : MONTH_NAMES[month - 1] ?? "";

@@ -52,6 +52,10 @@ import {
   requestRailEditorOpen,
 } from "../../../lib/rail-editors.ts";
 import {
+  MONTH_NUMBERS,
+  monthOptionLabel,
+} from "../../../lib/time-presentation.ts";
+import {
   markFormSaved,
   saveWithLockedForm,
 } from "../../../lib/unsaved-changes.ts";
@@ -533,8 +537,6 @@ const PRECISIONS: readonly (readonly [DatePrecision, string])[] = [
   ["unknown", "Date unknown"],
 ];
 
-const MONTHS = Array.from({ length: 12 }, (_, index) => `${index + 1}`);
-
 /**
  * The editor's fields, drawn from the opened date. Only the kind and the
  * precision are the reducer's, because they decide which fields exist; the
@@ -650,8 +652,10 @@ function DateFields(
             {...invalid("month")}
           >
             <option value="">Select month</option>
-            {MONTHS.map((month) => (
-              <option key={month} value={month}>{month}</option>
+            {MONTH_NUMBERS.map((month) => (
+              <option key={month} value={month}>
+                {monthOptionLabel(month)}
+              </option>
             ))}
           </select>
         </label>

@@ -54,6 +54,10 @@ import { SectionLoading } from "../../features/person/section-loading.tsx";
 import { SECTION_HIDDEN_EVENT } from "../../features/person/sections.ts";
 import type { StatusRegionProps } from "../../features/person/status-region.ts";
 import {
+  MONTH_NUMBERS,
+  monthOptionLabel,
+} from "../../lib/time-presentation.ts";
+import {
   markFormSaved,
   requestFormDiscard,
   saveWithLockedForm,
@@ -428,8 +432,6 @@ const PRECISIONS: readonly (readonly [LifeEventPrecision, string])[] = [
   ["unknown", "Date unknown"],
 ];
 
-const MONTHS = Array.from({ length: 12 }, (_, index) => `${index + 1}`);
-
 /** The refusal under a field, which the field points at. */
 function fieldError(
   id: string,
@@ -545,8 +547,10 @@ function LifeEventEditor(
             disabled={!components.has("month")}
           >
             <option value="">Select month</option>
-            {MONTHS.map((value) => (
-              <option key={value} value={value}>{value}</option>
+            {MONTH_NUMBERS.map((value) => (
+              <option key={value} value={value}>
+                {monthOptionLabel(value)}
+              </option>
             ))}
           </select>
           {month.message}

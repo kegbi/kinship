@@ -101,3 +101,29 @@ export function formatPartialDate(
   }-${String(value.day ?? 1).padStart(2, "0")}`;
   return formatCalendarDate(anchor, locale, selected);
 }
+
+/** English month names, as the important dates read them. */
+export const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** The month numbers a month picker submits, January first. */
+export const MONTH_NUMBERS: readonly number[] = MONTH_NAMES.map((_, index) =>
+  index + 1
+);
+
+/** A month picker's choice: the name, then the submitted number ("March / 3"). */
+export function monthOptionLabel(month: number): string {
+  return `${MONTH_NAMES[month - 1] ?? ""} / ${month}`;
+}
