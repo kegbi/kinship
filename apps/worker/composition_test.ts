@@ -813,3 +813,78 @@ Deno.test("[AUD-A2] each request-log retention outlasts the window its reader co
     ),
   );
 });
+
+/** How `work` settles, or `pending` if it has not within `milliseconds`. */
+async function settledWithin(work: Promise<unknown>, milliseconds: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work.then(
+        () => ({ status: "fulfilled" as const }),
+        (reason: unknown) => ({ reason, status: "rejected" as const }),
+      ),
+      new Promise<{ readonly status: "pending" }>((resolve) =>
+        timer = setTimeout(() => resolve({ status: "pending" }), milliseconds)
+      ),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+Deno.test("[REL-132] a tick that outlives its deadline is logged and ends the loop", async () => {
+  // A tick that never settles held the worker for five days with nothing
+  // logged. Past its deadline the loop gives up on it, says so, and ends, so
+  // the process exits and its container restarts on a clean slate.
+  const signal = new CountingAbortSignal();
+  const logger = recordingLogger();
+  const outcome = await settledWithin(
+    runReminderWorkerLoop({ tick: () => new Promise<never>(() => undefined) }, {
+      intervalMilliseconds: 1,
+      logger,
+      owner: "stuck",
+      signal: signal.asAbortSignal(),
+      tickDeadlineMilliseconds: 20,
+    }),
+    1_000,
+  );
+  assert(outcome.status === "rejected", `the loop was ${outcome.status}`);
+  assertEquals(
+    (outcome.reason as Error).name,
+    "TickDeadlineError",
+    "the loop ended for another reason",
+  );
+  assertEquals(
+    logger.events.map((line) =>
+      line.event === "worker.job"
+        ? { attempt: line.attempt, job: line.job, outcome: line.outcome }
+        : line.event
+    ),
+    [{ attempt: 1, job: TICK_FAILURE_JOB, outcome: "tick-timeout" }],
+  );
+  assertEquals(signal.listenerCount, 0, "the loop left a listener behind");
+});
+
+Deno.test("[REL-132] only a tick that worked is reported as a heartbeat", async () => {
+  const signal = new CountingAbortSignal();
+  const outcomes = ["ok", "fail", "ok"];
+  let heartbeats = 0;
+  await runReminderWorkerLoop({
+    tick() {
+      const outcome = outcomes.shift();
+      if (outcomes.length === 0) signal.abort();
+      return outcome === "fail"
+        ? Promise.reject(new Error("unavailable"))
+        : emptyTick();
+    },
+  }, {
+    intervalMilliseconds: 1,
+    onTickSucceeded: () => {
+      heartbeats += 1;
+      if (heartbeats === 1) throw new Error("tmpfs full");
+    },
+    owner: "heartbeat",
+    signal: signal.asAbortSignal(),
+  });
+  assertEquals(heartbeats, 2, "a heartbeat that failed stopped the loop");
+});

@@ -179,7 +179,8 @@ services:
     command: [
       "deno",
       "run",
-      "--allow-env=APP_ENV,DATABASE_URL,PGHOST,PGPORT,PGUSERNAME,PGUSER,PGDATABASE,PGPASSWORD,PGMAX,PGSSL,PGSSLNEGOTIATION,PGIDLE_TIMEOUT,PGCONNECT_TIMEOUT,PGMAX_LIFETIME,PGMAX_PIPELINE,PGBACKOFF,PGKEEP_ALIVE,PGPREPARE,PGDEBUG,PGFETCH_TYPES,PGPUBLICATIONS,PGAPPNAME,PGTARGETSESSIONATTRS,PGTARGET_SESSION_ATTRS,WORKER_INSTANCE_ID,OBJECT_STORAGE_ACCESS_KEY,OBJECT_STORAGE_BUCKET,OBJECT_STORAGE_HOST,OBJECT_STORAGE_PORT,OBJECT_STORAGE_REQUEST_TIMEOUT_MS,OBJECT_STORAGE_SECRET_KEY,OBJECT_STORAGE_USE_SSL,PUBLIC_WEB_ORIGIN,SMTP_FROM,SMTP_HOST,SMTP_PASSWORD,SMTP_PORT,SMTP_SECURITY,SMTP_USERNAME",
+      "--allow-env=APP_ENV,DATABASE_URL,PGHOST,PGPORT,PGUSERNAME,PGUSER,PGDATABASE,PGPASSWORD,PGMAX,PGSSL,PGSSLNEGOTIATION,PGIDLE_TIMEOUT,PGCONNECT_TIMEOUT,PGMAX_LIFETIME,PGMAX_PIPELINE,PGBACKOFF,PGKEEP_ALIVE,PGPREPARE,PGDEBUG,PGFETCH_TYPES,PGPUBLICATIONS,PGAPPNAME,PGTARGETSESSIONATTRS,PGTARGET_SESSION_ATTRS,WORKER_INSTANCE_ID,OBJECT_STORAGE_ACCESS_KEY,OBJECT_STORAGE_BUCKET,OBJECT_STORAGE_HOST,OBJECT_STORAGE_PORT,OBJECT_STORAGE_REQUEST_TIMEOUT_MS,OBJECT_STORAGE_SECRET_KEY,OBJECT_STORAGE_USE_SSL,PUBLIC_WEB_ORIGIN,SMTP_FROM,SMTP_HOST,SMTP_PASSWORD,SMTP_PORT,SMTP_SECURITY,SMTP_USERNAME,WORKER_HEARTBEAT_FILE",
+      "--allow-write=/tmp/worker-heartbeat",
       "--ignore-env=AWS_LAMBDA_BENCHMARK_MODE,AWS_LAMBDA_NODEJS_NO_GLOBAL_AWSLAMBDA,AWS_SDK_JS_NODE_VERSION_SUPPORT_WARNING_DISABLED",
       "--allow-net=postgres:5432,${OBJECT_STORAGE_HOST:-object-store}:${OBJECT_STORAGE_PORT:-9000},${SMTP_HOST:-mailpit}:${SMTP_PORT:-1025}",
       "apps/worker/main.ts",
@@ -206,11 +207,30 @@ services:
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_SECURITY: ${SMTP_SECURITY:-plain}
       SMTP_USERNAME: ${SMTP_USERNAME:-}
+      # REL-132: touched after each tick that worked; the healthcheck reads it.
+      WORKER_HEARTBEAT_FILE: /tmp/worker-heartbeat
       WORKER_INSTANCE_ID: ${WORKER_INSTANCE_ID:-kinship-worker}
     depends_on:
       migrate:
         condition: service_completed_successfully
+    # REL-132: unhealthy once no tick has worked for ten minutes, whether every
+    # tick fails (the database is down, a role lost a grant) or one hangs. A
+    # tick past its fifteen-minute deadline also ends the process, and
+    # `restart` brings a fresh worker; this is what a monitor sees meanwhile.
+    # A tick that legitimately runs past ten minutes shows unhealthy until it
+    # ends, which is worth seeing too.
+    healthcheck:
+      test: [
+        "CMD-SHELL",
+        'test -n "$$(find /tmp/worker-heartbeat -mmin -10 2>/dev/null)"',
+      ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     read_only: true
+    tmpfs:
+      - /tmp:size=1m
     restart: unless-stopped
     stop_grace_period: 10s
     security_opt: [no-new-privileges:true]

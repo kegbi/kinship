@@ -358,3 +358,77 @@ Deno.test("[AUD-W2] a tick in flight at shutdown is given its grace to finish", 
   });
   assertEquals(effects, ["tick finished", "close"]);
 });
+
+Deno.test("[REL-132] worker entry point ends, closing within its grace, when a tick outlives its deadline", async () => {
+  const signals = new RecordedSignals();
+  const logger = recordingLogger();
+  const effects: string[] = [];
+  const started = performance.now();
+  let failure: unknown;
+  try {
+    await runWorker({
+      configure: () => ({
+        close: () => {
+          effects.push("close");
+          return new Promise<never>(() => undefined);
+        },
+        worker: {
+          tick: () => {
+            effects.push("tick");
+            return new Promise<never>(() => undefined);
+          },
+        },
+      }),
+      environment: environment({ DATABASE_URL }),
+      faults: new EventTarget(),
+      intervalMilliseconds: 1,
+      logger,
+      randomOwner: () => "owner",
+      shutdownGraceMilliseconds: 20,
+      signals,
+      tickDeadlineMilliseconds: 20,
+    });
+  } catch (error) {
+    failure = error;
+  }
+  assert(
+    performance.now() - started < 1_000,
+    "a stuck tick or close held the worker",
+  );
+  assertEquals((failure as Error | undefined)?.name, "TickDeadlineError");
+  assertEquals(effects, ["tick", "close"]);
+  assert(signals.count === 0, "a timed-out tick left a signal listener");
+});
+
+Deno.test("[REL-132] worker entry point beats its heartbeat after each tick that worked", async () => {
+  const signals = new RecordedSignals();
+  const effects: string[] = [];
+  let ticks = 0;
+  await runWorker({
+    configure: () => ({
+      close: () => Promise.resolve(),
+      worker: {
+        tick: () => {
+          ticks += 1;
+          effects.push(`tick:${ticks}`);
+          if (ticks === 2) return Promise.reject(new Error("unavailable"));
+          if (ticks === 3) signals.fire("SIGTERM");
+          return Promise.resolve();
+        },
+      },
+    }),
+    environment: environment({ DATABASE_URL }),
+    heartbeat: () => effects.push("heartbeat"),
+    intervalMilliseconds: 1,
+    logger: recordingLogger(),
+    randomOwner: () => "owner",
+    signals,
+  });
+  assertEquals(effects, [
+    "tick:1",
+    "heartbeat",
+    "tick:2",
+    "tick:3",
+    "heartbeat",
+  ]);
+});

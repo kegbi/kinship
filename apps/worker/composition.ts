@@ -270,6 +270,49 @@ export function tickDelayMilliseconds(
 }
 
 /**
+ * How long one tick may run before the worker gives up on it (REL-132).
+ *
+ * A tick that never settles stopped every reminder for five days without a
+ * log line. Each of a tick's statements is bounded by the worker's statement
+ * timeout and each email send by its SMTP timeouts, and a tick normally takes
+ * milliseconds; one still running after this long is almost always waiting on
+ * something that will not answer, though a full batch against a very slow
+ * provider could come close. Either way the loop ends and the process exits,
+ * so the container's restart policy starts a clean one: whatever the stuck
+ * tick held is unknown, and an email it had already recorded as attempted is
+ * reconciled by the next worker rather than sent again.
+ */
+export const TICK_DEADLINE_MILLISECONDS = 15 * 60_000;
+
+/** The outcome a tick that outlived its deadline is logged with. */
+export const TICK_TIMEOUT = "tick-timeout";
+
+/** The end of a loop whose tick outlived its deadline (REL-132). */
+export class TickDeadlineError extends Error {
+  constructor(milliseconds: number) {
+    super(`A worker tick did not settle within ${milliseconds} ms.`);
+    this.name = "TickDeadlineError";
+  }
+}
+
+/** `work`, or a `TickDeadlineError` once `milliseconds` pass first. */
+function withinDeadline<T>(
+  work: Promise<T>,
+  milliseconds: number,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    work,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new TickDeadlineError(milliseconds)),
+        milliseconds,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/**
  * The failure a tick is ended with when the database driver crashed under it
  * from outside any promise the tick awaits. The crash it stands for is its
  * `cause`, and it is never logged.
@@ -368,6 +411,10 @@ export function watchDriverFaults(
  * connection is gone, or crashed under the tick (`faults`), the pool is
  * rebuilt first. Driver faults that arrived between ticks are reported as at
  * most one counted line before each tick and once at the end.
+ *
+ * A tick that outlives its deadline is the one failure the loop does not
+ * survive (REL-132): it is logged with outcome `tick-timeout`, and the loop
+ * ends with a `TickDeadlineError` for the entry point to exit on.
  */
 export async function runReminderWorkerLoop(
   worker: TickWorker,
@@ -376,12 +423,22 @@ export async function runReminderWorkerLoop(
     readonly faults?: TickFaults;
     readonly intervalMilliseconds: number;
     readonly logger?: Logger;
+    /**
+     * Told after each tick that worked, so a healthcheck can see the loop is
+     * delivering. A heartbeat that throws is ignored: it must never stop the
+     * reminders it reports on.
+     */
+    readonly onTickSucceeded?: () => void;
     readonly owner: string;
     /** Replaces a database connection the driver reported closed. */
     readonly reconnect?: () => Promise<void>;
     readonly signal: AbortSignal;
+    /** `TICK_DEADLINE_MILLISECONDS` when absent. */
+    readonly tickDeadlineMilliseconds?: number;
   },
 ): Promise<void> {
+  const deadline = options.tickDeadlineMilliseconds ??
+    TICK_DEADLINE_MILLISECONDS;
   let failures = 0;
   const reportUnattended = (): void => {
     const unattended = options.faults?.takeUnattended() ?? 0;
@@ -400,18 +457,28 @@ export async function runReminderWorkerLoop(
     const started = performance.now();
     try {
       const tick = worker.tick({ owner: options.owner });
-      await (options.faults ? options.faults.during(tick) : tick);
+      await withinDeadline(
+        options.faults ? options.faults.during(tick) : tick,
+        deadline,
+      );
       failures = 0;
+      try {
+        options.onTickSucceeded?.();
+      } catch {
+        // A heartbeat is a report on the loop, never a reason to stop it.
+      }
     } catch (error) {
       failures += 1;
+      const timedOut = error instanceof TickDeadlineError;
       options.logger?.log({
         event: "worker.job",
         job: TICK_FAILURE_JOB,
         request_id: crypto.randomUUID(),
         attempt: failures,
-        outcome: "processing-error",
+        outcome: timedOut ? TICK_TIMEOUT : "processing-error",
         duration_ms: Math.round(performance.now() - started),
       });
+      if (timedOut) throw error;
       if (
         options.reconnect &&
         (error instanceof DriverFaultError || isConnectionLost(error))

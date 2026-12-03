@@ -136,8 +136,9 @@ any other name.
 
 `worker.job` outcomes are the stable delivery codes `sent`, `retry`, `failed`,
 `manual_attention`, `stale-claim`, and `processing-error`, plus the worker's
-`unattended-driver-fault` and the retention job's `completed`. A failure is
-described by that code or by an HTTP status, never by `error.message`.
+`unattended-driver-fault` and `tick-timeout` and the retention job's
+`completed`. A failure is described by that code or by an HTTP status, never by
+`error.message`.
 
 The retention job (AUD-A2) logs one line per run as job
 `authentication-retention`: `completed`, or `processing-error` when any module's
@@ -179,6 +180,22 @@ nonzero count is logged as job `worker-tick` with outcome
 `unattended-driver-fault`, the count as `attempt`, and `duration_ms` 0. On
 shutdown a tick in flight has five seconds to finish, and closing the pool
 whatever is left of them.
+
+A tick has fifteen minutes to settle (REL-132). One that has not is waiting on
+something that will not answer, so the loop logs job `worker-tick` with outcome
+`tick-timeout`, closes the pool within the same five-second grace, and the
+process exits with status 1 for the container's restart policy to start a clean
+worker. An email the stuck tick had already recorded as attempted is reconciled
+by the next worker rather than sent again; one that cannot be decided ends as
+`manual_attention`, as for any worker that dies mid-send.
+
+After each tick that worked, the deployed worker touches the file
+`WORKER_HEARTBEAT_FILE` names (`/tmp/worker-heartbeat`, on a tmpfs). Its
+container healthcheck reports unhealthy once that file is ten minutes old or
+missing: every tick failing (the database is down, a role lost a grant) and a
+tick that hangs look the same from outside, and `docker ps` or any monitor that
+watches container health sees both. Development starts the worker without the
+setting and keeps no heartbeat.
 
 `file.cleanup` records a stored file that was due to go and is still there
 (REL-082, REL-083): an avatar image a replacement (`avatar-replaced`), a failed

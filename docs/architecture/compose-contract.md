@@ -86,6 +86,12 @@ liveness must not restart the process merely because PostgreSQL is briefly
 unavailable. Worker readiness reports whether it can claim work, separately from
 whether an external mail or object provider is degraded.
 
+The worker has no port, so its healthcheck reads a heartbeat file instead
+(REL-132): the worker touches `/tmp/worker-heartbeat`, on a 1 MiB tmpfs it alone
+may write, after each tick that worked, and the container is unhealthy once
+that file is ten minutes old. A tick that outlives its fifteen-minute deadline
+ends the process, and `restart: unless-stopped` starts a fresh one.
+
 The gateway's own readiness does not depend on `web`; it forwards an on-demand request to `web` and returns a bounded unavailable response when that dependency is not ready, unless it still holds a successful render of that page. `web` liveness reports whether its renderer process is alive; readiness additionally requires the renderer to accept requests and its private `api` origin to be reachable. Development alone overrides the `web` command to `astro dev`; production-like and test profiles use the private production renderer.
 
 ## Database Roles

@@ -291,3 +291,32 @@ Deno.test("[AUD-G4] the trusted proxy comes from deployment configuration and fa
     "only Dokploy points nginx at the template",
   );
 });
+
+Deno.test("[REL-132] the deployed worker beats a heartbeat that its healthcheck reads", async () => {
+  const output = await renderCompose();
+  assert(output.success, "Dokploy Compose must render");
+  const { services } = JSON.parse(new TextDecoder().decode(output.stdout));
+  const worker = services.worker;
+  const file = worker.environment?.WORKER_HEARTBEAT_FILE;
+  assert(
+    typeof file === "string" && file.startsWith("/tmp/"),
+    `the worker names no heartbeat file under its tmpfs: ${file}`,
+  );
+  const command = (worker.command as string[]).join(" ");
+  assert(
+    /--allow-env=[^ ]*\bWORKER_HEARTBEAT_FILE\b/.test(command) &&
+      command.includes(`--allow-write=${file}`),
+    "the worker may read the heartbeat setting and write only that file",
+  );
+  assert(
+    (worker.tmpfs as string[] | undefined)?.some((mount) =>
+      mount.startsWith("/tmp")
+    ),
+    "the read-only worker has no writable /tmp for its heartbeat",
+  );
+  const test = (worker.healthcheck?.test as string[] | undefined)?.join(" ");
+  assert(
+    test?.includes(file) && /-mmin -\d+/.test(test),
+    `the worker healthcheck does not read the heartbeat's age: ${test}`,
+  );
+});

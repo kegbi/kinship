@@ -4,6 +4,7 @@ import type { Logger } from "../../packages/backend/shared-kernel/telemetry.ts";
 import {
   createConfiguredReminderWorker,
   runReminderWorkerLoop,
+  TickDeadlineError,
   type UncaughtErrorTarget,
   watchDriverFaults,
 } from "./composition.ts";
@@ -29,6 +30,11 @@ export interface WorkerRuntime {
    * when absent. A driver crash reported there fails the tick in flight.
    */
   readonly faults?: UncaughtErrorTarget;
+  /**
+   * Called after each tick that worked (REL-132); the deployed runtime
+   * touches the file its container healthcheck reads.
+   */
+  readonly heartbeat?: () => void;
   readonly intervalMilliseconds?: number;
   /** Where job and failed-tick lines go; stdout JSON when absent. */
   readonly logger?: Logger;
@@ -43,6 +49,8 @@ export interface WorkerRuntime {
     add(signal: ShutdownSignal, handler: () => void): void;
     remove(signal: ShutdownSignal, handler: () => void): void;
   };
+  /** How long a tick may run; `TICK_DEADLINE_MILLISECONDS` when absent. */
+  readonly tickDeadlineMilliseconds?: number;
 }
 
 const SHUTDOWN_SIGNALS: readonly ShutdownSignal[] = ["SIGTERM", "SIGINT"];
@@ -54,6 +62,10 @@ const SHUTDOWN_GRACE_MILLISECONDS = 5_000;
  * flight at shutdown is given the grace period to finish, and closing the pool
  * whatever is left of it; a tick or a close stuck past it is left behind, so a
  * hung query never holds the process until the container is killed.
+ *
+ * A tick that outlives its deadline ends the worker the same way (REL-132):
+ * the pool is closed within the grace period, and the `TickDeadlineError` is
+ * rethrown for the entry point to exit on.
  */
 export async function runWorker(runtime: WorkerRuntime): Promise<void> {
   const databaseUrl = resolveDatabaseUrl(runtime.environment);
@@ -90,11 +102,19 @@ export async function runWorker(runtime: WorkerRuntime): Promise<void> {
       faults,
       intervalMilliseconds: runtime.intervalMilliseconds ?? 5_000,
       logger,
+      ...(runtime.heartbeat ? { onTickSucceeded: runtime.heartbeat } : {}),
       ...(configured.reconnect ? { reconnect: configured.reconnect } : {}),
       owner: runtime.environment.get("WORKER_INSTANCE_ID") ??
         (runtime.randomOwner ?? (() => crypto.randomUUID()))(),
       signal: abort.signal,
+      ...(runtime.tickDeadlineMilliseconds === undefined
+        ? {}
+        : { tickDeadlineMilliseconds: runtime.tickDeadlineMilliseconds }),
     }));
+  } catch (error) {
+    // The stuck tick may hold the pool too: close it within the grace.
+    if (error instanceof TickDeadlineError) shutdown();
+    throw error;
   } finally {
     for (const signal of SHUTDOWN_SIGNALS) {
       runtime.signals.remove(signal, shutdown);
@@ -112,10 +132,34 @@ export async function runWorker(runtime: WorkerRuntime): Promise<void> {
   }
 }
 
+/**
+ * The file the deployed worker touches after each tick that worked, when
+ * `WORKER_HEARTBEAT_FILE` names one. A run not allowed to read that setting
+ * (development starts the worker with its own permissions) keeps no heartbeat.
+ */
+function heartbeatFile(): string | undefined {
+  try {
+    return Deno.env.get("WORKER_HEARTBEAT_FILE") || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The host the deployed worker runs on: Deno's environment and signals. */
 export function denoWorkerRuntime(): WorkerRuntime {
+  const file = heartbeatFile();
   return {
     environment: Deno.env,
+    ...(file
+      ? {
+        heartbeat: () =>
+          Deno.writeTextFileSync(
+            file,
+            `${new Date().toISOString()}
+`,
+          ),
+      }
+      : {}),
     signals: {
       add: (signal, handler) => Deno.addSignalListener(signal, handler),
       remove: (signal, handler) => Deno.removeSignalListener(signal, handler),
@@ -124,7 +168,13 @@ export function denoWorkerRuntime(): WorkerRuntime {
 }
 
 if (import.meta.main) {
-  await runWorker(denoWorkerRuntime());
+  try {
+    await runWorker(denoWorkerRuntime());
+  } catch (error) {
+    // Logged as `tick-timeout`; the container's restart policy takes over.
+    if (error instanceof TickDeadlineError) Deno.exit(1);
+    throw error;
+  }
   // A tick or pool left behind at shutdown still holds a socket open.
   Deno.exit(0);
 }
