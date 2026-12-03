@@ -207,3 +207,37 @@ Deno.test("verified entry accepts invitation and rotates into an authenticated s
     "one-use authority is cleared and authenticated session is HttpOnly",
   );
 });
+
+Deno.test("[REL-139] an invitation sign-in that needs a second factor holds the challenge cookie for fifteen minutes", async () => {
+  const app = createInvitationRoutes(services({
+    signIn: () =>
+      Promise.resolve({
+        challengeToken: "challenge-id.secret",
+        status: "mfa-required" as const,
+      }),
+  }));
+  const response = await app.request(
+    "https://kinship.test/api/v1/workspace-invitations/authenticate",
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "https://kinship.test",
+      },
+      body: JSON.stringify({
+        email: "invitee@example.test",
+        password: "correct horse battery staple",
+        token: "a-valid-private-invitation-token-0000000000",
+      }),
+    },
+  );
+  assertStatus(response, 202, "a factor is required");
+  const cookie =
+    response.headers.getSetCookie().find((line) =>
+      line.startsWith("kinship_mfa=")
+    ) ?? "";
+  assert(
+    cookie.includes("Max-Age=900"),
+    `challenge cookie lives 15 minutes: ${cookie}`,
+  );
+});

@@ -939,6 +939,7 @@ export const MODULES: readonly TaskModule[] = [
         "packages/backend/modules/api-access/domain/token_rules_test.ts",
         "packages/backend/modules/governance/domain/legal_rules_test.ts",
         "packages/backend/modules/identity/domain/identity_rules_test.ts",
+        "packages/backend/modules/identity/domain/session_rules_test.ts",
         "packages/backend/modules/identity/adapters/crypto/argon2id_test.ts",
         "packages/backend/modules/identity/adapters/crypto/totp_test.ts",
         "packages/backend/modules/identity/adapters/postgres/authentication_test.ts",
@@ -2134,6 +2135,7 @@ export const MODULES: readonly TaskModule[] = [
     unit: {
       tests: [
         "packages/backend/modules/identity/domain/identity_rules_test.ts",
+        "packages/backend/modules/identity/domain/session_rules_test.ts",
         "packages/backend/modules/identity/adapters/crypto/argon2id_test.ts",
         "packages/backend/modules/identity/adapters/crypto/totp_test.ts",
         "packages/backend/modules/identity/adapters/postgres/authentication_test.ts",
@@ -2162,6 +2164,7 @@ export const MODULES: readonly TaskModule[] = [
       threshold: 95,
       tests: [
         "packages/backend/modules/identity/domain/identity_rules_test.ts",
+        "packages/backend/modules/identity/domain/session_rules_test.ts",
       ],
       include: ["packages/backend/modules/identity/domain"],
     },

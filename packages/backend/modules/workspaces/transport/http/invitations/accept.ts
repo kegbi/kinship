@@ -18,6 +18,7 @@
  */
 
 import { type Context, Hono } from "hono";
+import { MFA_CHALLENGE_SECONDS } from "../../../../identity/public.ts";
 import {
   acceptWorkspaceInvitation,
   authenticateWorkspaceInvitation,
@@ -67,8 +68,8 @@ export type InvitationAcceptanceHttpServices = Pick<
 const ENTRY_COOKIE = "kinship_entry";
 const MFA_COOKIE = "kinship_mfa";
 const MFA_PATH = "/api/v1/workspace-invitations/mfa";
-/** Five minutes for a pending factor. */
-const MFA_COOKIE_SECONDS = 5 * 60;
+/** How long a pending factor waits (REL-139). */
+const MFA_COOKIE_SECONDS = MFA_CHALLENGE_SECONDS;
 
 export const INVALID_CREDENTIALS: ProblemDefinition = {
   code: "invalid_credentials",

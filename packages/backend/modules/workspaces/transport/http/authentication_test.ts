@@ -479,3 +479,38 @@ Deno.test("AUD-F3 the session carries the member's own preferences from one read
     );
   }
 });
+
+Deno.test("[REL-139] a sign-in that needs a second factor holds the challenge cookie for fifteen minutes", async () => {
+  const base = services(() => Promise.resolve(true));
+  const app = createAuthenticationRoutes({
+    ...base,
+    protectedSessions: {
+      ...base.protectedSessions,
+      signIn: () =>
+        Promise.resolve({
+          challengeToken: "challenge-id.secret",
+          status: "mfa-required" as const,
+        }),
+    },
+  });
+  const response = await app.request("http://localhost/api/v1/sessions", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: "http://localhost",
+    },
+    body: JSON.stringify({
+      email: "owner@example.test",
+      password: "correct horse battery staple",
+    }),
+  });
+  assertStatus(response, 202, "a factor is required");
+  const cookie =
+    response.headers.getSetCookie().find((line) =>
+      line.startsWith("kinship_mfa=")
+    ) ?? "";
+  assert(
+    cookie.includes("Max-Age=900"),
+    `challenge cookie lives 15 minutes: ${cookie}`,
+  );
+});

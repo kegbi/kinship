@@ -13,6 +13,7 @@ import type {
 } from "../../ports/authentication.ts";
 import type { IdentityTransaction } from "../../ports/context.ts";
 import type { PasswordHasher } from "../../ports/security.ts";
+import { MFA_CHALLENGE_MILLISECONDS } from "../../domain/session_rules.ts";
 import { SecureTokenService } from "../crypto/secure_tokens.ts";
 import { AesGcmMfaSecretBox, verifyTotp } from "../crypto/totp.ts";
 
@@ -26,8 +27,6 @@ interface CredentialRow {
   readonly user_id: string;
 }
 
-/** How long a proved password waits for its second factor. */
-const CHALLENGE_MILLISECONDS = 5 * 60_000;
 /** Wrong factors one challenge absorbs before it refuses every factor. */
 const CHALLENGE_ATTEMPTS = 5;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -159,7 +158,7 @@ export class PostgresIdentityAuthentication
         ${challengeId}::uuid, ${credential.user_id}::uuid, ${challengeHash},
         'mfa-challenge', ${command.ipAddress ?? null}::inet,
         ${command.userAgent ?? null}, ${now}, ${now},
-        ${new Date(now.getTime() + CHALLENGE_MILLISECONDS)}, null
+        ${new Date(now.getTime() + MFA_CHALLENGE_MILLISECONDS)}, null
       )
     `.execute(this.database);
     return {

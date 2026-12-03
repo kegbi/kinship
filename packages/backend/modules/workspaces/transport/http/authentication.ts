@@ -21,7 +21,10 @@
  */
 
 import { type Context, Hono } from "hono";
-import type { PasswordRecoveryFacade } from "../../../identity/public.ts";
+import {
+  MFA_CHALLENGE_SECONDS,
+  type PasswordRecoveryFacade,
+} from "../../../identity/public.ts";
 import type { z } from "zod";
 import {
   type createProtectedSessionCoordinator,
@@ -75,8 +78,8 @@ import { parseJsonBody } from "../../../../../http-kit/validate.ts";
 /** The cookie a pending second factor is carried in, and its one route. */
 const MFA_COOKIE = "kinship_mfa";
 const MFA_PATH = "/api/v1/mfa-challenges";
-/** How long a challenge stays usable. */
-const MFA_COOKIE_SECONDS = 300;
+/** How long a challenge stays usable (REL-139). */
+const MFA_COOKIE_SECONDS = MFA_CHALLENGE_SECONDS;
 /**
  * The cookie a browser that signed in before carries back to the sign-in
  * route, which exempts it from the per-account ceiling (AUD-A3). It is sent
