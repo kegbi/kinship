@@ -117,8 +117,8 @@ describe("people form layout regressions", () => {
     // over on first intent (FER-01) and names its dialog the same way
     // (GAP-027).
     expect(applicationLayout).toContain("data-global-people-search");
-    expect(applicationLayout).toContain(
-      'import { startApplicationShell } from "../features/shell/shell-islands/shell-islands.ts";',
+    expect(applicationLayout).toMatch(
+      /import \{\s*startApplicationShell,\s*startSessionRecovery,?\s*\} from "\.\.\/features\/shell\/shell-islands\/shell-islands\.ts";/,
     );
     expect(shellIslands).toContain(
       'import("../../../islands/global-people-search/mount.tsx")',

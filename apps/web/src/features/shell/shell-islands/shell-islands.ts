@@ -26,6 +26,7 @@
 import type { SessionContext } from "../../../../../../packages/contracts/generated/auth-client.ts";
 import { whenIdle } from "../../../lib/idle.ts";
 import { searchShortcut } from "../../../islands/global-people-search/shortcuts.ts";
+import { installSessionRecovery } from "../../session-recovery/session-recovery.ts";
 import { mountApplicationShell } from "../application-shell/application-shell.ts";
 import { showToastOnce } from "../toasts/toasts.ts";
 import {
@@ -274,12 +275,35 @@ export function mountShellIslands(
 }
 
 /**
- * The layout script: the shell, then its islands for a ready session.
- * Answers the function that stops waiting for the islands.
+ * Recovers an ended session in place for the member of `session` (REL-138):
+ * wraps the page's `fetch` and loads the one sign-in dialog the first time a
+ * request finds the session gone. Answers the function that stops it.
+ */
+export function startSessionRecovery(session: SessionContext): () => void {
+  return installSessionRecovery({
+    loadDialog: async () => {
+      const { mountSessionDialog } = await import(
+        "../../session-recovery/mount.tsx"
+      );
+      mountSessionDialog();
+    },
+    userId: session.principal.userId,
+    workspaceId: session.workspace.id,
+  });
+}
+
+/**
+ * The layout script: the shell, then its islands for a ready session, and
+ * `onSession` (the layout passes `startSessionRecovery`) for what the page
+ * does with the ready session itself. Answers the function that stops waiting
+ * for the islands.
  */
 export async function startApplicationShell(
   loaders: ShellIslandLoaders = LOADERS,
+  onSession?: (session: SessionContext) => unknown,
 ): Promise<() => void> {
   const session = await mountApplicationShell();
-  return session ? mountShellIslands(session, loaders) : nothing;
+  if (!session) return nothing;
+  onSession?.(session);
+  return mountShellIslands(session, loaders);
 }

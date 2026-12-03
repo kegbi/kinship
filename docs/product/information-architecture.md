@@ -224,6 +224,23 @@ the place for work that is due.
 Client rendering never weakens authorization: every API query and mutation
 independently verifies the principal and active workspace.
 
+### Session ended under an open page
+
+Authenticated pages are static, so a fresh navigation without a session still
+resolves in the shell to its sign-in state, and the on-demand legal pages never
+need a session. A session that ends while a page is already open (expiry or
+revocation) is handled in place and without a route: the first API answer of
+`401 session_invalid` opens the page's one "Sign in again" dialog — described as
+"Your session ended — sign in to continue", asking for the email address and
+password, and the second-factor step when the account has one. The failed
+request, and every other one that failed the same way meanwhile, is retried once
+after the same member signs in, so typed form state is kept. Cancelling leaves
+each feature's own error state, and background reads (such as the notification
+poll) then stay quiet until the member's own write finds the session gone and
+asks again. If a different member signs in, nothing is replayed and the page
+reloads. A `403`, and the step-up `reauthentication_required` problem, are never
+treated as an ended session.
+
 `public.api-reference` (`/docs/api`, flow `API-002`) is readable signed out and
 without page-specific JavaScript. The public navigation uses the short label
 "API"; API access settings also link to the reference. Its anchored quickstart,

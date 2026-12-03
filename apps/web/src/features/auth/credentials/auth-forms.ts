@@ -15,6 +15,7 @@ import {
   resetPassword,
   signIn,
 } from "../../../../../../packages/contracts/generated/auth-client.ts";
+import type { ProblemDetails } from "../../../../../../packages/contracts/generated/auth-client.ts";
 import { clearSessionCache } from "../../../lib/workspace-context.ts";
 
 interface FormUi {
@@ -42,6 +43,24 @@ function begin(ui: FormUi, message: string): void {
  */
 function enableSubmit(ui: FormUi): void {
   ui.submit.disabled = false;
+}
+
+/** What a refused password sign-in tells the person. */
+export function signInProblemMessage(problem: ProblemDetails): string {
+  return problem.code === "membership_inactive"
+    ? "Your credentials are valid, but this workspace membership is not active."
+    : problem.code === "authentication_rate_limited"
+    ? "Too many attempts. Wait a few minutes before trying again."
+    : "The email address or password is incorrect.";
+}
+
+/** What a refused second factor tells the person. */
+export function mfaProblemMessage(problem: ProblemDetails): string {
+  return problem.code === "mfa_challenge_expired"
+    ? "This challenge expired. Return to sign-in and start again."
+    : problem.code === "authentication_rate_limited"
+    ? "Too many attempts. Return to sign-in when the challenge expires."
+    : "That authenticator or recovery code is not valid.";
 }
 
 type Navigate = (path: string) => void;
@@ -142,11 +161,7 @@ export function mountSignIn(
         return;
       }
       ui.output.dataset.state = "error";
-      ui.output.textContent = result.problem.code === "membership_inactive"
-        ? "Your credentials are valid, but this workspace membership is not active."
-        : result.problem.code === "authentication_rate_limited"
-        ? "Too many attempts. Wait a few minutes before trying again."
-        : "The email address or password is incorrect.";
+      ui.output.textContent = signInProblemMessage(result.problem);
       ui.output.focus();
     } catch {
       ui.output.dataset.state = "error";
@@ -184,11 +199,7 @@ export function mountMfa(
         return;
       }
       ui.output.dataset.state = "error";
-      ui.output.textContent = result.problem.code === "mfa_challenge_expired"
-        ? "This challenge expired. Return to sign-in and start again."
-        : result.problem.code === "authentication_rate_limited"
-        ? "Too many attempts. Return to sign-in when the challenge expires."
-        : "That authenticator or recovery code is not valid.";
+      ui.output.textContent = mfaProblemMessage(result.problem);
       ui.output.focus();
     } catch {
       ui.output.dataset.state = "error";

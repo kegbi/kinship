@@ -10,7 +10,8 @@ import {
 import { settleNavigation } from "./support/navigation.ts";
 import { registerVerified } from "./support/api.ts";
 import { databaseSql, databaseValue, sqlLiteral } from "./support/database.ts";
-import { origin, sessionCookieName } from "./support/env.ts";
+import { origin, password, sessionCookieName } from "./support/env.ts";
+import { signIn } from "./support/sign-in.ts";
 import { mailToken, pathLinkToken } from "./support/mail.ts";
 import {
   expectAccessible,
@@ -609,6 +610,50 @@ test(
     expect(nativePosts).toEqual([]);
     await expect(page.getByLabel("Email address")).toHaveValue(
       "early@example.test",
+    );
+  },
+);
+
+test(
+  "[AUTH-003] REL-138 signs in again in place when the session ends under an open page",
+  {
+    annotation: { type: "flow", description: "AUTH-003" },
+  },
+  async ({ page, request, context, browserName }) => {
+    const email = `rel-138-${browserName}-${Date.now()}@example.test`;
+    await createVerifiedUser(request, email);
+    await signIn(page, email);
+    await page.goto("/app/settings/profile");
+    const firstName = page.getByLabel("First name", { exact: true });
+    await expect(firstName).toBeEnabled();
+    await firstName.fill("Kept across sign-in");
+    // The session ends while the page stays open.
+    await context.clearCookies();
+    const save = page.getByRole("button", {
+      name: "Save changes",
+      exact: true,
+    });
+    await save.click();
+    const dialog = page.getByRole("dialog", { name: "Sign in again" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText(
+      "Your session ended — sign in to continue",
+    );
+    // Cancelling keeps the form and the feature's own error state.
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(firstName).toHaveValue("Kept across sign-in");
+    // Trying again signs in and replays the save with the draft intact.
+    await save.click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel("Email address").fill(email);
+    await dialog.getByLabel("Password").fill(password);
+    await dialog.getByRole("button", { name: "Sign in" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(firstName).toHaveValue("Kept across sign-in");
+    await expect(page.locator("#profile-form")).toHaveAttribute(
+      "data-dirty",
+      "false",
     );
   },
 );

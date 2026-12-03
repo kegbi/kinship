@@ -158,6 +158,9 @@ const accessAction = buttonVariants({
       {/* Quick capture (features/interactions/) renders its dialog through a
         portal; this root carries the island's readiness marker. */}
       <div class="contents" data-quick-capture-root></div>
+      {/* The one sign-in dialog for a session that ends under the page
+        (features/session-recovery/, REL-138), loaded on first need. */}
+      <div class="contents" data-session-dialog-root></div>
       <ul id="app-toasts" class="app-toasts" aria-live="polite" aria-label="Notifications"></ul><template id={TOAST_TEMPLATE_ID}><li class="app-toast"><p class="app-toast-message"></p><button class="app-toast-action" type="button"></button><button class="app-toast-dismiss" type="button" aria-label="Dismiss notification"><span aria-hidden="true">×</span></button></li></template>
     </div>
   </body>
@@ -169,10 +172,13 @@ const accessAction = buttonVariants({
   // signed-in member, each on first intent (FER-01): this script carries no
   // React, and every Quick capture opener stays disabled until the shell has
   // a ready session.
-  import { startApplicationShell } from "../features/shell/shell-islands/shell-islands.ts";
+  import {
+    startApplicationShell,
+    startSessionRecovery,
+  } from "../features/shell/shell-islands/shell-islands.ts";
   import { mountThemeToggle } from "../features/shell/theme-toggle/theme-toggle.ts";
   import { mountThemeSync } from "../lib/theme.ts";
-  void startApplicationShell();
+  void startApplicationShell(undefined, startSessionRecovery);
   void mountThemeSync();
   void mountThemeToggle();
 </script>

@@ -253,6 +253,10 @@ rows on that page; they do not create additional page routes.
 - Password/MFA/passkey/session actions stay within the security page. Challenge
   steps can use dialogs or the static authentication transition pages without
   adding discoverable settings pages.
+- A session that ends while any page is open, settings included, reopens sign-in
+  as the shell's one in-place dialog (password, then the second factor when the
+  account has one) and retries the failed request; see the information
+  architecture's "Session ended under an open page".
 - Personalization vocabularies share one route and stable section deep links;
   individual CRUD forms are not pages.
 - Billing-provider callbacks, downloads, and API mutations are transport

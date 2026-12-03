@@ -86,6 +86,7 @@ flows:
       recovery-code,
       suspended-membership,
       expired-reset,
+      session-ended-in-place,
     ]
     result: A revocable session exists only after all required challenges pass.
     auditEffect: authentication-succeeded-or-failed
