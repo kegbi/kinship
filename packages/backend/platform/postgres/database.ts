@@ -151,17 +151,20 @@ function reserveWithin(
  * afresh, and one with parameters cost an extra describe round trip before it
  * could be bound (BEQ-04). Asking for it here prepares each distinct statement
  * text once per connection; postgres.js re-prepares one a schema change has
- * invalidated. A statement without parameters keeps the simple protocol, so
- * `begin` and `commit` are unchanged.
+ * invalidated. A raw statement without parameters keeps the simple protocol,
+ * so `begin`, `commit`, and `rollback` are unchanged; since kysely-postgres-js
+ * 5 a query-builder statement is prepared even without parameters.
  *
  * Each reservation is bounded by `reserveTimeoutMs` (REL-131).
  */
 export function preparedStatements(
-  client: Pick<postgres.Sql, "end" | "reserve">,
+  client: Pick<postgres.Sql, "end" | "options" | "reserve">,
   reserveTimeoutMs: number = DATABASE_RESERVE_TIMEOUT_MS,
 ) {
   return () => ({
     end: () => client.end(),
+    // The dialect reads it only to tell Bun's SQL from Postgres.js.
+    options: client.options,
     async reserve() {
       const reserved = await reserveWithin(
         () => client.reserve(),

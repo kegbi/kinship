@@ -8,7 +8,7 @@
     "npm:hono@4.13.19": "4.13.19",
     "npm:ipaddr.js@2.5.0": "2.5.0",
     "npm:kysely-codegen@0.20.0": "0.20.0_kysely@0.29.4_typescript@5.9.3",
-    "npm:kysely-postgres-js@3.0.0": "3.0.0_kysely@0.29.4_postgres@3.4.9",
+    "npm:kysely-postgres-js@5.1.0": "5.1.0_kysely@0.29.4_postgres@4.2.0",
     "npm:kysely@0.29.4": "0.29.4",
     "npm:openapi-typescript@7.13.0": "7.13.0_typescript@5.9.3",
     "npm:postgres@4.2.0": "4.2.0",
@@ -522,14 +522,14 @@
       ],
       "bin": true
     },
-    "kysely-postgres-js@3.0.0_kysely@0.29.4_postgres@3.4.9": {
-      "integrity": "sha512-o2t/xNSYJQDW6rVGGFPXKmZ0BEz2dGn66c2B+cO/k9ZNcU2qPWPycQPQ+B+P2MBXbKYq0xV9BZmFIvkUrmFWAQ==",
+    "kysely-postgres-js@5.1.0_kysely@0.29.4_postgres@4.2.0": {
+      "integrity": "sha512-n5OLGrxyb89l+gpmC97tGN7vCt+KRcck1JG0hEunnWuk2oKCeBrmK+0ADu6lJwLfCCZAdSC1kEhqbUUyXWqbgw==",
       "dependencies": [
         "kysely",
-        "postgres@3.4.9"
+        "postgres"
       ],
       "optionalPeers": [
-        "postgres@3.4.9"
+        "postgres"
       ]
     },
     "kysely@0.29.4": {
@@ -605,9 +605,6 @@
     "pluralize@8.0.0": {
       "integrity": "sha512-Nc3IT5yHzflTfbjgqWcCPpo7DaKy4FnpB0l/zCAW0Tc7jxAiuqSxHasntB3D7887LSrA93kDJ9IXovxJYxyLCA=="
     },
-    "postgres@3.4.9": {
-      "integrity": "sha512-GD3qdB0x1z9xgFI6cdRD6xu2Sp2WCOEoe3mtnyB5Ee0XrrL5Pe+e4CCnJrRMnL1zYtRDZmQQVbvOttLnKDLnaw=="
-    },
     "postgres@4.2.0": {
       "integrity": "sha512-9/HKJPaDuY7bhg97y8aYcTaF9hNAXGu85Fo/TNGnPkVoTGZWLsJNcLmhjv291K4mxC4glRdsfsbV42986JbntQ=="
     },
@@ -677,7 +674,7 @@
       "npm:@modelcontextprotocol/server@2.4.0",
       "npm:hono@4.13.19",
       "npm:kysely-codegen@0.20.0",
-      "npm:kysely-postgres-js@3.0.0",
+      "npm:kysely-postgres-js@5.1.0",
       "npm:kysely@0.29.4",
       "npm:openapi-typescript@7.13.0",
       "npm:postgres@4.2.0",

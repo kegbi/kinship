@@ -611,3 +611,34 @@ Deno.test("[AUD-G4] each service's defining Compose file hardens it and PostgreS
     }
   }
 });
+
+Deno.test("[REL-140] the lockfile resolves exactly one Postgres.js, the one deno.json names", async () => {
+  // REL-135 moved the pool to Postgres.js 4, but kysely-postgres-js 3 named
+  // `postgres ^3.4.0` as its peer, so 3.4.9 stayed resolved, audited, and one
+  // careless import away from running beside 4.
+  const manifest = JSON.parse(
+    await Deno.readTextFile(new URL("../deno.json", import.meta.url)),
+  ) as { readonly imports: Readonly<Record<string, string>> };
+  const lock = JSON.parse(
+    await Deno.readTextFile(new URL("../deno.lock", import.meta.url)),
+  ) as { readonly npm?: Readonly<Record<string, unknown>> };
+  const pinned = manifest.imports["postgres"]?.replace(/^npm:postgres@/, "");
+  assert(pinned, "deno.json names no Postgres.js");
+  const resolved = Object.keys(lock.npm ?? {})
+    .filter((key) => key.startsWith("postgres@"))
+    .map((key) => key.slice("postgres@".length).split("_")[0]);
+  assert(
+    resolved.length === 1 && resolved[0] === pinned,
+    `the lockfile resolves Postgres.js ${
+      resolved.join(", ")
+    }, not only ${pinned}`,
+  );
+  const peers = Object.keys(lock.npm ?? {})
+    .filter((key) => key.startsWith("kysely-postgres-js@"));
+  assert(
+    peers.every((key) =>
+      !key.includes("_postgres@") || key.includes(`_postgres@${pinned}`)
+    ),
+    `the Kysely dialect resolves another Postgres.js: ${peers.join(", ")}`,
+  );
+});

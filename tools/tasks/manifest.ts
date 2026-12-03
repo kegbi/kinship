@@ -231,6 +231,7 @@ export const API_CONFIGURATION_READS = [
   ".env.example",
   "AGENTS.md",
   "deno.json",
+  "deno.lock",
   "compose.yaml",
   "compose.dev.yaml",
   "compose.support.yaml",

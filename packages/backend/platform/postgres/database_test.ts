@@ -20,12 +20,13 @@ function reservedConnection(released: string[], name: string) {
 function pool(answer: () => Promise<postgres.ReservedSql>) {
   return {
     end: () => Promise.resolve(),
+    options: {},
     reserve: answer,
-  } as unknown as Pick<postgres.Sql, "end" | "reserve">;
+  } as unknown as Pick<postgres.Sql, "end" | "options" | "reserve">;
 }
 
 function database(
-  client: Pick<postgres.Sql, "end" | "reserve">,
+  client: Pick<postgres.Sql, "end" | "options" | "reserve">,
   reserveTimeoutMs: number,
 ) {
   return new Kysely<ApplicationDatabase>({
