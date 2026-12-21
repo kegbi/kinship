@@ -22,33 +22,18 @@
  * member's request — and the page reloads into the new session.
  *
  * The dialog's state is the pure reducer in `session-dialog-state.ts`; this
- * module owns the queue (one promise every waiting request shares) and the
- * network calls, and the React dialog (`session-dialog.tsx`) only reads
- * `sessionDialog` and calls its actions.
+ * module, which every protected page loads, owns the queue: one promise every
+ * waiting request shares. The sign-in calls are in `session-sign-in.ts`, which
+ * loads with the React dialog (`session-dialog.tsx`).
  */
 
-import {
-  completeMfa,
-  getSession,
-  type ProblemDetails,
-  signIn,
-} from "../../../../../packages/contracts/generated/auth-client.ts";
-import {
-  mfaProblemMessage,
-  signInProblemMessage,
-} from "../auth/credentials/auth-forms.ts";
+import type { ProblemDetails } from "../../../../../packages/contracts/generated/auth-client.ts";
 import {
   closedDialog,
   type DialogEvent,
   type DialogState,
   sessionDialogReducer,
 } from "./session-dialog-state.ts";
-
-/** What the sign-in call takes; the one place a new field is added. */
-export type SessionCredentials = Pick<
-  Parameters<typeof signIn>[0],
-  "email" | "password"
->;
 
 export interface SessionRecoveryOptions {
   /** Loads and mounts the dialog the first time it is needed. */
@@ -73,7 +58,7 @@ const SESSION_ENDED_CODE = "session_invalid";
 
 type Listener = () => void;
 
-interface Recovery {
+export interface Recovery {
   /** The page's `fetch` as the page left it, called with the window as `this`. */
   readonly baseFetch: typeof fetch;
   /** Set once the member cancels; background reads then stay quiet. */
@@ -95,7 +80,17 @@ let state: DialogState = closedDialog;
 const listeners = new Set<Listener>();
 let active: Recovery | undefined;
 
-function dispatch(event: DialogEvent): void {
+/** The recovery this page runs, for the dialog's actions. */
+export const activeRecovery = (): Recovery | undefined => active;
+
+export const dialogState = (): DialogState => state;
+
+export function subscribe(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+export function dispatch(event: DialogEvent): void {
   const next = sessionDialogReducer(state, event);
   if (next === state) return;
   state = next;
@@ -139,7 +134,8 @@ function askToSignIn(recovery: Recovery): Promise<boolean> {
   return asking;
 }
 
-function settle(recovery: Recovery, signedIn: boolean): void {
+/** Answers every waiting request: send it again, or keep its first answer. */
+export function settle(recovery: Recovery, signedIn: boolean): void {
   const resolve = recovery.pending;
   recovery.pending = undefined;
   recovery.asking = undefined;
@@ -187,99 +183,6 @@ function wrap(recovery: Recovery): typeof fetch {
     return await recovery.baseFetch(replay, init);
   };
 }
-
-/** The answer of a sign-in step that did not need the dialog's reducer. */
-async function confirmMember(recovery: Recovery): Promise<void> {
-  const answer = await getSession().catch(() => undefined);
-  if (!answer?.ok) {
-    dispatch({
-      message: "Signed in, but your session could not be confirmed. Try again.",
-      type: "rejected",
-    });
-    return;
-  }
-  if (answer.value.principal.userId !== recovery.options.userId) {
-    dispatch({ type: "different-member" });
-    // Never replay into another member's session; the page restarts for them.
-    (recovery.options.reload ?? (() => globalThis.location.reload()))();
-    return;
-  }
-  dispatch({ type: "signed-in" });
-  settle(recovery, true);
-}
-
-const UNAVAILABLE = "Sign-in is temporarily unavailable. Please try again.";
-
-export const sessionDialog = {
-  /** Closes the dialog; each waiting request keeps its original answer. */
-  cancel(): void {
-    if (!active || !["credentials", "mfa"].includes(state.phase)) return;
-    settle(active, false);
-  },
-  /** The address last submitted, so a refused attempt keeps it. */
-  getEmail: (): string => active?.email ?? "",
-  getState: (): DialogState => state,
-  subscribe(listener: Listener): () => void {
-    listeners.add(listener);
-    return () => void listeners.delete(listener);
-  },
-  async submitCredentials(credentials: SessionCredentials): Promise<void> {
-    const recovery = active;
-    if (!recovery || state.phase !== "credentials") return;
-    dispatch({ type: "submit-credentials" });
-    recovery.email = credentials.email;
-    const result = await signIn({
-      ...credentials,
-      // The sign-in form keeps the device signed in by default (REL-136), and
-      // a member signing back in mid-task chose that page, so this does too.
-      remember: true,
-      ...(recovery.options.workspaceId
-        ? { workspaceId: recovery.options.workspaceId }
-        : {}),
-    }).catch(() => undefined);
-    if (!result) {
-      dispatch({ message: UNAVAILABLE, type: "rejected" });
-    } else if (!result.ok) {
-      dispatch({
-        message: result.problem.status >= 500
-          ? UNAVAILABLE
-          : signInProblemMessage(result.problem),
-        type: "rejected",
-      });
-    } else if (result.value.status === "mfa-required") {
-      dispatch({ type: "mfa-required" });
-    } else {
-      await confirmMember(recovery);
-    }
-  },
-  async submitMfa(factor: string): Promise<void> {
-    const recovery = active;
-    if (!recovery || state.phase !== "mfa") return;
-    dispatch({ type: "submit-mfa" });
-    const result = await completeMfa(
-      factor.trim(),
-      recovery.options.workspaceId,
-      true,
-    ).catch(() => undefined);
-    if (!result) {
-      dispatch({ message: UNAVAILABLE, type: "rejected" });
-    } else if (result.ok) {
-      await confirmMember(recovery);
-    } else if (result.problem.code === "mfa_challenge_expired") {
-      dispatch({
-        message: "This challenge expired. Sign in again to get a new one.",
-        type: "restart",
-      });
-    } else {
-      dispatch({
-        message: result.problem.status >= 500
-          ? UNAVAILABLE
-          : mfaProblemMessage(result.problem),
-        type: "rejected",
-      });
-    }
-  },
-};
 
 /**
  * Starts recovering ended sessions on this page, and answers the function

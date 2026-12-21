@@ -2,10 +2,10 @@
  * The page's one in-place sign-in dialog (REL-138).
  *
  * `session-recovery.ts` decides when it opens; this island only draws its
- * state and calls its actions. It is a modal Base UI dialog, so focus is
- * trapped inside, the title names it, and its description — "Your session
- * ended — sign in to continue" — is what a screen reader reads on open. A
- * refusal shows in an alert, and Escape or Cancel closes it, leaving each
+ * state and calls the actions in `session-sign-in.ts`. It is a modal Base UI
+ * dialog, so focus is trapped inside, the title names it, and its description
+ * — "Your session ended — sign in to continue" — is what a screen reader reads
+ * on open. A refusal shows in an alert, and Escape or Cancel closes it, leaving each
  * waiting request with its original error. Focus returns to what held it
  * before, so the form the member was typing in is untouched.
  */
@@ -23,7 +23,7 @@ import {
   formActionsVariants,
 } from "@/components/ui/variants.ts";
 import { SESSION_ENDED_MESSAGE } from "./session-dialog-state.ts";
-import { sessionDialog } from "./session-recovery.ts";
+import { sessionDialog } from "./session-sign-in.ts";
 
 export const SESSION_DIALOG_ISLAND = "session-dialog";
 

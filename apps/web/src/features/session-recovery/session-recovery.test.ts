@@ -2,7 +2,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deferred, jsonResponse, problemResponse } from "../../testing/api.ts";
-import { installSessionRecovery, sessionDialog } from "./session-recovery.ts";
+import { installSessionRecovery } from "./session-recovery.ts";
+import { sessionDialog } from "./session-sign-in.ts";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";

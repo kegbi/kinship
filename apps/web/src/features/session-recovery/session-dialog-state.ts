@@ -4,8 +4,9 @@
  * One pure reducer owns what the dialog shows: closed, the credentials form,
  * the second-factor form, the two busy states, and the brief state before a
  * different member's page reload. The queue of requests waiting on the dialog
- * and the network calls live in `session-recovery.ts`; they only send this
- * reducer events, so the dialog and the page can never disagree about it.
+ * (`session-recovery.ts`) and the sign-in calls (`session-sign-in.ts`) only
+ * send this reducer events, so the dialog and the page can never disagree
+ * about it.
  */
 
 /** Why the dialog opened, as the dialog announces it. */
