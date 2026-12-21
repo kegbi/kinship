@@ -1,0 +1,2039 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Kinship redesign mockups</title>
+    <!--
+      Design mockups, not application code. Open the file in a browser.
+      Address: mockups.html?screen=person&look=a&theme=light
+        screen  today people person log tasks journal settings vocab first home signin
+        look    a = Address book, b = Portrait, c = Tidy-up
+        theme   light dark
+      Every person, address and number is invented.
+    -->
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Commissioner:wght,FLAR@400..800,0..100&family=Inter:wght@400..700&family=Onest:wght@400..800&display=swap">
+    <style>
+    /* ---- Look A: Address book ---- */
+    :root {
+      color-scheme: light;
+      --font: "Commissioner",ui-sans-serif,system-ui,sans-serif;
+      --flare: "FLAR" 100;
+      --hw: 640;
+      --ht: -.012em;
+      --bg: #fff;
+      --soft: #f5f5f1;
+      --field: #fff;
+      --ink: #1b1a17;
+      --ink2: #54524b;
+      --ink3: #6d6a61;
+      --line: #e8e7e1;
+      --line2: #c9c7bd;
+      --btn: #1b1a17;
+      --on-btn: #fff;
+      --mark: #ffe36e;
+      --on-mark: #1b1a17;
+      --late: #b42318;
+      --ok: #2c6a4b;
+      --link: var(--ink);
+      --r: 8px;
+      --r2: 14px;
+      --shadow: 0 18px 50px rgb(27 26 23/18%),0 2px 8px rgb(27 26 23/8%);
+      --plum: #7b3f74;
+      --brick: #a63f2b;
+      --ochre: #8a5a00;
+      --moss: #4f6b1d;
+      --pine: #1f6b4e;
+      --lagoon: #0f6a78;
+      --cobalt: #2f56b0;
+      --grape: #5c4a9e;
+    }
+    [data-theme=dark] {
+      color-scheme: dark;
+      --bg: #151513;
+      --soft: #1f1f1c;
+      --field: #1b1b18;
+      --ink: #f2f1eb;
+      --ink2: #bcb9af;
+      --ink3: #98958b;
+      --line: #2d2c28;
+      --line2: #4d4b44;
+      --btn: #f2f1eb;
+      --on-btn: #151513;
+      --mark: #6d5b10;
+      --on-mark: #fff6d0;
+      --late: #ff8f7f;
+      --ok: #84d3a9;
+      --shadow: 0 18px 50px rgb(0 0 0/60%);
+    }
+    /* ---- Look B: Portrait ---- */
+    [data-look=b] {
+      --font: "Onest",ui-sans-serif,system-ui,sans-serif;
+      --flare: normal;
+      --hw: 760;
+      --ht: -.03em;
+      --bg: #fff;
+      --soft: #f3f4f2;
+      --ink: #14181a;
+      --ink2: #4b5356;
+      --ink3: #667074;
+      --line: #e3e7e6;
+      --line2: #c3cac8;
+      --btn: #14181a;
+      --mark: #ffd23f;
+      --r: 12px;
+      --r2: 22px;
+    }
+    [data-look=b][data-theme=dark] {
+      --bg: #101415;
+      --soft: #1a1f20;
+      --field: #161b1c;
+      --ink: #eef2f1;
+      --ink2: #b3bbbb;
+      --ink3: #8f9999;
+      --line: #262d2e;
+      --line2: #445052;
+      --btn: #eef2f1;
+      --on-btn: #101415;
+      --mark: #7a6210;
+    }
+    [data-look=b][data-theme=dark] .thead {
+      background: #ffd23f;
+    }
+    /* ---- Look C: Tidy-up (today's colours and font) ---- */
+    [data-look=c] {
+      --font: "Inter",ui-sans-serif,system-ui,sans-serif;
+      --flare: normal;
+      --hw: 650;
+      --ht: -.015em;
+      --bg: #f7f7f8;
+      --soft: #efeff1;
+      --ink: #18181b;
+      --ink2: #52525b;
+      --ink3: #67676f;
+      --line: #e4e4e7;
+      --line2: #c9c9cf;
+      --btn: #4f46e5;
+      --mark: #e4e2ff;
+      --on-mark: #312e81;
+      --link: #4338ca;
+      --r: 8px;
+      --r2: 12px;
+    }
+    [data-look=c][data-theme=dark] {
+      --bg: #0f0f12;
+      --soft: #1d1d21;
+      --field: #18181b;
+      --ink: #ececef;
+      --ink2: #b4b4bd;
+      --ink3: #9a9aa6;
+      --line: #2c2c33;
+      --line2: #4a4a54;
+      --btn: #5b55f0;
+      --on-btn: #fff;
+      --mark: #2d2a66;
+      --on-mark: #dcdaff;
+      --link: #a5b4fc;
+    }
+
+    * {
+      box-sizing: border-box;
+      min-width: 0;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 400 15px/1.5 var(--font);
+      -webkit-font-smoothing: antialiased;
+    }
+    h1,
+    h2,
+    h3,
+    p,
+    ul,
+    ol,
+    dl,
+    dd,
+    figure {
+      margin: 0;
+      padding: 0;
+    }
+    p,
+    h1 {
+      text-wrap: pretty;
+    }
+    ul,
+    ol {
+      list-style: none;
+    }
+    h1,
+    .name {
+      font-size: 32px;
+      line-height: 1.12;
+      font-weight: var(--hw);
+      letter-spacing: var(--ht);
+      font-variation-settings: var(--flare);
+    }
+    h2 {
+      font-size: 17px;
+      line-height: 1.3;
+      font-weight: 650;
+    }
+    h3 {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink2);
+    }
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+    b,
+    strong {
+      font-weight: 620;
+    }
+    small,
+    .s {
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .m {
+      color: var(--ink2);
+    }
+    .q {
+      color: var(--ink3);
+    }
+    .late {
+      color: var(--late);
+      font-weight: 600;
+    }
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+      color: inherit;
+    }
+    svg.i {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex: none;
+      vertical-align: -3px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .sp {
+      justify-content: space-between;
+    }
+    .wrap {
+      flex-wrap: wrap;
+    }
+    .grow {
+      flex: 1;
+    }
+
+    /* buttons: three kinds, one shape */
+    .b {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 40px;
+      padding: 0 16px;
+      border-radius: var(--r);
+      border: 1px solid var(--line2);
+      background: var(--field);
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .b.p {
+      background: var(--btn);
+      border-color: var(--btn);
+      color: var(--on-btn);
+    }
+    .b.n {
+      border-color: transparent;
+      background: transparent;
+      padding: 0 10px;
+    }
+    .b.ic {
+      width: 40px;
+      padding: 0;
+    }
+    .f {
+      min-height: 40px;
+      width: 100%;
+      border: 1px solid var(--line2);
+      border-radius: var(--r);
+      background: var(--field);
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink3);
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 99px;
+      border: 1px solid var(--line2);
+      font-size: 14px;
+      font-weight: 550;
+      white-space: nowrap;
+      flex: none;
+      background: var(--field);
+    }
+    .chip.on {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: var(--bg);
+    }
+    [data-look=c] .chip.on {
+      background: var(--btn);
+      border-color: var(--btn);
+      color: #fff;
+    }
+    .tag {
+      display: inline-block;
+      font-size: 13px;
+      font-weight: 550;
+      color: var(--ink2);
+      background: var(--soft);
+      border-radius: 99px;
+      padding: 3px 10px;
+    }
+    [data-look=c] .tag {
+      background: var(--soft);
+    }
+    .mark {
+      background: linear-gradient(transparent 52%,var(--mark) 52%,var(--mark)
+        92%,transparent 92%);
+      padding: 0 3px;
+      margin: 0 1px 0 0;
+    }
+    [data-look=c] .mark {
+      background: none;
+      color: var(--link);
+    }
+    .box {
+      width: 20px;
+      height: 20px;
+      border: 1.6px solid var(--line2);
+      border-radius: 6px;
+      flex: none;
+      background: var(--field);
+    }
+    .box.on {
+      background: var(--ok);
+      border-color: var(--ok);
+      display: grid;
+      place-items: center;
+      color: var(--bg);
+    }
+    .box.on svg {
+      width: 14px;
+      height: 14px;
+      stroke-width: 3;
+    }
+
+    /* avatar: the person's own colour; the ring empties as the time since the last contact runs out */
+    .av {
+      --z: 36px;
+      position: relative;
+      width: var(--z);
+      height: var(--z);
+      border-radius: 50%;
+      background: var(--c);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: calc(var(--z)*.36);
+      font-weight: 650;
+      letter-spacing: .01em;
+      flex: none;
+    }
+    .av.ring {
+      margin: 4px;
+    }
+    .av.ring::before {
+      content: "";
+      position: absolute;
+      inset: -5px;
+      border-radius: 50%;
+      padding: 2.5px;
+      background: conic-gradient(var(--rc,var(--c)) calc(var(--p)*1%),var(--line)
+        0);
+      mask: linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);
+    }
+
+    /* shell */
+    .top {
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    [data-look=c] .top {
+      background: var(--field);
+    }
+    .top > div {
+      max-width: 1224px;
+      margin: auto;
+      height: 60px;
+      padding: 0 32px;
+      display: flex;
+      align-items: center;
+      gap: 28px;
+    }
+    .brand {
+      font-weight: 750;
+      font-size: 18px;
+      letter-spacing: -.01em;
+      font-variation-settings: var(--flare);
+    }
+    .nav {
+      display: flex;
+      gap: 22px;
+      font-weight: 550;
+      color: var(--ink2);
+    }
+    .nav a {
+      padding: 6px 0;
+    }
+    .nav a.on {
+      color: var(--ink);
+      font-weight: 650;
+    }
+    [data-look=c] .nav a.on {
+      color: var(--link);
+    }
+    .find {
+      margin-left: auto;
+      width: 300px;
+      color: var(--ink3);
+      background: var(--soft);
+      border-color: transparent;
+      min-height: 36px;
+      font-size: 14px;
+    }
+    .find kbd {
+      margin-left: auto;
+      font: 500 12px var(--font);
+      color: var(--ink3);
+    }
+    .page {
+      max-width: 1224px;
+      margin: auto;
+      padding: 36px 32px 80px;
+    }
+    .tabs {
+      display: none;
+    }
+    .head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 28px;
+    }
+    .sec {
+      margin-bottom: 36px;
+    }
+    .sec > h2,
+    .sec > .row > h2 {
+      margin-bottom: 0;
+    }
+    .sec > .row {
+      margin-bottom: 8px;
+    }
+    .sec > h2 {
+      margin-bottom: 8px;
+    }
+    [data-look=c] .sec {
+      background: var(--field);
+      border: 1px solid var(--line);
+      border-radius: var(--r2);
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .ln {
+      border-top: 1px solid var(--line);
+    }
+    [data-look=c] .sec .ln:first-of-type {
+      border-top: 0;
+    }
+
+    /* today */
+    .today {
+      display: grid;
+      grid-template-columns: minmax(0,1fr) 332px;
+      gap: 64px;
+    }
+    [data-look=c] .today {
+      gap: 20px;
+    }
+    .day {
+      display: grid;
+      grid-template-columns: 92px minmax(0,1fr);
+      border-top: 1px solid var(--line);
+      padding: 6px 0;
+    }
+    .day > b {
+      padding-top: 9px;
+      font-weight: 650;
+    }
+    .day > b small {
+      display: block;
+      font-weight: 500;
+      color: var(--ink3);
+    }
+    .it {
+      display: grid;
+      grid-template-columns: 20px minmax(0,1fr) auto;
+      gap: 14px;
+      align-items: center;
+      min-height: 44px;
+      padding: 4px 0;
+    }
+    .it .t {
+      font-weight: 550;
+    }
+    .it .w {
+      color: var(--ink2);
+    }
+    .it > svg {
+      color: var(--ink3);
+    }
+    .reach {
+      display: grid;
+      grid-template-columns: auto minmax(0,1fr) auto;
+      gap: 12px;
+      align-items: center;
+      padding: 9px 0;
+      border-top: 1px solid var(--line);
+    }
+    .faces {
+      display: flex;
+      gap: 14px;
+      padding-top: 6px;
+    }
+    .faces li {
+      text-align: center;
+      font-size: 13px;
+      width: 52px;
+      color: var(--ink2);
+    }
+    .faces .av {
+      --z: 44px;
+      margin: 0 auto 6px;
+    }
+    .log {
+      display: grid;
+      grid-template-columns: 92px 20px minmax(0,1fr);
+      gap: 14px;
+      padding: 9px 0;
+      border-top: 1px solid var(--line);
+      align-items: baseline;
+    }
+    .log svg {
+      color: var(--ink3);
+      transform: translateY(3px);
+    }
+
+    /* people */
+    .bar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .bar .f {
+      width: 280px;
+    }
+    .pt {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .pt th {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink3);
+      text-align: left;
+      padding: 8px 12px 8px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .pt td {
+      padding: 7px 12px 7px 0;
+      border-bottom: 1px solid var(--line);
+      vertical-align: middle;
+      height: 56px;
+    }
+    .pt .l {
+      width: 44px;
+      font-weight: var(--hw);
+      font-size: 20px;
+      font-variation-settings: var(--flare);
+      color: var(--ink3);
+      border-bottom: 0;
+      vertical-align: top;
+      padding-top: 13px;
+    }
+    .pt .av {
+      --z: 34px!important;
+      margin: 4px;
+    }
+    .pt .n b {
+      font-size: 16px;
+    }
+    .pt .star {
+      color: var(--ink);
+      width: 15px;
+      height: 15px;
+      fill: currentColor;
+      vertical-align: -2px;
+      margin-left: 4px;
+    }
+    .pwrap {
+      background: transparent;
+    }
+    [data-look=c] .pwrap {
+      background: var(--field);
+      border: 1px solid var(--line);
+      border-radius: var(--r2);
+      padding: 4px 20px;
+    }
+
+    /* person */
+    .hero {
+      display: grid;
+      grid-template-columns: auto minmax(0,1fr) auto;
+      gap: 22px;
+      align-items: center;
+      margin-bottom: 34px;
+    }
+    .hero .av {
+      --z: 84px;
+      font-size: 29px;
+    }
+    .hero p {
+      max-width: 70ch;
+    }
+    .pp {
+      display: grid;
+      grid-template-columns: 300px minmax(0,1fr);
+      gap: 64px;
+    }
+    [data-look=c] .pp {
+      gap: 20px;
+      grid-template-columns: 320px minmax(0,1fr);
+    }
+    .rail section {
+      padding: 16px 0;
+      border-top: 1px solid var(--line);
+    }
+    .rail h3 {
+      margin-bottom: 8px;
+    }
+    [data-look=c] .rail {
+      background: var(--field);
+      border: 1px solid var(--line);
+      border-radius: var(--r2);
+      padding: 2px 20px;
+      align-self: start;
+    }
+    [data-look=c] .rail section:first-child {
+      border-top: 0;
+      padding-top: 16px!important;
+    }
+    .rail li {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      min-height: 32px;
+    }
+    .rail li > svg {
+      color: var(--ink3);
+    }
+    .rail li .av {
+      --z: 26px;
+    }
+    .rail li span.q {
+      margin-left: auto;
+    }
+    .rail .know li {
+      align-items: flex-start;
+      min-height: 0;
+      padding: 3px 0;
+    }
+    .rail .know li::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--c);
+      margin-top: 9px;
+      flex: none;
+    }
+    .comp {
+      border: 1px solid var(--line2);
+      border-radius: var(--r2);
+      background: var(--field);
+      padding: 14px 16px 12px;
+      margin-bottom: 8px;
+    }
+    .comp p {
+      color: var(--ink3);
+      min-height: 36px;
+      font-size: 16px;
+    }
+    .tl {
+      display: grid;
+      grid-template-columns: 74px 20px minmax(0,1fr);
+      gap: 14px;
+      padding: 11px 0;
+      border-top: 1px solid var(--line);
+      align-items: baseline;
+    }
+    .tl svg {
+      transform: translateY(3px);
+      color: var(--c);
+    }
+    .tl p {
+      color: var(--ink2);
+      max-width: 64ch;
+    }
+    .mo {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink3);
+      padding: 18px 0 6px;
+    }
+    .money {
+      display: grid;
+      grid-template-columns: 92px minmax(0,1fr) auto;
+      gap: 14px;
+      padding: 9px 0;
+      border-top: 1px solid var(--line);
+    }
+
+    /* look B floods the header with the person's colour */
+    .flood {
+      display: none;
+    }
+    [data-look=b] .hero {
+      background: var(--c);
+      color: #fff;
+      margin: -36px calc(50% - 50vw) 36px;
+      padding: 46px max(32px,calc(50vw - 580px)) 40px;
+      position: relative;
+      overflow: hidden;
+    }
+    [data-look=b] .hero .m,
+    [data-look=b] .hero .q {
+      color: rgb(255 255 255/82%);
+    }
+    [data-look=b] .hero .av {
+      --z: 116px;
+      background: #fff;
+      color: var(--c);
+      font-size: 40px;
+    }
+    [data-look=b] .hero .av::before {
+      display: none;
+    }
+    [data-look=b] .hero .name {
+      font-size: 52px;
+    }
+    [data-look=b] .hero .b {
+      background: #fff;
+      color: #14181a;
+      border-color: #fff;
+    }
+    [data-look=b] .hero .b.ic {
+      background: transparent;
+      color: #fff;
+      border-color: rgb(255 255 255/50%);
+    }
+    [data-look=b] .hero .flood {
+      display: block;
+      position: absolute;
+      right: 23%;
+      bottom: -120px;
+      font-size: 380px;
+      line-height: 1;
+      font-weight: 800;
+      letter-spacing: -.06em;
+      color: rgb(255 255 255/9%);
+      pointer-events: none;
+    }
+    [data-look=b] .hero > * {
+      position: relative;
+    }
+    [data-look=b] .hero .mark {
+      background: none;
+    }
+    [data-look=b] .thead {
+      background: var(--mark);
+      color: #14181a;
+      margin: -36px calc(50% - 50vw) 32px;
+      padding: 34px max(32px,calc(50vw - 580px)) 30px;
+      display: grid;
+      grid-template-columns: auto minmax(0,1fr);
+      gap: 28px;
+      align-items: center;
+    }
+    [data-look=b] .thead .num {
+      display: block;
+      font-size: 148px;
+      line-height: .82;
+      font-weight: 800;
+      letter-spacing: -.07em;
+    }
+    [data-look=b] .thead .m {
+      color: #3d3a26;
+    }
+    .num {
+      display: none;
+    }
+
+    /* dialog */
+    .veil {
+      position: fixed;
+      inset: 0;
+      background: rgb(20 20 18/46%);
+      display: grid;
+      place-items: center;
+      z-index: 9;
+    }
+    .dlg {
+      width: 560px;
+      background: var(--bg);
+      border-radius: var(--r2);
+      box-shadow: var(--shadow);
+      padding: 22px 24px 20px;
+    }
+    [data-look=c] .dlg {
+      background: var(--field);
+    }
+    .seg {
+      display: grid;
+      grid-template-columns: repeat(4,1fr);
+      border: 1px solid var(--line2);
+      border-radius: var(--r);
+      overflow: hidden;
+      margin: 16px 0 18px;
+    }
+    .seg span {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 42px;
+      font-weight: 600;
+      color: var(--ink2);
+      border-left: 1px solid var(--line);
+    }
+    .seg span:first-child {
+      border-left: 0;
+    }
+    .seg .on {
+      background: var(--ink);
+      color: var(--bg);
+    }
+    .dl {
+      display: grid;
+      grid-template-columns: 64px minmax(0,1fr);
+      gap: 14px;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .dl > span:first-child {
+      color: var(--ink2);
+      font-weight: 550;
+    }
+    .ta {
+      border: 1px solid var(--ink);
+      box-shadow: 0 0 0 3px var(--line);
+      border-radius: var(--r);
+      padding: 12px 14px;
+      min-height: 128px;
+      font-size: 16px;
+      margin-bottom: 14px;
+      background: var(--field);
+    }
+
+    /* tasks, journal, settings */
+    .nar {
+      max-width: 820px;
+      margin: auto;
+    }
+    .grp {
+      padding: 20px 0 6px;
+    }
+    .tk {
+      display: grid;
+      grid-template-columns: 20px minmax(0,1fr) auto auto;
+      gap: 14px;
+      align-items: center;
+      min-height: 52px;
+      border-top: 1px solid var(--line);
+    }
+    .jr {
+      display: grid;
+      grid-template-columns: 104px minmax(0,1fr);
+      gap: 24px;
+      padding: 22px 0;
+      border-top: 1px solid var(--line);
+    }
+    .jr p {
+      font-size: 17px;
+      line-height: 1.62;
+      max-width: 62ch;
+    }
+    .jr p + p {
+      margin-top: .7em;
+    }
+    .jr h2 {
+      font-size: 20px;
+      margin-bottom: 6px;
+      font-variation-settings: var(--flare);
+    }
+    .dots {
+      display: inline-flex;
+      gap: 4px;
+    }
+    .dots i {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      border: 1.5px solid var(--line2);
+    }
+    .dots i.on {
+      background: var(--ink);
+      border-color: var(--ink);
+    }
+    .sg {
+      display: grid;
+      grid-template-columns: 220px minmax(0,760px);
+      gap: 64px;
+    }
+    .sn h3 {
+      margin: 18px 0 4px;
+    }
+    .sn a {
+      display: block;
+      padding: 7px 0;
+      color: var(--ink2);
+      font-weight: 550;
+    }
+    .sn a.on {
+      color: var(--ink);
+      font-weight: 650;
+    }
+    .set {
+      display: grid;
+      grid-template-columns: minmax(0,1fr) auto 18px;
+      gap: 16px;
+      align-items: center;
+      min-height: 60px;
+      border-top: 1px solid var(--line);
+    }
+    .set svg {
+      color: var(--ink3);
+    }
+    .vo {
+      display: grid;
+      grid-template-columns: 22px minmax(0,1fr) auto 40px;
+      gap: 12px;
+      align-items: center;
+      min-height: 50px;
+      border-top: 1px solid var(--line);
+    }
+    .vo > svg {
+      color: var(--ink3);
+    }
+    .first {
+      max-width: 640px;
+      margin: 44px auto 0;
+    }
+    .first .r {
+      display: grid;
+      grid-template-columns: minmax(0,1fr) 190px;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    /* public */
+    .hp {
+      overflow: hidden;
+    }
+    .hp .page {
+      padding-top: 64px;
+    }
+    .hp h1 {
+      font-size: 60px;
+      line-height: 1.02;
+      max-width: 12ch;
+    }
+    .shot {
+      border: 1px solid var(--line2);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      background: var(--bg);
+    }
+    .home {
+      display: grid;
+      grid-template-columns: 430px 900px;
+      gap: 64px;
+      align-items: center;
+    }
+    .facts {
+      display: grid;
+      grid-template-columns: repeat(3,1fr);
+      gap: 40px;
+      margin-top: 84px;
+      border-top: 1px solid var(--line);
+      padding-top: 24px;
+    }
+    .sign {
+      max-width: 360px;
+      margin: 92px auto;
+    }
+    .sign label {
+      display: block;
+      font-weight: 600;
+      margin: 16px 0 6px;
+    }
+    .sign label.row {
+      display: flex;
+    }
+
+    @media (max-width:700px) {
+      .top > div {
+        height: 56px;
+        padding: 0 16px;
+        gap: 12px;
+      }
+      .nav,
+      .find,
+      .top .add,
+      .top .bell {
+        display: none;
+      }
+      .top .mfind {
+        display: inline-flex!important;
+        margin-left: auto;
+      }
+      .page {
+        padding: 20px 16px 96px;
+      }
+      h1,
+      .name {
+        font-size: 26px;
+      }
+      .head {
+        margin-bottom: 18px;
+      }
+      .tabs {
+        display: grid;
+        grid-template-columns: repeat(5,1fr);
+        position: fixed;
+        inset: auto 0 0;
+        height: 68px;
+        background: var(--bg);
+        border-top: 1px solid var(--line);
+        z-index: 6;
+        font-size: 12px;
+        font-weight: 550;
+        color: var(--ink3);
+      }
+      .tabs a {
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 3px;
+      }
+      .tabs svg {
+        width: 22px;
+        height: 22px;
+      }
+      .tabs .on {
+        color: var(--ink);
+        font-weight: 650;
+      }
+      .tabs .plus span {
+        width: 46px;
+        height: 46px;
+        border-radius: 50%;
+        background: var(--btn);
+        color: var(--on-btn);
+        display: grid;
+        place-items: center;
+      }
+      .today,
+      .pp,
+      [data-look=c] .pp {
+        grid-template-columns: minmax(0,1fr);
+        gap: 28px;
+      }
+      .day {
+        grid-template-columns: minmax(0,1fr);
+        padding: 8px 0;
+      }
+      .day > b {
+        padding: 4px 0 2px;
+      }
+      .day > b small {
+        display: inline;
+        margin-left: 8px;
+      }
+      .it {
+        grid-template-columns: 20px minmax(0,1fr) auto;
+      }
+      .it .w {
+        display: block;
+        font-size: 13px;
+      }
+      .hero {
+        grid-template-columns: auto minmax(0,1fr);
+        gap: 14px;
+        margin-bottom: 18px;
+      }
+      .hero .av {
+        --z: 60px;
+        font-size: 21px;
+      }
+      .hero .act {
+        grid-column: 1/-1;
+        display: grid;
+        grid-template-columns: 1fr 44px 44px 44px;
+        gap: 8px;
+      }
+      .hero .act .b {
+        min-height: 44px;
+      }
+      .pt thead,
+      .pt .l,
+      .pt .who,
+      .pt .nx {
+        display: none;
+      }
+      .pt td {
+        height: 62px;
+      }
+      .pt tr {
+        display: table-row;
+      }
+      .pt .sub {
+        display: block!important;
+      }
+      .pt .lc {
+        text-align: right;
+        padding-right: 0;
+        white-space: nowrap;
+        font-size: 13px;
+      }
+      .bar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        margin: 0 -16px 8px;
+        padding: 0 16px;
+        scrollbar-width: none;
+      }
+      .bar .f {
+        display: none;
+      }
+      .mf {
+        display: flex!important;
+        margin-bottom: 12px;
+      }
+      .tl {
+        grid-template-columns: 20px minmax(0,1fr);
+        gap: 12px;
+      }
+      .tl > .d {
+        grid-column: 2;
+        grid-row: 1;
+        font-size: 13px;
+      }
+      .tl > svg {
+        grid-row: 1/3;
+      }
+      .tl > div {
+        grid-column: 2;
+      }
+      .mhide {
+        display: none!important;
+      }
+      [data-look=b] .hero {
+        margin: -20px -16px 20px;
+        padding: 24px 16px 20px;
+      }
+      [data-look=b] .hero .av {
+        --z: 64px;
+        font-size: 22px;
+      }
+      [data-look=b] .hero .name {
+        font-size: 28px;
+      }
+      [data-look=b] .hero .flood {
+        font-size: 220px;
+        right: -10px;
+        bottom: -60px;
+      }
+      [data-look=b] .thead {
+        margin: -20px -16px 18px;
+        padding: 20px 16px;
+        gap: 16px;
+      }
+      [data-look=b] .thead .num {
+        font-size: 84px;
+      }
+      [data-look=b] .thead h1 {
+        font-size: 22px;
+      }
+    }
+    .mfind,
+    .mf,
+    .sub,
+    .mo2 {
+      display: none;
+    }
+    </style>
+  </head>
+  <body>
+    <script>
+    {
+      const q = new URLSearchParams(location.search || location.hash.slice(1)),
+        R = document.documentElement;
+      const look = q.get("look") || "a",
+        theme = q.get("theme") || "light",
+        screen = q.get("screen") || "person";
+      R.dataset.look = look;
+      R.dataset.theme = theme;
+      const P = {
+        search: '<circle cx="11" cy="11" r="7.500"/><path d="m20.500 20.500-4-4"/>',
+        plus: '<path d="M5 12h14M12 5v14"/>',
+        bell:
+          '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.300 21a1.940 1.940 0 0 0 3.400 0"/>',
+        phone:
+          '<path d="M22 16.920v3a2 2 0 0 1-2.180 2 19.790 19.790 0 0 1-8.630-3.070 19.500 19.500 0 0 1-6-6 19.790 19.790 0 0 1-3.070-8.670A2 2 0 0 1 4.110 2h3a2 2 0 0 1 2 1.720 12.840 12.840 0 0 0 .7 2.810 2 2 0 0 1-.45 2.110L8.090 9.910a16 16 0 0 0 6 6l1.270-1.270a2 2 0 0 1 2.110-.45 12.840 12.840 0 0 0 2.810.7A2 2 0 0 1 22 16.920z"/>',
+        mail:
+          '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-10 6L2 7"/>',
+        pin:
+          '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+        cake:
+          '<path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8M4 16s.5-1 2-1 2.500 2 4 2 2.500-2 4-2 2.500 2 4 2 2-1 2-1M2 21h20M7 8v3M12 8v3M17 8v3M7 4h.01M12 4h.01M17 4h.01"/>',
+        star:
+          '<path d="m12 2.500 2.900 6 6.600.9-4.800 4.600 1.200 6.500L12 17.400l-5.900 3.100 1.200-6.500L2.500 9.400l6.600-.9z"/>',
+        more:
+          '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+        note:
+          '<path d="M12 20h9M16.500 3.500a2.120 2.120 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+        msg: '<path d="M7.900 20A9 9 0 1 0 4 16.100L2 22Z"/>',
+        cup:
+          '<path d="M17 8h1a4 4 0 1 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4ZM6 2v2M10 2v2M14 2v2"/>',
+        flag:
+          '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>',
+        down: '<path d="m6 9 6 6 6-6"/>',
+        right: '<path d="m9 18 6-6-6-6"/>',
+        check: '<path d="M20 6 9 17l-5-5"/>',
+        sun:
+          '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M2 12h2M20 12h2M6.300 17.700l-1.400 1.400M19.100 4.900l-1.400 1.400"/>',
+        users:
+          '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.870M16 3.130a4 4 0 0 1 0 7.750"/>',
+        list: '<path d="m3 17 2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/>',
+        book:
+          '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2zM22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+        grip:
+          '<circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/>',
+      };
+      const i = (n) =>
+        `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+      // key: initials, colour, name, nickname, who, last contact, coming up, ring % (time left before the next contact is due; 0 = late), starred, tags
+      const W = {
+        john: [
+          "JD",
+          "lagoon",
+          "John Doe",
+          "Johnny",
+          "College roommate",
+          "Yesterday",
+          "Birthday Thursday",
+          93,
+          1,
+        ],
+        jane: [
+          "JD",
+          "brick",
+          "Jane Doe",
+          "",
+          "John’s wife, runs the book club",
+          "3 days ago",
+          "Birthday Sunday",
+          90,
+          1,
+        ],
+        rosa: [
+          "RS",
+          "plum",
+          "Rosa Sample",
+          "Nana",
+          "Grandmother",
+          "9 days ago",
+          "Turns 85 on 30 Dec",
+          0,
+          1,
+        ],
+        danny: [
+          "DS",
+          "ochre",
+          "Daniel Sample",
+          "Danny",
+          "Younger brother",
+          "2 days ago",
+          "",
+          71,
+          1,
+        ],
+        mum: [
+          "HS",
+          "pine",
+          "Helen Sample",
+          "Mum",
+          "Mother, retired teacher",
+          "4 days ago",
+          "",
+          43,
+          1,
+        ],
+        rich: [
+          "RR",
+          "cobalt",
+          "Richard Roe",
+          "",
+          "Climbing partner, moved to Lisbon",
+          "10 weeks ago",
+          "",
+          0,
+        ],
+        joe: [
+          "JB",
+          "moss",
+          "Joe Bloggs",
+          "",
+          "Next door, lends tools",
+          "11 days ago",
+          "Ladder is late",
+          null,
+        ],
+        mary: [
+          "MM",
+          "grape",
+          "Mary Major",
+          "",
+          "Former manager, now mentor",
+          "12 weeks ago",
+          "Birthday 9 Jan",
+          10,
+          1,
+        ],
+        grace: [
+          "GH",
+          "ochre",
+          "Grace Hollow",
+          "",
+          "Wedding photographer",
+          "10 weeks ago",
+          "Birthday tomorrow",
+          null,
+        ],
+        yuki: [
+          "YT",
+          "cobalt",
+          "Yuki Testo",
+          "",
+          "Language exchange, Thursdays",
+          "5 days ago",
+          "",
+          29,
+        ],
+        erika: [
+          "EM",
+          "pine",
+          "Erika Mustermann",
+          "",
+          "Design lead in Berlin",
+          "3 weeks ago",
+          "Task on Saturday",
+          null,
+        ],
+        chloe: [
+          "CM",
+          "plum",
+          "Chloé Martin",
+          "",
+          "Ran the Paris half with us",
+          "6 weeks ago",
+          "Birthday 2 Feb",
+          null,
+        ],
+        alex: [
+          "AF",
+          "grape",
+          "Alexandria Featherstonehaugh-Montgomery",
+          "",
+          "Friend from choir",
+          "3 months ago",
+          "",
+          null,
+        ],
+        ben: [
+          "BC",
+          "brick",
+          "Ben Carter",
+          "",
+          "Danny’s flatmate",
+          "Never",
+          "",
+          null,
+        ],
+        fatima: [
+          "FN",
+          "lagoon",
+          "Fatima Noor",
+          "",
+          "Godmother of Danny’s son",
+          "4 weeks ago",
+          "Birthday 3 Mar",
+          null,
+        ],
+        ingrid: [
+          "IS",
+          "moss",
+          "Ingrid Svensson",
+          "",
+          "Host family, exchange year",
+          "6 months ago",
+          "",
+          0,
+        ],
+      };
+      const av = (k, z, ring) => {
+        const p = W[k];
+        return `<span class="av${
+          ring && p[7] != null ? " ring" : ""
+        }" style="--c:var(--${p[1]});${z ? `--z:${z}px;` : ""}--p:${
+          p[7] === 0 ? 100 : p[7]
+        };${p[7] === 0 ? "--rc:var(--late);" : ""}">${p[0]}</span>`;
+      };
+      const nm = (k) => W[k][3] || W[k][2];
+
+      const NAV = [["today", "Today", "sun"], ["people", "People", "users"], [
+        "tasks",
+        "Tasks",
+        "list",
+      ], ["journal", "Journal", "book"]];
+      const shell = (on, body) =>
+        `<header class="top"><div><a class="brand">Kinship</a><nav class="nav">${
+          NAV.map((n) =>
+            `<a class="${n[0] === on ? "on" : ""}">${
+              n[0] === on ? `<span class="mark">${n[1]}</span>` : n[1]
+            }</a>`
+          ).join("")
+        }</nav>
+    <span class="f find">${
+          i("search")
+        }Search<kbd>Ctrl K</kbd></span><button class="b n ic mfind" aria-label="Search">${
+          i("search")
+        }</button><button class="b p add">${
+          i("plus")
+        }Add</button><button class="b n ic bell" aria-label="Notifications" style="margin:0 -14px 0 -16px">${
+          i("bell")
+        }</button><span class="av" style="--c:var(--ink2);--z:32px">AS</span></div></header>
+    <main class="page">${body}</main><nav class="tabs">${
+          NAV.map((n, x) =>
+            `${
+              x === 2 ? `<a class="plus"><span>${i("plus")}</span></a>` : ""
+            }<a class="${n[0] === on ? "on" : ""}">${i(n[2])}${n[1]}</a>`
+          ).join("")
+        }</nav>`;
+      const it = (kind, t, who, w, cls = "") =>
+        `<li class="it">${
+          kind === "task" ? '<span class="box"></span>' : i(kind)
+        }<span><span class="t">${t}</span>${
+          who ? ` <span class="w">${who}</span>` : ""
+        }</span><span class="s ${cls || "m"}">${w}</span></li>`;
+      const day = (l, sub, items, today) =>
+        `<section class="day"><b>${today ? `<span class="mark">${l}</span>` : l}${
+          sub ? `<small>${sub}</small>` : ""
+        }</b><ul>${items.join("")}</ul></section>`;
+      const S = {};
+
+      S.today = () =>
+        shell(
+          "today",
+          `<div class="head thead"><span class="num" aria-hidden="true">21</span><div><h1>${
+            look === "b" ? "Monday,<br>December 2026" : "Monday, 21 December"
+          }</h1><p class="m" style="margin-top:6px">Two things are late, one is due today. Grace has a birthday tomorrow.</p></div></div>
+    <div class="today"><div><div class="sec">
+    ${
+            day("Late", "", [
+              it(
+                "task",
+                "Return Joe’s ladder",
+                "Joe Bloggs",
+                "2 days late",
+                "late",
+              ),
+              it(
+                "task",
+                "Send Mary the draft proposal",
+                "Mary Major",
+                "Yesterday",
+                "late",
+              ),
+            ])
+          }
+    ${
+            day("Today", "", [
+              it("task", "Book the cabin deposit", "John Doe", "by 17:00"),
+            ], 1)
+          }
+    ${
+            day("Tomorrow", "Tue 22", [
+              it("cake", "Grace Hollow turns 42", "", "Birthday"),
+              it("task", "Pick up Nana’s prescription", "Nana", "10:00"),
+              it(
+                "bell",
+                "Water Joe’s plants while he is away",
+                "Joe Bloggs",
+                "9:00",
+              ),
+            ])
+          }
+    ${
+            day("Wed 23", "", [
+              it("task", "Buy a birthday present for John", "John Doe", ""),
+            ])
+          }
+    ${day("Thu 24", "", [it("cake", "John Doe turns 38", "", "Birthday")])}
+    ${
+            day("Weekend", "26–27 Dec", [
+              it(
+                "task",
+                "Ask Erika for the Berlin restaurant list",
+                "Erika Mustermann",
+                "Sat",
+              ),
+              it("cake", "Jane Doe turns 37", "", "Sun"),
+            ])
+          }
+    <div class="day"><b>Later<small>next 30 days</small></b><p class="m" style="padding:9px 0">Nana turns 85 on 30 Dec · Renew passport by 2 Jan · John’s plan starts 4 Jan · <a style="font-weight:600;text-decoration:underline;text-underline-offset:3px">3 more</a></p></div></div>
+    <section class="sec mhide"><div class="row sp"><h2>Lately</h2><a class="s m">Everything ${
+            i("down")
+          }</a></div>
+    ${
+            [["Sun 20", "msg", "<b>John</b> found a cabin with a sauna"], [
+              "Sat 19",
+              "phone",
+              "<b>Danny</b>, late call after his shift",
+            ], [
+              "Fri 18",
+              "cup",
+              "Dinner at their place with <b>John</b> and <b>Jane</b>",
+            ], ["Thu 17", "phone", "<b>Mum</b>, Christmas logistics"]].map((r) =>
+              `<div class="log"><span class="s m">${r[0]}</span>${i(r[1])}<span>${
+                r[2]
+              }</span></div>`
+            ).join("")
+          }</section></div>
+    <aside><section class="sec"><h2>Time to reach out</h2>${
+            [
+              ["rich", "6 weeks late", "every month"],
+              ["rosa", "2 days late", "every week"],
+              ["yuki", "by Wednesday", "every week"],
+              ["mum", "by Thursday", "every week"],
+            ].map((r, x) =>
+              `<div class="reach">${av(r[0], 38, 1)}<div><b>${
+                nm(r[0])
+              }</b><div class="s ${x < 2 ? "late" : "m"}">${
+                r[1]
+              }<span class="q" style="font-weight:400"> · ${
+                r[2]
+              }</span></div></div><button class="b">Log</button></div>`
+            ).join("")
+          }</section>
+    <section class="sec"><h2>Recently opened</h2><ul class="faces">${
+            ["john", "rich", "jane", "danny", "rosa"].map((k) =>
+              `<li>${av(k)}${nm(k).split(" ")[0]}</li>`
+            ).join("")
+          }</ul></section>
+    <section class="sec"><h2>Pinned notes</h2>${
+            [["Hearing aid is on the left side, sit to her right.", "Nana"], [
+              "Write the memo before the meeting, never after.",
+              "Mary Major",
+            ]].map((n) =>
+              `<div class="ln" style="padding:10px 0"><p>${
+                n[0]
+              }</p><small class="q">${n[1]}</small></div>`
+            ).join("")
+          }</section></aside></div>`,
+        );
+
+      S.people = () => {
+        const rows = [
+          "alex",
+          "ben",
+          "chloe",
+          "danny",
+          "erika",
+          "fatima",
+          "grace",
+          "mum",
+          "ingrid",
+          "jane",
+          "joe",
+          "john",
+        ];
+        let last = "";
+        return shell(
+          "people",
+          `<div class="head"><h1>People <span class="q" style="font-weight:450">26</span></h1><div class="row mhide"><button class="b">Select</button><button class="b p">Add person</button></div></div>
+    <span class="f mf">${
+            i("search")
+          }Find by name</span><div class="bar"><span class="f">${
+            i("search")
+          }Find by name</span><span class="chip on">Everyone</span><span class="chip">Starred</span><span class="chip">Time to reach out <b>3</b></span><span class="chip">Tag ${
+            i("down")
+          }</span><span class="grow mhide"></span><span class="m s mhide">Sort by <b style="color:var(--ink)">first name</b> ${
+            i("down")
+          }</span></div>
+    <div class="pwrap"><table class="pt"><thead><tr><th></th><th>Name</th><th>Who they are</th><th>Last contact</th><th>Coming up</th></tr></thead><tbody>${
+            rows.map((k) => {
+              const p = W[k], L = p[2][0], f = L !== last;
+              last = L;
+              return `<tr><td class="l">${
+                f ? L : ""
+              }</td><td class="n"><span class="row">${av(k, 36, 1)}<span><b>${
+                p[2]
+              }</b>${p[3] ? ` <span class="m">${p[3]}</span>` : ""}${
+                p[8] ? i("star").replace('class="i"', 'class="i star"') : ""
+              }<small class="sub q">${
+                p[4]
+              }</small></span></span></td><td class="who m">${
+                p[4]
+              }</td><td class="lc ${
+                p[7] === 0 ? "late" : p[5] === "Never" ? "q" : ""
+              }">${p[5]}</td><td class="nx ${
+                /tomorrow|Thursday|Sunday/.test(p[6]) ? "" : "m"
+              }">${p[6]}</td></tr>`;
+            }).join("")
+          }</tbody></table></div>`,
+        );
+      };
+
+      const TL = [
+        ["December"],
+        [
+          "Sun 20",
+          "msg",
+          "Cabin weekend",
+          "“Found one with a sauna, sleeps six. Want me to book?”",
+        ],
+        [
+          "Fri 18",
+          "cup",
+          "Dinner at their place, with Jane",
+          "Jane tried the new focaccia recipe. John is nervous about the design review on Monday.",
+        ],
+        [
+          "Sat 12",
+          "phone",
+          "John called about the cabin dates",
+          "13 to 15 February works for them.",
+        ],
+        [
+          "Fri 4",
+          "cup",
+          "Morning run along the river",
+          "10 km. He signed up for the spring half marathon.",
+        ],
+        ["Earlier"],
+        ["8 Oct", "cup", "Bouldering, then tacos, with Richard", ""],
+        ["25 May", "cup", "Paris half marathon, with Chloé", "Finished in 1:52."],
+        ["2021", "flag", "Started at Acme Studio", ""],
+      ];
+      S.person = () =>
+        shell(
+          "people",
+          `<div class="hero" style="--c:var(--lagoon)"><span class="flood" aria-hidden="true">JD</span>${
+            av("john", 0, 1)
+          }<div><p class="name">John Doe <span class="m" style="font-weight:450">“Johnny”</span> <span style="font-size:20px;vertical-align:3px">${
+            i("star").replace(
+              'class="i"',
+              'class="i" style="fill:currentColor;width:20px;height:20px"',
+            )
+          }</span></p><p class="m" style="margin-top:6px">College roommate. Product designer at Acme Studio, Portland. Loves trail running and bad puns.</p><p style="margin-top:4px">Last spoke&nbsp;<b class="mark">yesterday</b> <span class="m">· every 2 weeks, next by 3 January</span></p></div>
+    <div class="row act" style="gap:8px"><button class="b p">Log contact</button><button class="b ic" aria-label="Call">${
+            i("phone")
+          }</button><button class="b ic" aria-label="Email">${
+            i("mail")
+          }</button><button class="b ic" aria-label="More">${
+            i("more")
+          }</button></div></div>
+    <div class="pp"><aside class="rail" style="--c:var(--lagoon)"><section class="know" style="border-top:0;padding-top:0"><h3>Good to know</h3><ul><li>Allergic to shellfish</li><li>Prefers morning calls</li><li>Training for the spring half marathon</li></ul></section>
+    <section><h3>Contact</h3><ul><li>${i("phone")}+1 555 0100</li><li>${
+            i("mail")
+          }john.doe@example.test</li><li>${
+            i("pin")
+          }12 Alder Street, Portland</li></ul></section>
+    <section><h3>Family and friends</h3><ul>${
+            [["jane", "Wife"], ["rich", "Friend"], ["chloe", "Friend"], [
+              "joe",
+              "Neighbour",
+            ]].map((r) =>
+              `<li>${av(r[0])}<b>${W[r[0]][2]}</b><span class="q s">${
+                r[1]
+              }</span></li>`
+            ).join("")
+          }</ul></section>
+    <section><h3>Dates</h3><ul><li>${
+            i("cake")
+          }24 December 1988<span class="q s">38 on Thursday</span></li><li>${
+            i("flag")
+          }14 January 2016<span class="q s">Married Jane</span></li></ul></section>
+    <section><h3>How you met</h3><p>Freshman dorm, 2007. He borrowed my charger and never gave it back.</p></section>
+    <section class="row wrap" style="gap:6px"><span class="tag">Friends</span><span class="tag">Running</span><a class="s" style="font-weight:600;margin-left:auto">${
+            i("plus")
+          } Add a detail</a></section></aside>
+    <div style="--c:var(--lagoon)"><section class="sec"><h2>Coming up</h2>${
+            day("Today", "", [
+              it(
+                "task",
+                "Book the cabin deposit",
+                "half now, half in January",
+                "by 17:00",
+              ),
+            ], 1)
+          }${
+            day("Wed 23", "", [
+              it(
+                "task",
+                "Buy a birthday present",
+                "idea: trail-map poster, $45",
+                "",
+              ),
+            ])
+          }${day("Thu 24", "", [it("cake", "Turns 38", "", "Birthday")])}</section>
+    <section class="sec"><div class="row sp"><h2>History</h2><a class="s m">Everything ${
+            i("down")
+          }</a></div><div class="comp"><p>What happened with John?</p><div class="row wrap" style="gap:6px"><span class="chip on">${
+            i("note")
+          }Note</span><span class="chip">${
+            i("phone")
+          }Call</span><span class="chip">${
+            i("msg")
+          }Message</span><span class="chip">${i("cup")}Met up</span></div></div>
+    ${
+            TL.map((t) =>
+              t.length === 1
+                ? `<div class="mo">${t[0]}</div>`
+                : `<div class="tl"><span class="s m d">${t[0]}</span>${
+                  i(t[1])
+                }<div><b>${t[2]}</b>${t[3] ? `<p>${t[3]}</p>` : ""}</div></div>`
+            ).join("")
+          }</section>
+    <section class="sec"><div class="row sp"><h2>Gifts and money</h2><span class="s"><b>You owe $95.50</b></span></div>${
+            [
+              ["Idea", "Trail-map poster, from the shop on 5th", "$45.00"],
+              ["You owe", "Cabin deposit", "$120.00"],
+              ["John owes", "Tacos after climbing", "$24.50"],
+              ["Given", "Running socks", "$18.00"],
+            ].map((r) =>
+              `<div class="money"><span class="m s">${r[0]}</span><span>${
+                r[1]
+              }</span><span>${r[2]}</span></div>`
+            ).join("")
+          }</section></div></div>`,
+        );
+
+      S.log = () =>
+        S.person() +
+        `<div class="veil"><div class="dlg" role="dialog" aria-label="Log contact"><div class="row sp"><h2 style="font-size:20px">Log contact</h2><span class="q s">Esc to close</span></div>
+    <div class="seg"><span>${i("note")}Note</span><span>${
+          i("phone")
+        }Call</span><span>${i("msg")}Message</span><span class="on">${
+          i("cup")
+        }Met up</span></div>
+    <div class="dl"><span>With</span><span class="row wrap" style="gap:6px"><span class="chip" style="padding-left:4px">${
+          av("john", 24)
+        }John Doe</span><span class="chip" style="padding-left:4px">${
+          av("jane", 24)
+        }Jane Doe</span><a class="s m">${i("plus")} Add someone</a></span></div>
+    <div class="dl"><span>When</span><span class="row wrap" style="gap:6px"><span class="chip">Now</span><span class="chip on">Yesterday</span><span class="chip">Pick a date ${
+          i("down")
+        }</span></span></div>
+    <div class="ta">Dinner at their place<br><span class="m">Jane tried the new focaccia recipe. John is nervous about Monday’s design review.</span></div>
+    <div class="row wrap" style="gap:16px;margin-bottom:18px"><a class="s m">${
+          i("plus")
+        } Feeling</a><a class="s m">${i("plus")} Category</a><a class="s m">${
+          i("plus")
+        } Follow-up task</a></div>
+    <div class="row sp"><span class="q s">The first line becomes the title.</span><span class="row" style="gap:8px"><button class="b n">Cancel</button><button class="b p">Save</button></span></div></div></div>`;
+
+      S.tasks = () => {
+        const tk = (t, w, k, d, c = "") =>
+          `<li class="tk"><span class="box"></span><span class="t" style="font-weight:550">${t}</span><span class="m row" style="gap:8px">${
+            k ? av(k, 24) : ""
+          }${w}</span><span class="s ${
+            c || "m"
+          }" style="width:96px;text-align:right">${d}</span></li>`;
+        return shell(
+          "tasks",
+          `<div class="nar"><div class="head" style="margin-bottom:18px"><h1>Tasks</h1><div class="row"><span class="chip">Everyone ${
+            i("down")
+          }</span><span class="chip">Show done</span></div></div>
+    <span class="f" style="min-height:48px">${
+            i("plus")
+          }Add a task<span style="margin-left:auto" class="row s">${
+            i("users")
+          } Person<span style="width:8px"></span>${i("bell")} Due</span></span>
+    ${
+            [
+              ["Late", [
+                tk(
+                  "Return Joe’s ladder",
+                  "Joe Bloggs",
+                  "joe",
+                  "2 days late",
+                  "late",
+                ),
+                tk(
+                  "Send Mary the draft proposal",
+                  "Mary Major",
+                  "mary",
+                  "Yesterday",
+                  "late",
+                ),
+              ]],
+              ["Today", [
+                tk("Book the cabin deposit", "John Doe", "john", "by 17:00"),
+              ]],
+              ["This week", [
+                tk("Pick up Nana’s prescription", "Nana", "rosa", "Tomorrow"),
+                tk(
+                  "Buy a birthday present for John",
+                  "John Doe",
+                  "john",
+                  "Wednesday",
+                ),
+                tk(
+                  "Ask Erika for the Berlin restaurant list",
+                  "Erika Mustermann",
+                  "erika",
+                  "Saturday",
+                ),
+              ]],
+              ["Later", [tk("Renew passport", "", "", "2 Jan")]],
+              ["No date", [
+                tk("Frame the choir photo", "Alexandria F.-M.", "alex", ""),
+                tk("Plan the summer barbecue", "", "", ""),
+              ]],
+            ].map((g) =>
+              `<div class="grp"><h2>${
+                g[0] === "Today" ? '<span class="mark">Today</span>' : g[0]
+              }</h2></div><ul>${g[1].join("")}</ul>`
+            ).join("")
+          }</div>`,
+        );
+      };
+
+      S.journal = () => {
+        const d = (n) =>
+          `<span class="dots" aria-label="${n} of 5">${
+            [1, 2, 3, 4, 5].map((x) => `<i class="${x <= n ? "on" : ""}"></i>`)
+              .join("")
+          }</span>`;
+        return shell(
+          "journal",
+          `<div class="nar"><h1 style="margin-bottom:18px">Journal</h1>
+    <div class="comp" style="margin-bottom:30px"><p style="min-height:64px">Write about today</p><div class="row sp"><span class="row s m" style="gap:10px">How was it? ${
+            d(4)
+          }</span><button class="b p">Save</button></div></div>
+    <article class="jr" style="border-top:0;padding-top:0"><div><b>Sunday</b><div class="s m">20 December</div><div style="margin-top:8px">${
+            d(5)
+          }</div></div><div><h2>First snow</h2><p>Walked home the long way. Joe was already out with the shovel, doing our side too.</p></div></article>
+    <article class="jr"><div><b>Thursday</b><div class="s m">17 December</div><div style="margin-top:8px">${
+            d(2)
+          }</div></div><div><p class="m">Long day, short temper.</p></div></article>
+    <article class="jr"><div><b>Sunday</b><div class="s m">29 November</div></div><div><h2>On staying in touch</h2><p>I keep telling people I’m bad at staying in touch as if it were a fixed trait. It’s a list and ten minutes a week.</p><p>Trying this for the winter: one call every Sunday, one letter a month.</p></div></article></div>`,
+        );
+      };
+
+      const SN = (on) =>
+        `<nav class="sn">${
+          [
+            ["You", ["Profile", "Preferences", "Security"]],
+            ["Sample Household", ["General", "Members", "Lists and labels"]],
+            ["Data", ["Import", "Export", "Storage", "History"]],
+            ["For developers", ["Integrations", "API access"]],
+          ].map((g) =>
+            `<h3>${g[0]}</h3>${
+              g[1].map((a) =>
+                `<a class="${a === on ? "on" : ""}">${
+                  a === on ? `<span class="mark">${a}</span>` : a
+                }</a>`
+              ).join("")
+            }`
+          ).join("")
+        }</nav>`;
+      S.settings = () =>
+        shell(
+          "",
+          `<h1 style="margin-bottom:20px">Settings</h1><div class="sg">${
+            SN("")
+          }<div><span class="f" style="margin-bottom:26px">${
+            i("search")
+          }Find a setting</span>
+    ${
+            [["You", [["Profile", "Alex Sample, sample.owner@example.test"], [
+              "Preferences",
+              "English, Berlin time, metric",
+            ], ["Security", "Password, two sessions"]]], ["Sample Household", [
+              ["General", "US dollars, reminders at 12:00"],
+              ["Members", "Only you"],
+              ["Lists and labels", "11 tags, 8 contact types, 26 relationships"],
+            ]], ["Data", [
+              ["Import", "Monica, vCard or CSV"],
+              ["Export", "Last export: never"],
+              ["Storage", "No files yet"],
+              ["History", "Who changed what"],
+            ]]].map((g) =>
+              `<section class="sec"><h2>${g[0]}</h2>${
+                g[1].map((r) =>
+                  `<a class="set"><b>${r[0]}</b><span class="m">${r[1]}</span>${
+                    i("right")
+                  }</a>`
+                ).join("")
+              }</section>`
+            ).join("")
+          }</div></div>`,
+        );
+      S.vocab = () =>
+        shell(
+          "",
+          `<h1 style="margin-bottom:20px">Settings</h1><div class="sg">${
+            SN("Lists and labels")
+          }<div><div class="row sp" style="margin-bottom:16px"><h2 style="font-size:22px">Lists and labels</h2></div><div class="row wrap" style="gap:6px;margin-bottom:22px">${
+            [
+              "Contact types",
+              "Relationships",
+              "Tags",
+              "Activities",
+              "Life events",
+              "Feelings",
+              "Pets",
+              "Genders",
+              "Reminders",
+              "Person sections",
+            ].map((c, x) => `<span class="chip ${x ? "" : "on"}">${c}</span>`).join(
+              "",
+            )
+          }</div>
+    <p class="m" style="margin-bottom:12px">The ways to reach someone. Drag to change the order they appear in.</p>${
+            [
+              ["Mobile", "19 people"],
+              ["Email", "16 people"],
+              ["Home phone", "4 people"],
+              ["Signal", "3 people"],
+              ["WhatsApp", "2 people"],
+              ["Website", "Not used yet"],
+            ].map((v) =>
+              `<div class="vo">${i("grip")}<b>${v[0]}</b><span class="q s">${
+                v[1]
+              }</span><button class="b n ic" aria-label="More">${
+                i("more")
+              }</button></div>`
+            ).join("")
+          }<div class="vo">${
+            i("plus")
+          }<span class="q">Add a contact type</span></div></div></div>`,
+        );
+
+      S.first = () =>
+        shell(
+          "today",
+          `<div class="first"><h1>Who do you want to keep up with?</h1><p class="m" style="margin:10px 0 20px;font-size:17px">Start with a few names. Everything else can wait.</p>
+    ${
+            [["Nana", "Every week"], ["Danny", "Every week"], [
+              "John Doe",
+              "Every 2 weeks",
+            ], ["", "No rhythm"]].map((r) =>
+              `<div class="r"><span class="f" style="${
+                r[0] ? "color:var(--ink)" : ""
+              };min-height:46px">${
+                r[0] || "Another name"
+              }</span><span class="f" style="color:var(--ink);justify-content:space-between;min-height:46px">${
+                r[1]
+              }${i("down")}</span></div>`
+            ).join("")
+          }
+    <div class="row sp" style="margin-top:22px"><button class="b p" style="min-height:46px">Add 3 people</button></div>
+    <div class="ln" style="margin-top:40px;padding-top:20px"><b>Already have them somewhere?</b><p class="m" style="margin:2px 0 14px">Bring people, notes and dates from a Monica backup, a vCard file or a CSV.</p><button class="b">Import a file</button></div></div>`,
+        );
+
+      S.home = () =>
+        `<div class="hp"><header class="top" style="border:0"><div><a class="brand">Kinship</a><nav class="nav" style="margin-left:auto"><a>What it does</a><a>API</a><a>Privacy</a></nav><button class="b">Sign in</button></div></header><main class="page"><div class="home"><div><h1>The address book that remembers.</h1><p class="m" style="font-size:19px;margin:20px 0 26px">Birthdays, the last time you talked, what you promised, who their kids are. One private page for everyone who matters to you.</p><div class="row"><button class="b p" style="min-height:48px;padding:0 22px">Create account</button></div></div><div class="shot" id="shot"></div></div>
+    <div class="facts">${
+          [[
+            "Bring what you have",
+            "Import a Monica backup, vCard or CSV. Nothing is committed until you have checked it.",
+          ], [
+            "Take it with you",
+            "Export everything as JSON, CSV or vCard whenever you like.",
+          ], [
+            "Ask your assistant",
+            "A documented API and an MCP endpoint, with permissions you choose.",
+          ]].map((f) => `<div><h2>${f[0]}</h2><p class="m">${f[1]}</p></div>`).join(
+            "",
+          )
+        }</div></main></div>`;
+      S.signin = () =>
+        `<div class="sign"><a class="brand" style="font-size:22px">Kinship</a><h1 style="margin:28px 0 6px">Sign in</h1><label>Email</label><span class="f" style="min-height:46px"></span><label class="row sp">Password <a class="s m" style="font-weight:500">Forgot it?</a></label><span class="f" style="min-height:46px"></span><p class="row" style="margin:16px 0;gap:10px"><span class="box on">${
+          i("check")
+        }</span>Keep me signed in</p><button class="b p" style="width:100%;min-height:46px">Sign in</button><p class="m" style="margin-top:20px">New here? <b style="color:var(--ink)">Create an account</b></p></div>`;
+
+      document.body.innerHTML = (S[screen] || S.person)();
+      if (screen === "home") {
+        const s = document.getElementById("shot"),
+          d = document.createElement("div");
+        d.innerHTML = S.person();
+        d.style.cssText =
+          "width:1240px;zoom:.86;height:660px;overflow:hidden;pointer-events:none";
+        s.append(d);
+        d.querySelector(".tabs").remove();
+        d.querySelector(".top").style.position = "static";
+      }
+    }
+    </script>
+  </body>
+</html>

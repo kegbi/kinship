@@ -400,6 +400,11 @@ decision before it changes.
 Nothing here is queued. Each entry needs a product decision before it becomes a
 ticket.
 
+- [ ] **Redesign.**
+      [`docs/product/redesign/README.md`](../product/redesign/README.md)
+      proposes three looks and ten numbered concepts, with mockups, and lists
+      seven defects that need fixing under any of them. Nothing of it is built
+      before a look and the concepts are approved.
 - [ ] **AI-mediated CRM data interaction is deferred.** It is not part of the
       active delivery queue or a prerequisite for core, optional-platform, or
       production-readiness completion. Revisit it only when the product is ready
