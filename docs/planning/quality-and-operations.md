@@ -40,9 +40,10 @@ still to come.
 ## Coverage Interpretation
 
 The 80% floor holds separately for the backend and for the web, so neither hides
-a gap in the other. A production file that no test imports counts as uncovered.
-Only tests, their helpers, and generated code are left out; composition roots,
-entry points, transports, adapters, and read models are production code.
+a gap in the other. A web file that no test imports counts as uncovered; the
+backend's report lists only the files that a suite loads. Only tests, their
+helpers, and generated code are left out; composition roots, entry points,
+transports, adapters, and read models are production code.
 
 E2E completeness is separate: every delivered required flow has a real
 Playwright test reference and every applicable page state has its required

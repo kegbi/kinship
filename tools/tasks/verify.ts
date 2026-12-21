@@ -41,10 +41,11 @@ export interface Plan {
 
 const isSuite = (path: string) => /(?:_test|\.test)\.tsx?$/.test(path);
 
-/** The web, the contracts it is typed by, and the tools that check it. */
+/** The web, the contracts it is typed by, and what its suites and tools read. */
 const reachesWeb = (path: string) =>
   /^(?:apps\/web|packages\/contracts)\//.test(path) ||
   [
+    "docs/product/page-catalog.yaml",
     "eslint.config.js",
     "gateway/security_headers.conf",
     "package.json",
@@ -53,23 +54,31 @@ const reachesWeb = (path: string) =>
     "vitest.config.ts",
   ].includes(path);
 
-/** Backend code, the schema, and what sets a disposable database up. */
+/** Backend code, the schema, and what starts the server and the suites. */
 const reachesDatabase = (path: string) =>
   !isSuite(path) && (
     /^(?:apps\/(?:api|worker)|packages|personal-crm-schema|tests\/support|tools\/(?:migrations|schema))\/.+\.(?:ts|sql)$/
       .test(path) ||
     (path.startsWith(`${DATABASE_SUITES}/`)) ||
-    ["compose.postgres-test.yaml", "deno.lock", "tools/postgres_gate.ts"]
-      .includes(path)
+    [
+      "compose.postgres-test.yaml",
+      "compose.test.yaml",
+      "compose.yaml",
+      "deno.lock",
+      "tools/postgres_gate.ts",
+      "tools/tasks/manifest.ts",
+      "tools/tasks/run.ts",
+    ].includes(path)
   );
 
 const reachesSchema = (path: string) =>
-  /^(?:personal-crm-schema|tools\/(?:migrations|schema))\//.test(path);
+  /^(?:personal-crm-schema|tools\/(?:migrations|schema))\//.test(path) ||
+  path === "compose.schema-test.yaml";
 
 /** The gateway and the images and Compose files its suites start. */
 const reachesContainers = (path: string) =>
   /^(?:gateway\/|Dockerfile|compose[^/]*\.yaml$)/.test(path) ||
-  path === "tools/e2e.ts" ||
+  ["tools/e2e.ts", "tools/operations/compose_hardening.ts"].includes(path) ||
   (CONTAINER_SUITES as readonly string[]).includes(path);
 
 /** The steps for a set of changed files, and what they leave to CI. */
@@ -90,26 +99,47 @@ export function planVerification(
   };
 
   // The longest first, so they set the pace and the short ones fill the gaps.
-  const databaseCode = changed.some(reachesDatabase);
-  const schema = changed.some(reachesSchema);
+  const databaseCode = all || changed.some(reachesDatabase);
   const databaseSuites = changed.filter((path) =>
     path.startsWith(`${DATABASE_SUITES}/`) && isSuite(path)
   );
+  const schema = changed.some(reachesSchema);
+  // Two suites need a reason of their own to run, or to have been edited.
+  const except = [
+    {
+      name: "schema upgrades",
+      needed: all || schema,
+      suite: MIGRATION_SUITE,
+      why: "no schema change",
+    },
+    {
+      name: "timed suite",
+      needed: false,
+      suite: TIMED_SUITE,
+      why: "its timing needs the machine to itself",
+    },
+  ].filter(({ needed, suite }) => !needed && !changed.includes(suite));
   const integration: Command = ["deno", "task", "test:integration"];
   add(
     "database suites",
     databaseCode || databaseSuites.length > 0,
     "no backend, schema or database-suite change",
-    databaseCode || all
+    databaseCode
       ? [
         ...integration,
         DATABASE_SUITES,
-        `--except=${TIMED_SUITE}`,
-        // Every upgrade since v1: only a schema change can break one.
-        ...(schema || all ? [] : [`--except=${MIGRATION_SUITE}`]),
+        ...except.map(({ suite }) => `--except=${suite}`),
       ]
       : [...integration, ...databaseSuites],
   );
+  if (databaseCode) {
+    leftOut.push(...except.map(({ name, why }) => ({ name, why })));
+  } else if (databaseSuites.length > 0) {
+    leftOut.push({
+      name: "unchanged database suites",
+      why: "no backend change",
+    });
+  }
   add(
     "container suites",
     changed.some(reachesContainers),
@@ -190,6 +220,17 @@ async function changedSince(base: string): Promise<string[]> {
     .filter((path) => path.length > 0).sort();
 }
 
+/** The same without the suites that are gone: no run would find one. */
+async function withoutDeletedSuites(paths: readonly string[]) {
+  const kept: string[] = [];
+  for (const path of paths) {
+    const exists = () =>
+      Deno.stat(new URL(path, ROOT)).then(() => true, () => false);
+    if (!isSuite(path) || await exists()) kept.push(path);
+  }
+  return kept;
+}
+
 /** Where this branch left `main`; the last commit where neither ref exists. */
 async function mergeBase(): Promise<string> {
   for (const ref of ["origin/main", "main"]) {
@@ -251,7 +292,10 @@ export async function verify(options: VerifyOptions): Promise<boolean> {
     console.log("Nothing has changed since main.");
     return true;
   }
-  const plan = planVerification(changed, options.all);
+  const plan = planVerification(
+    await withoutDeletedSuites(changed),
+    options.all,
+  );
   const tree = await treeOnDisk();
   const last = options.again ? undefined : await readPassed();
   const before = new Set(last?.tree === tree ? last.commands : []);

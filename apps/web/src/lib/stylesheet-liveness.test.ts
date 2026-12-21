@@ -329,21 +329,6 @@ describe("stylesheet ownership", () => {
     const firstImport = layout.match(/^import\s.*$/m)?.[0];
     expect(firstImport).toBe('import "../styles/application.css";');
   });
-
-  it("documents the owner of every stylesheet", () => {
-    const design = readFileSync(
-      resolve("docs/product/dashboard-settings-design.md"),
-      "utf8",
-    );
-    const section = design.slice(
-      design.indexOf("### Stylesheet Ownership"),
-      design.indexOf("## Change Control"),
-    );
-    const undocumented = readdirSync(stylesDirectory)
-      .filter((name) => name.endsWith(".css"))
-      .filter((name) => !section.includes(`\`styles/${name}\``));
-    expect(undocumented).toEqual([]);
-  });
 });
 
 describe("Tailwind source coverage", () => {

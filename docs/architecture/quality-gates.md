@@ -53,7 +53,7 @@ where it lives.
 | `deno task build`                                           | the Astro build, then what it ships: no React on public pages, and each page's bytes against its budget |
 | `deno task test:schema`, `deno task test:schema:matrix`     | the canonical schema harness on the pinned PostgreSQL images                                            |
 | `deno task test:e2e [Playwright arguments]`                 | Playwright against the production-like Compose stack                                                    |
-| `deno task test:coverage`                                   | every unit and PostgreSQL suite against the 80% floor                                                   |
+| `deno task test:coverage`                                   | every unit and PostgreSQL suite but the timed one, against the 80% floor                                |
 | `deno task test`                                            | unit, integration, and build                                                                            |
 | `deno task deps:deno`, `deno task deps:node`                | frozen dependency installation                                                                          |
 | `deno task deps:audit`, `deno task deps:audit:gate`         | the full advisory report, and the gate on high and critical ones                                        |
@@ -389,7 +389,7 @@ job installs the pinned runtimes and the frozen dependencies, then runs the same
 | `integration` | every run but the nightly one | `test:integration`: the PostgreSQL suites in two shards, and the container suites                                      |
 | `schema`      | every run but the nightly one | `test:schema` against the pinned PostgreSQL image                                                                      |
 | `e2e`         | every run                     | `test:e2e` in three shards, with traces uploaded on failure: Chromium; nightly and by hand also Firefox and WebKit     |
-| `coverage`    | nightly, manual               | `test:coverage`, which runs every unit and PostgreSQL suite                                                            |
+| `coverage`    | nightly, manual               | `test:coverage`, which runs every unit and PostgreSQL suite but the timed one                                          |
 | `images`      | `main`, manual                | production builds of `Dockerfile.api` and of the `web` and `gateway` targets of `Dockerfile.web`                       |
 
 A failure that only Firefox or WebKit shows is reported within a day. Run the
