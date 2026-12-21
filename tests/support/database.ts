@@ -1,45 +1,71 @@
 /**
  * PostgreSQL scaffolding the integration suites share (GAP-035).
  *
- * Every integration file runs against the one disposable PostgreSQL project
- * `deno task test:integration` provisions around the suite. These helpers own
- * the steps each file used to hand-roll: reading the connection string, opening
- * a quiet Postgres.js pool, resetting the identity tables a file starts from,
- * and seeding a workspace whose membership a test can revoke mid-flight.
- *
- * Like `apps/web/src/testing/`, this is test support: it is neither production
- * code nor a suite, so no coverage set measures it and it has no manifest
- * home of its own.
+ * `deno task test:integration` provisions one disposable PostgreSQL server
+ * around the suites, and each file gets a database of its own on it. These
+ * helpers own the steps each file used to hand-roll: opening a quiet
+ * Postgres.js pool, resetting the identity tables a file starts from, and
+ * seeding a workspace whose membership a test can revoke mid-flight.
  */
 
 import postgres from "postgres";
 
 export type Sql = postgres.Sql;
 
-/** The disposable database every integration file connects to. */
-export function requireDatabaseUrl(): string {
-  const databaseUrl = Deno.env.get("DATABASE_URL");
-  if (!databaseUrl) {
-    throw new Error("DATABASE_URL is required for integration tests");
+/**
+ * This file's own database: a copy of the migrated one, which takes a few
+ * hundredths of a second. No suite meets the rows of another, so files run
+ * side by side and in any order. Each test file loads its own instance of this
+ * module, and the copies go away with the server. Without an admin URL — a
+ * database a developer points the suite at by hand — that database is used.
+ */
+const ownDatabase = await copyMigratedDatabase();
+
+async function copyMigratedDatabase(): Promise<string | undefined> {
+  const migrated = Deno.env.get("DATABASE_ADMIN_URL");
+  if (!migrated) return undefined;
+  const maintenance = new URL(migrated);
+  const template = maintenance.pathname.slice(1);
+  const name = `${template}_${crypto.randomUUID().replaceAll("-", "")}`;
+  // PostgreSQL copies only a database that nothing is connected to.
+  maintenance.pathname = "/postgres";
+  const admin = postgres(maintenance.toString(), { max: 1 });
+  try {
+    await admin.unsafe(`create database ${name} template ${template}`);
+  } finally {
+    await admin.end();
   }
-  return databaseUrl;
+  return name;
+}
+
+function databaseUrl(variable: string): string | undefined {
+  const value = Deno.env.get(variable);
+  if (!value || !ownDatabase) return value;
+  const url = new URL(value);
+  url.pathname = `/${ownDatabase}`;
+  return url.toString();
+}
+
+/** This file's database, as the role the API connects with. */
+export function requireDatabaseUrl(): string {
+  const url = databaseUrl("DATABASE_URL");
+  if (!url) throw new Error("DATABASE_URL is required for integration tests");
+  return url;
 }
 
 /**
- * The disposable project's superuser, which fixtures seed and inspect as.
- * Schema v14 forces row-level security on every tenant table (ADR 0008), and
- * the suites compose the API as `kinship_app` through `DATABASE_URL`, so a
- * fixture that writes rows directly needs a role the policies do not bind.
- * Without a separate admin URL — a database a developer points the suite at by
- * hand — it falls back to `DATABASE_URL`.
+ * The server's superuser, which fixtures seed and inspect as. Schema v14
+ * forces row-level security on every tenant table (ADR 0008), and the suites
+ * compose the API as `kinship_app` through `DATABASE_URL`, so a fixture that
+ * writes rows directly needs a role the policies do not bind.
  */
 export function requireAdminDatabaseUrl(): string {
-  return Deno.env.get("DATABASE_ADMIN_URL") ?? requireDatabaseUrl();
+  return databaseUrl("DATABASE_ADMIN_URL") ?? requireDatabaseUrl();
 }
 
 /** The worker's own role, which the worker suites compose the worker as. */
 export function requireWorkerDatabaseUrl(): string {
-  return Deno.env.get("DATABASE_WORKER_URL") ?? requireDatabaseUrl();
+  return databaseUrl("DATABASE_WORKER_URL") ?? requireDatabaseUrl();
 }
 
 /**
@@ -50,12 +76,12 @@ export function requireWorkerDatabaseUrl(): string {
  * workspace while the composed API still runs as the application role.
  */
 export function openSql(
-  databaseUrl: string,
+  target: string,
   options: { readonly max?: number; readonly prepare?: boolean } = {},
 ): Sql {
-  const url = databaseUrl === Deno.env.get("DATABASE_URL")
+  const url = target === databaseUrl("DATABASE_URL")
     ? requireAdminDatabaseUrl()
-    : databaseUrl;
+    : target;
   return postgres(url, {
     // Fixtures write values as the application pool does (REL-135).
     infer: true,

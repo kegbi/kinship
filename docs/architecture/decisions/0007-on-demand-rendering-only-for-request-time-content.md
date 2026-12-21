@@ -63,11 +63,10 @@ remediation plan.
   - the catalog entries: `legal.privacy` and `legal.terms` become `on-demand`,
     and each of the other five takes the strategy that matches its definition;
   - the Gateway Routing section of `compose-contract.md`;
-  - `tools/architecture/astro_rendering_topology_contract_test.ts`;
   - `tools/web_build_output_test.ts` and the gateway contract tests.
 
-  ADR 0001 now describes the two on-demand routes, and the FND-001S test
-  enforces them.
+  ADR 0001 now describes the two on-demand routes, and
+  `tools/web_build_output_test.ts` holds the build to them.
 - The legal pages become readable, and crawlable, without JavaScript. A newly
   activated legal version can take up to the cache lifetime to appear on the
   public page. Acceptance always reads the API, never this page.

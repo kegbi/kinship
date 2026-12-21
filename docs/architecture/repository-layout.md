@@ -87,15 +87,13 @@ tests/
     support/              E2E fixtures, mail, sign-in, page objects
 
 tools/
-  tasks/                  manifest.ts, run.ts, manifest_test.ts
-  architecture/           check_boundaries.ts, its baseline and suite, and the
-                          remaining ticket-named contract suites
+  tasks/                  the task runner: run.ts, verify.ts, manifest.ts
+  architecture/           check_boundaries.ts, its baseline and suite
   contracts/              OpenAPI and client generator
   schema/                 canonical schema harness
   migrations/             migration runner
   operations/             private-production preflight, probe, recovery
   product/                catalog and flow-traceability contract suites
-  performance/
   *.ts                    E2E launcher, dev launcher, PostgreSQL gate, and
                           repository contract suites (gateway, pipeline,
                           configuration, web build output, source hygiene)
@@ -196,7 +194,7 @@ import and that import nothing outside the kernel: the clock, identifiers,
 results and failures, partial dates, pagination cursors, validation helpers, the
 transaction runner, the audit event recorder contract, and the `Logger` port
 with its closed telemetry event catalogue. It has no I/O and no generic
-repository, and its coverage set carries a 95% threshold.
+repository.
 
 ### Platform
 
@@ -332,16 +330,17 @@ enforces these rules.
 
 Unit and adapter contract tests are colocated with the production code they
 exercise (the backend placement rule is in
-[`quality-gates.md`](quality-gates.md)). Every test file is reachable from
-[`tools/tasks/manifest.ts`](../../tools/tasks/manifest.ts), and none has two
-unit homes. PostgreSQL integration suites live in `tests/integration/` and share
-`tests/support/`: `database.ts` (the pool, `truncate`, `resetDatabase`, and the
-revocable-actor and membership helpers), `api.ts` (register, verify, sign in,
-and workspace-scoped requests over the in-process app), and `fixtures.ts`
-(people and important dates through the API). A family's own shared setup sits
-beside its suites as a `<family>.test-helper.ts`. Web suites sit beside their
-components as `*.test.ts(x)` and run under Vitest. Browser workflows live under
-`tests/e2e` and carry IDs from
+[`quality-gates.md`](quality-gates.md)). The runner finds a suite by where it
+lives; only one that needs Docker or a finished web build is named in
+[`tools/tasks/manifest.ts`](../../tools/tasks/manifest.ts). PostgreSQL
+integration suites live in `tests/integration/` and share `tests/support/`:
+`database.ts` (the suite's own database, the pool, `truncate`, `resetDatabase`,
+and the revocable-actor and membership helpers), `api.ts` (register, verify,
+sign in, and workspace-scoped requests over the in-process app), and
+`fixtures.ts` (people and important dates through the API). A family's own
+shared setup sits beside its suites as a `<family>.test-helper.ts`. Web suites
+sit beside their components as `*.test.ts(x)` and run under Vitest. Browser
+workflows live under `tests/e2e` and carry IDs from
 [`docs/product/user-flows.yaml`](../product/user-flows.yaml). A spec is named
 `<feature>.<FLOW-ID>.spec.ts` for the primary flow it proves (for example
 `reminders.PLANNING-002.spec.ts`); a spec without a flow keeps its feature name

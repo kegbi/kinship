@@ -1,4 +1,16 @@
 services:
   postgres:
+    environment:
+      # Beside the production settings: room for the pools of every suite that
+      # runs at once, and no waiting for a disk, since nothing here is kept.
+      POSTGRES_INITDB_ARGS: >-
+        --set max_connections=400
+        --set fsync=off
+        --set synchronous_commit=off
+        --set full_page_writes=off
+    mem_limit: 4g
+    # Docker hands out some thirty networks in all, and the suites need only the
+    # published port, so the project takes none.
+    network_mode: bridge
     ports: !override
       - "127.0.0.1::5432"

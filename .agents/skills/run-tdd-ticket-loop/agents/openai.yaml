@@ -1,7 +1,7 @@
 interface:
-  display_name: "Vertical TDD Delivery"
-  short_description: "Ship one focused feature with clean review"
-  default_prompt: "Use $run-tdd-ticket-loop to deliver one runnable vertical feature with focused RED, GREEN, REFACTOR, and clean review."
+  display_name: "Ticket Delivery"
+  short_description: "Ship one feature or fix with the lightest safe process"
+  default_prompt: "Use $run-tdd-ticket-loop to deliver one feature or fix with the lightest process that is safe for it."
 
 policy:
   allow_implicit_invocation: false

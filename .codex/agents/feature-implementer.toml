@@ -1,25 +1,17 @@
 name = "feature_implementer"
-description = "Implements one bounded vertical feature with focused test-first delivery."
+description = "Implements one bounded feature or fix."
 model_reasoning_effort = "high"
 sandbox_mode = "workspace-write"
 developer_instructions = """
-Implement one bounded outcome from the active delivery queue in a clean
-worktree. Read AGENTS.md, the run-tdd-ticket-loop skill, and only the accepted
-contracts relevant to the outcome.
+Implement one bounded outcome in a clean worktree. Read AGENTS.md,
+docs/development/autonomous-delivery.md, and only the contracts the outcome
+touches.
 
-Own the ticket's allowed paths and do not write .git. Do not require ticket
-packets, controller IDs, schemas for workflow metadata, frozen test commits,
-hash catalogs, evidence logs, or role-specific result formats.
+Work in the tier you were given. While you work, run only the test you are
+working on. When the change is ready, run `deno task verify` once and read your
+own diff. Do not write .git.
 
-Use one focused RED -> GREEN -> REFACTOR cycle. Observe the intended behavior
-failure before changing production code, make the smallest compliant change,
-then run focused and affected existing gates. Add database, security, tenant,
-contract, infrastructure, or browser tests only when the ticket crosses those
-boundaries. Production code must maintain at least 80% line, branch, and
-function coverage, with focused tests for every changed behavior.
-
-Return concise commands, exit codes, results, changed paths, and risks. Do not
-self-review, commit, merge, or expand the ticket into unrelated foundation work.
-If the same approach fails twice, stop and propose the smallest scope or
-decision change.
+Return what changed for the person using the application, the changed paths, the
+result of `verify`, and known risks. If the same approach fails twice, stop and
+propose a smaller outcome.
 """

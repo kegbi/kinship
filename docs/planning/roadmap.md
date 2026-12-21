@@ -21,10 +21,10 @@ case, persistence, API contract, generated client, user interface, telemetry,
 and required automated proofs. Infrastructure-only groundwork is limited to
 Slice 0 and must culminate in a working protected path.
 
-Section headings group the scope; they are not execution order. For every
-package, write and observe the relevant Required proof tests/checks failing
-before the corresponding server, data, UI, container, configuration, or tooling
-behavior is implemented, then follow RED -> GREEN -> REFACTOR and fresh review.
+Section headings group the scope; they are not execution order. A package's
+required proof is what must be true when it is done.
+[`autonomous-delivery.md`](../development/autonomous-delivery.md) says how to
+get there, and which changes need a test written first.
 
 ## Dependency Shape
 
@@ -111,7 +111,7 @@ gate.
 | DG-10  | Security, capacity, and production objectives              | Security checkpoint before Slice 1; MVP performance checkpoint; production-readiness checkpoint | MVP checkpoint accepted 2026-08-24: [`mvp-capacity-profile.json`](mvp-capacity-profile.json) fixes the private-use datasets, desktop/browser baseline, burst of three users, and functional budgets for current UI/API/query/worker/import/export boundaries. Before production promotion, separately choose deployment ingress/TLS, object storage, mail, telemetry, SLOs/error budgets, RTO/RPO, retention, backup/restore, and secret management. Keep providers behind adapters. |
 | DG-11  | Audit record surviving workspace deletion                  | Slice 7                                                                                         | Resolved 2026-08-23: synchronized schema v7 stores the minimal durable lifecycle record and bounded pending object keys outside the workspace cascade. It is neither a general audit ledger nor a job framework; telemetry remains non-authoritative.                                                                                                                                                                                                                                |
 | DG-12  | Gateway implementation and production-like test TLS        | Foundation                                                                                      | Select and pin the gateway implementation, routing/config generation, security-header and forwarding behavior, and a test-CA or explicitly accepted TLS alternative for secure-cookie/origin/CSRF E2E. Deployment-specific ingress/TLS providers remain DG-10.                                                                                                                                                                                                                       |
-| DG-13  | CI provider and workflow trust policy                      | Provider-specific FND-12 configuration                                                          | Keep RED-proven root commands provider-neutral and add Lefthook only after they work locally. Then choose the CI provider, trigger/fork trust model, minimum token permissions, secret boundary, immutable reusable-step policy, artifact retention, and required-check mapping before committing provider workflow files.                                                                                                                                                           |
+| DG-13  | CI provider and workflow trust policy                      | Provider-specific FND-12 configuration                                                          | Keep the root commands provider-neutral. Then choose the CI provider, trigger/fork trust model, minimum token permissions, secret boundary, immutable reusable-step policy, artifact retention, and required-check mapping before committing provider workflow files.                                                                                                                                                                                                                |
 
 ### Decision Control
 
@@ -365,24 +365,13 @@ component, axe, and browser checks.
 
 #### FND-12: Canonical commands, hooks, and CI
 
-- Introduce each missing root task with the first real application suite that
-  consumes it. Never create a no-op placeholder, require a separate permanent
-  command-self-test, or cite a planned command as passing evidence.
-- Complete the architecture, unit, integration, schema, contract, E2E, coverage,
-  pre-push, full-test, and CI aggregates only as their underlying suites become
-  executable.
-- Configure backend and frontend coverage independently at 80% line, branch, and
-  function thresholds with exhaustive production-file inclusion. The minimum is
-  80% line, branch, and function coverage for each scope.
-- Add Lefthook only after the local canonical tasks it invokes execute real
-  suites; hooks remain non-mutating and CI-authoritative.
-- Only then resolve DG-13 by selecting and recording the CI provider,
-  trigger/fork trust model, minimum token permissions, secret boundary, artifact
-  retention, and required checks. Pin third-party reusable steps to immutable
-  revisions (full commit SHAs for GitHub Actions if that provider is selected).
-- Create provider jobs that call the same root commands for static checks,
-  backend/frontend coverage, PostgreSQL matrix, production images, contract/E2E,
-  dependency/image security, and artifact publication.
+- Keep the commands, hooks, and CI jobs as
+  [`quality-gates.md`](../architecture/quality-gates.md) describes them. Add a
+  command only with the first real suite that uses it.
+- Hold the backend and the web to 80% line, branch, and function coverage each,
+  over every production file.
+- Hooks report and never rewrite; CI is authoritative and calls the same root
+  commands. Third-party steps are pinned to full commit SHAs.
 
 Exit proof: a clean clone passes the complete CI pipeline and a deliberate
 uncovered branch, unknown flow ID, generated drift, or illegal import fails it.

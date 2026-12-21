@@ -1,13 +1,17 @@
 # Quality Gates
 
+Which tests and reviews a change needs is decided in one place,
+[`docs/development/autonomous-delivery.md`](../development/autonomous-delivery.md).
+This document describes the gates themselves.
+
 ## Coverage Contract
 
-The repository coverage contract has two complementary requirements:
-
-1. Production TypeScript must reach at least 80% line, branch, and function
-   coverage through unit and integration tests.
-2. Every defined user-facing workflow and supported compatibility workflow must
-   have end-to-end coverage.
+1. Production TypeScript stays at or above 80% line, branch, and function
+   coverage, over the whole backend and over the whole web.
+   `deno task test:coverage` measures both. CI runs it every night; no ticket
+   has to.
+2. Every delivered user-facing workflow and supported compatibility workflow has
+   an end-to-end test.
 
 E2E coverage is measured against the workflow catalog, not JavaScript source
 lines. Generated code, declarations, exhaustive type-only helpers, and
@@ -24,131 +28,67 @@ missing from the page catalog, and catalog references to unknown pages or
 modules. Today `tools/product/flow_traceability_test.ts` (GAP-036) covers the
 flow half: a required flow's missing or unannotated `testRefs`, a delivered flow
 without a reference, and a spec annotation whose flow omits that spec, and
-`tools/product/release_contract_test.ts` checks the catalogs' priorities,
-slices, and page ownership. No gate yet compares the shipped routes with the
+`tools/product/catalog_test.ts` checks that pages, shared surfaces, and flows
+name only entries that exist. No gate yet compares the shipped routes with the
 page catalog.
-
-Coverage is necessary but does not prove test-first development. It cannot
-replace the RED evidence required below.
-
-## Test-First Change Contract
-
-Every new or changed production behavior uses a recorded RED -> GREEN ->
-REFACTOR cycle:
-
-1. RED adds or changes the narrowest automated test or deterministic executable
-   check before production code changes. The implementer runs it and verifies
-   that the intended assertion fails because behavior is absent or incorrect.
-   Syntax, type, harness, fixture, permission, service, timeout, and unrelated
-   failures are invalid RED evidence. A bug fix starts with a failing regression
-   test.
-2. GREEN makes only the smallest compliant production change required to pass
-   the RED test. Tests cannot be weakened, deleted, skipped, excluded,
-   over-mocked, or reversed to obtain GREEN.
-3. REFACTOR improves structure without changing behavior and reruns the focused
-   and affected broader gates. Any new behavior begins another RED cycle.
-
-This contract applies to executable backend, frontend, API, worker, database,
-migration, infrastructure, configuration, generator, security, and
-repository-tooling behavior. Machine-consumed contracts or configuration need a
-focused executable consumer check. Planning and documentation-only prose changes
-receive review and any already-applicable validation; they do not require a new
-permanent test or validator. Bootstrap a truthful harness only when the vertical
-feature changes executable behavior that otherwise cannot be tested; no-op task
-names are forbidden.
-
-RED evidence records the command, non-zero exit, expected assertion, concise
-redacted output, changed test/check paths, and proof that production paths were
-unchanged. A permanently failing commit is not required.
-
-## Independent Clean-Context Review
-
-Every candidate receives a separate review after REFACTOR. The reviewer cannot
-be the implementation context. For agent-authored work, use a fresh agent thread
-without inherited implementation discussion and provide only the ticket,
-accepted contracts, exact base and candidate revisions, diff, tests, and phase
-evidence.
-
-The reviewer independently checks and reports evidence for all of these lenses:
-
-- bugs and correctness;
-- security, privacy, authorization, and workspace isolation;
-- architecture, schema ownership, dependency direction, and product/API
-  contracts;
-- performance, concurrency, reliability, and resource use;
-- code style, clarity, maintainability, and unnecessary complexity;
-- test discrimination, RED integrity, coverage, E2E traceability, and flake
-  risk.
-
-Actionable findings return to the implementer with a focused regression; use a
-fresh implementer for high-risk redesign or a repeated failed approach. A fresh
-reviewer examines every changed exact candidate. Implementer self-review, hook
-success, and CI success do not replace this gate. The controller independently
-reruns applicable gates before integrating the reviewed revision. The complete
-operational protocol is
-[`docs/development/autonomous-delivery.md`](../development/autonomous-delivery.md).
 
 ## Canonical Commands
 
-`deno.json` exposes 26 stable verbs and nothing else.
-[`tools/tasks/manifest.ts`](../../tools/tasks/manifest.ts) declares what each
-one runs — module test sets, coverage includes, permission sets, check and build
-targets — and [`tools/tasks/run.ts`](../../tools/tasks/run.ts) composes the
-concrete command. Adding a suite means editing the manifest, never a task
-string, and `tools/tasks/manifest_test.ts` caps the vocabulary at 27 verbs while
-proving every test file is reachable from root `test`.
+`deno.json` declares the commands.
+[`tools/tasks/run.ts`](../../tools/tasks/run.ts) runs the gates among them, and
+[`tools/tasks/manifest.ts`](../../tools/tasks/manifest.ts) says what they cover
+and with which permissions. A new suite needs no entry anywhere: it is found by
+where it lives.
 
-| Command                                                     | What it runs                                                                       |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `deno task fmt`, `deno task fix`                            | `deno fmt` over the owned paths                                                    |
-| `deno task fmt:check`                                       | the non-mutating formatter check                                                   |
-| `deno task lint`                                            | `deno lint` plus ESLint over `apps/web/src`                                        |
-| `deno task check`                                           | the architecture gate, `deno check` over every manifest target, then `astro check` |
-| `deno task check:architecture`                              | the module-boundary checker against its baseline                                   |
-| `deno task build`                                           | the contracts check, the entry-point type check, the Astro build, `web-build`      |
-| `deno task test`                                            | every unit module, then integration, then the contracts check                      |
-| `deno task test:unit [--module=<id>]`                       | the unit sets                                                                      |
-| `deno task test:integration [--module=<id>]`                | the Kysely type drift check, then the PostgreSQL suites, on a disposable project   |
-| `deno task test:contract [--module=<id>]`                   | the contract view over the unit sets plus `contracts:check`                        |
-| `deno task test:coverage [--module=<id>]`                   | the measured sets against the 80% threshold                                        |
-| `deno task test:e2e [Playwright arguments]`                 | Playwright against the production-like Compose stack                               |
-| `deno task test:schema`, `deno task test:schema:matrix`     | the canonical schema harness on the pinned PostgreSQL images                       |
-| `deno task contracts:generate`, `deno task contracts:check` | the generated OpenAPI document and TypeScript client                               |
-| `deno task deps:deno`, `deno task deps:node`                | frozen dependency installation                                                     |
-| `deno task deps:audit`                                      | `deno audit`                                                                       |
-| `deno task deps:audit:gate`                                 | high/critical audit gate, with no exception                                        |
-| `deno task dev`, `deno task dev:api`, `deno task dev:web`   | the local run targets                                                              |
-| `deno task migration:apply`                                 | the versioned migration bundle                                                     |
-| `deno task ops <script>`                                    | the operator scripts `probe`, `recovery`, and `preflight`                          |
-| `deno task test:repro:astro-readiness`                      | the on-demand Astro readiness reproduction                                         |
+| Command                                                     | What it runs                                                                                            |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `deno task verify`                                          | everything the change since `main` can have broken; the one gate to run before a commit                 |
+| `deno task test:unit [path...]`                             | the suites that need no container, backend and web, or the named files and folders                      |
+| `deno task test:integration [name...]`                      | the Kysely type check, then the suites that need Docker, or those whose path contains a name            |
+| `deno task check`                                           | the module boundaries, `deno check`, and `astro check`                                                  |
+| `deno task check:architecture`                              | the module boundaries alone                                                                             |
+| `deno task lint`                                            | `deno lint` plus ESLint over `apps/web/src`                                                             |
+| `deno task fmt`, `deno task fix`, `deno task fmt:check`     | the formatter, and its non-mutating check                                                               |
+| `deno task contracts:generate`, `deno task contracts:check` | the generated OpenAPI documents, TypeScript client, and tool catalog                                    |
+| `deno task build`                                           | the Astro build, then what it ships: no React on public pages, and each page's bytes against its budget |
+| `deno task test:schema`, `deno task test:schema:matrix`     | the canonical schema harness on the pinned PostgreSQL images                                            |
+| `deno task test:e2e [Playwright arguments]`                 | Playwright against the production-like Compose stack                                                    |
+| `deno task test:coverage`                                   | every unit and PostgreSQL suite against the 80% floor                                                   |
+| `deno task test`                                            | unit, integration, and build                                                                            |
+| `deno task deps:deno`, `deno task deps:node`                | frozen dependency installation                                                                          |
+| `deno task deps:audit`, `deno task deps:audit:gate`         | the full advisory report, and the gate on high and critical ones                                        |
+| `deno task dev`, `deno task dev:api`, `deno task dev:web`   | the local run targets                                                                                   |
+| `deno task migration:apply`                                 | the versioned migration bundle                                                                          |
+| `deno task ops <script>`                                    | the operator scripts `bootstrap`, `probe`, `recovery`, and `preflight`                                  |
 
-Every verb that calls `tools/tasks/run.ts` passes it one runner verb: `all`
-(`test`), `unit`, `integration`, `contract`, `coverage`, `architecture`
-(`check:architecture`), `check`, `build`, and `ops`. `--module=<id>` selects one
-manifest module; without it `unit` and `coverage` walk the manifest's declared
-aggregate order and skip on-demand modules such as `web-build` (run by `build`)
-and `repro-astro-readiness` (run by `test:repro:astro-readiness`). The web
-modules run Vitest; every other module runs `deno test` with the permissions the
-manifest declares for it. `integration`, and each coverage set that measures
-integration suites, run inside disposable PostgreSQL Compose projects.
+`verify` compares the files on disk with the merge base of `main`. Static checks
+and unit suites take seconds, so they always run whole. The PostgreSQL suites,
+the container suites, the schema harness, and the web's checks run when a
+changed file can reach them, and the report names what was left out. A step that
+passed is remembered for exactly those files, so the push after a `verify`
+repeats nothing. `--all` runs every step, and `--again` repeats those that
+passed.
 
-Tests run through the test verbs, never by appending targets, redirections,
-shell separators, or fallback commands to `deno task check`.
+Suites run side by side, so none may count on another having run or on having
+the machine to itself. Each PostgreSQL suite gets a database of its own, copied
+from the one the gate has migrated (`tests/support/database.ts`), on a
+disposable server whose settings differ from production only in what makes it
+fast and forgetful (`compose.postgres-test.yaml`). Only the suite that holds a
+read to a time runs alone.
 
 The contract build writes five checked-in artifacts: internal OpenAPI, the full
 generated TypeScript types and client barrel, bearer-only external OpenAPI, and
-the agent tool catalog `packages/contracts/mcp/tools.json` (ADR 0009). The
-`contracts-build` unit/contract set verifies external operation filtering and
-complete reference closure; its focused coverage measures the projection. It
-uses the generator's existing environment permission because
-openapi-typescript's debug dependency enumerates `process.env`, without printing
-it. Public build checks include `/docs/api` and `/docs/mcp` in the React-free
-inventory, and the MCP guide must render exactly the catalog's tools; `API-002`
-covers signed-out reading/download and real bearer person/task/capture
-automation across browsers. The `mcp` module's unit set holds the catalog to the
-rule that every token-enabled route is a tool or a named exclusion, and its
-integration suite drives `POST /api/v1/mcp` as a client would; `API-003` covers
-a real MCP client through the gateway with a token minted in settings.
+the agent tool catalog `packages/contracts/mcp/tools.json` (ADR 0009). Its unit
+suites verify external operation filtering and complete reference closure, and
+hold the catalog to the rule that every token-enabled route is a tool or a named
+exclusion. The build uses the generator's existing environment permission
+because openapi-typescript's debug dependency enumerates `process.env`, without
+printing it. Public build checks include `/docs/api` and `/docs/mcp` in the
+React-free inventory, and the MCP guide must render exactly the catalog's tools;
+`API-002` covers signed-out reading/download and real bearer person/task/capture
+automation across browsers. The MCP integration suite drives `POST /api/v1/mcp`
+as a client would; `API-003` covers a real MCP client through the gateway with a
+token minted in settings.
 
 ### Generated Kysely types
 
@@ -188,11 +128,8 @@ value. The violations the repository already had are recorded in
 [`tools/architecture/boundary-baseline.json`](../../tools/architecture/boundary-baseline.json),
 which holds 14 ordinary reads of a declared dependency's tables; the gate fails
 both on a violation missing from that file and on an entry in it that no longer
-occurs, so the baseline can only shrink. `deno task check` runs it first, before
-the slower type checks, and the CI static job runs it as its own step. The few
-remaining `tools/architecture/<TICKET>/` suites assert documentation clauses and
-behavioral invariants the checker's rules cannot express, so they stay in the
-unit sets.
+occurs, so the baseline can only shrink. `deno task check` and
+`deno task verify` run it too.
 
 ### Dependency bootstrap
 
@@ -207,12 +144,10 @@ is `deno task deps:deno --cached-only` and `deno task deps:node --offline`. It
 must reuse only the explicit cache populated by the corresponding online run and
 must leave both lockfiles byte-identical.
 
-The root dependency contract intentionally accepts only those canonical task
-spellings. Equivalent aliases such as `--frozen=true` or `pnpm i` are rejected
-until the repository adopts them explicitly. Deno must use `./deno.lock`; pnpm
-must keep one enabled, non-branch lockfile at the workspace root. npm lifecycle
-scripts stay denied by default: `pnpm-workspace.yaml` decides each one
-explicitly, and `deno.json` keeps an empty `allowScripts`.
+Deno must use `./deno.lock`; pnpm must keep one enabled, non-branch lockfile at
+the workspace root. npm lifecycle scripts stay denied by default:
+`pnpm-workspace.yaml` decides each one explicitly, and `deno.json` keeps an
+empty `allowScripts`.
 
 ### Accepted dependency advisories
 
@@ -263,30 +198,6 @@ registry integrity are locked. `pnpm-workspace.yaml` excludes only that version
 from the normal 72-hour hold; all other supply-chain checks remain enabled.
 Remove this exemption after 2026-10-07 02:56:05 UTC, when the release is 72
 hours old. Astro uses this dependency in remote-image build caching.
-
-### Hook and CI wiring
-
-When local hooks and CI run these gates, they call these same commands. There
-must not be a second, subtly different hook-only validation pipeline. Lefthook
-invokes repository commands; repository tests do not delegate their validation
-semantics to Lefthook. Add each task with its first truthful executable harness
-before the corresponding production behavior, not as a placeholder.
-
-### Candidate-bound review gates
-
-The controller records the base revision and creates the exact candidate
-revision after GREEN and REFACTOR. The separate clean, read-only reviewer gets
-that revision, its diff, accepted contracts, and concise evidence only. A
-localized post-review amendment may return to the same implementer and reviewer.
-A fresh review context is required only when the amendment changes a
-schema/security/tenant/API boundary, materially redesigns the candidate, or
-follows a repeated failed approach. The controller still records and reviews the
-exact amended revision before integration.
-
-Ordinary implementation cannot write `.codex` or `.agents`; explicit protected
-configuration maintenance is limited to its named paths. `.git` remains
-forbidden to implementers. Git history is the revision record and no parallel
-state ledger is required.
 
 ## Static Enforcement
 
@@ -360,9 +271,8 @@ A backend unit test sits next to the file it exercises: `application/x.ts` is
 tested by `application/x_test.ts`, `domain/x.ts` by `domain/x_test.ts`, and an
 adapter or transport file the same way inside its own folder. A suite that
 exercises several files with separate behaviours is split per file rather than
-kept whole at the module root. No `_test.ts` sits at a module or read-model
-root; `tools/tasks/manifest_test.ts` fails a suite placed there. Moving a suite
-keeps its single unit home and the coverage sets that run it.
+kept whole at the module root, and no `_test.ts` sits at a module or read-model
+root.
 
 Run Playwright against Chromium, Firefox, and WebKit in CI (see
 [CI Stages](#ci-stages) for when each runs). Add automated accessibility checks
@@ -370,8 +280,8 @@ such as axe to each representative page state, plus keyboard-only workflow
 assertions. Accessibility checks complement, rather than replace, semantic
 component tests.
 
-- Hydration budget: each island's hydrated bytes are measured and recorded in
-  its candidate's evidence, and static and public pages ship no React
+- Byte budgets: `deno task build` holds each page's JavaScript and CSS to its
+  budget, and static and public pages ship no React
   ([ADR 0006](decisions/0006-ui-stack-shadcn-react-islands.md)).
 - Island readiness: each island sets `data-island-ready` after hydration, and
   E2E waits on that marker before interacting with the island.
@@ -430,10 +340,9 @@ CI's Deno version matches the one pinned in `.tool-versions`, and CI executes:
 - `deno fmt --check` only on owned, supported paths;
 - `deno lint` with the recommended rules plus `eqeqeq` (no architecture plugin;
   the boundary checker runs as `check:architecture`);
-- `deno check` over every manifest target: entry points, tools, and tests;
+- `deno check` over all backend code, tools, and tests;
 - `deno test` with Deno's default leak detection;
-- coverage reporting with 80% line, branch, and function thresholds (95% for the
-  shared kernel and the domain sets);
+- the 80% coverage floor, nightly;
 - `deno audit`, failing at high severity, with the documented exceptions above.
 
 Still targets rather than gates: `astro check` warnings treated as failures,
@@ -450,100 +359,50 @@ default.
 
 ## Hooks
 
-Deno has no Git-hook manager. Use Lefthook only to invoke repository tasks:
+Deno has no Git-hook manager, so Lefthook calls the repository's own commands
+([`lefthook.yml`](../../lefthook.yml)):
 
-- pre-commit: the non-mutating formatter check and lint, filtered to the staged
-  files (`deno fmt --check`, `deno lint`, and ESLint for Astro templates);
-- pre-push: the whole-repository `deno task fmt:check`, `deno task lint`, and
-  `deno task check`, then `deno task test:unit` and `deno task test:contract`;
-- CI: the authoritative full suite, including security/dependency gates, with
-  all E2E browsers nightly and on manual runs.
+- pre-commit: `deno fmt --check`, `deno lint`, and ESLint for Astro templates,
+  on the staged files only. It reports; it never rewrites or stages a file.
+  `deno task fix` is an explicit developer action.
+- pre-push: `deno task verify`, which skips what has already passed on the same
+  files.
 
-Pre-commit must not format, fix, stage, or restage files. `deno task fix` is an
-explicit developer action. Target less than 15 seconds for pre-commit and less
-than three minutes for pre-push; measured checks that exceed those budgets move
-to CI rather than being silently skipped, which is why the integration, schema,
-and E2E suites are CI-only. The static gates are the exception to the budget:
-pre-commit sees only staged files, and lint, type, and runtime-pin errors in
-untouched files reached `main` and stayed red there for weeks, so the push hook
-runs them over the whole repository and accepts about ninety seconds more. The
-pre-commit staged-file filter mirrors the formatter's and the linter's own
-include and exclude lists in `deno.json`, so a hook never reports a file the
-repository gate ignores. Pre-commit measures about five seconds over every
-tracked file; pre-push measures about four minutes, just over its budget,
-because one Docker-backed gateway suite costs half of it. Pre-push stays the
-last local checkpoint before CI and remains bypassable with `--no-verify`.
-
-Lefthook is pinned as an exact dev dependency and configured in
-[`lefthook.yml`](../../lefthook.yml). Its npm `postinstall`, which would run
-`lefthook install`, is denied in `pnpm-workspace.yaml`, and the configuration
-sets `no_auto_install`: one `.git` directory is shared by every worktree of this
-repository, so installing the hooks stays the explicit developer action
-`pnpm exec lefthook install`. `TASK_BUDGET` in `tools/tasks/manifest_test.ts`
-caps the verb vocabulary at 26, so there is no `hooks:install` task. Hooks are
-convenience feedback and remain bypassable; CI is authoritative.
-
-Hooks improve feedback time but are bypassable. Protected-branch rules and
-required CI checks enforce the contract. A repository-local `.githooks`
-directory with Git's `core.hooksPath` is an acceptable zero-dependency fallback,
-but it needs a reliable install/update command and offers fewer staged-file and
-parallel-execution conveniences.
+Lefthook is pinned as an exact dev dependency. Its npm `postinstall`, which
+would run `lefthook install`, is denied in `pnpm-workspace.yaml`, and the
+configuration sets `no_auto_install`: one `.git` directory is shared by every
+worktree of this repository, so installing the hooks stays the explicit
+developer action `pnpm exec lefthook install`. Hooks give feedback early and can
+be bypassed; CI is authoritative.
 
 ## CI Stages
 
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs on every pull
 request, on pushes to `main`, nightly at 03:00 UTC, and on manual dispatch. Each
-job installs the pinned runtimes, bootstraps dependencies from the lockfiles,
-and then runs the same `deno task` verbs a developer runs locally.
+job installs the pinned runtimes and the frozen dependencies, then runs the same
+`deno task` commands a developer runs locally. No job waits for another.
 
-| Job                | When                    | Gates                                                                                                                                                                   |
-| ------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `static`           | every run               | `fmt:check`, `lint`, `check:architecture`, `check`, `contracts:check`, `test:contract`, `deps:audit` (full report), and `deps:audit:gate` (high severity, no exception) |
-| `unit`             | every run               | `test:unit --uncovered`: the unit suites no coverage set runs; then `test:coverage --module=web`                                                                        |
-| `coverage`         | every run               | `test:coverage --except=web`: every other unit and PostgreSQL suite, against the 80% thresholds                                                                         |
-| `integration`      | every run               | `test:integration --uncovered` on a disposable PostgreSQL 18.7 project: the migrations, the Kysely type drift check, then the PostgreSQL suites no coverage set runs    |
-| `schema`           | every run               | `test:schema` against the pinned PostgreSQL image                                                                                                                       |
-| `e2e-chromium`     | pull requests, `main`   | `test:e2e --project=chromium` against the Compose stack, in two shards, uploading Playwright traces on failure                                                          |
-| `e2e-all-browsers` | nightly, manual         | the whole Chromium, Firefox, and WebKit matrix, one job with its own stack for each browser and each of two shards                                                      |
-| `images`           | `main`, nightly, manual | production builds of `Dockerfile.api` and of the `web` and `gateway` targets of `Dockerfile.web`                                                                        |
+| Job           | When                          | What it runs                                                                                                           |
+| ------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `static`      | every run                     | `fmt:check`, `lint`, `check`, `contracts:check`, `deps:audit` (the full report), and `deps:audit:gate` (high severity) |
+| `unit`        | every run but the nightly one | `test:unit`, then `build`                                                                                              |
+| `integration` | every run but the nightly one | `test:integration`: the PostgreSQL suites in two shards, and the container suites                                      |
+| `schema`      | every run but the nightly one | `test:schema` against the pinned PostgreSQL image                                                                      |
+| `e2e`         | every run                     | `test:e2e` in three shards, with traces uploaded on failure: Chromium; nightly and by hand also Firefox and WebKit     |
+| `coverage`    | nightly, manual               | `test:coverage`, which runs every unit and PostgreSQL suite                                                            |
+| `images`      | `main`, manual                | production builds of `Dockerfile.api` and of the `web` and `gateway` targets of `Dockerfile.web`                       |
 
-`static`, `unit`, `coverage`, `integration`, and `schema` run in parallel; the
-expensive jobs wait for `static`. Coverage is never split in a way that lets
-uncovered code evade the aggregate threshold.
-
-A push to `main` runs Chromium alone; Firefox and WebKit run nightly, so a
-failure only they show is reported within a day. Run the workflow by hand on a
-branch or on `main` to have every browser before a release or after a change to
-browser-dependent behavior. The nightly run skips its jobs (`nightly`) when its
-commit has already passed a nightly or manual run, which ran every browser; a
+A failure that only Firefox or WebKit shows is reported within a day. Run the
+workflow by hand on a branch to have every browser and the coverage figure
+before a release or after a change to browser-dependent behavior. The nightly
+run skips its jobs when its commit has already passed a nightly or manual run; a
 failed lookup skips nothing. A date-dependent failure or a new advisory on an
 unchanged `main` is therefore reported by the next commit or manual run.
 
-A suite asserts the same with and without coverage, so CI runs each one once.
-`--uncovered` leaves out exactly the suites `test:coverage` runs, computed from
-the manifest. A coverage set may also name the sets it `reuses`: its report then
-reads their raw coverage as well, and their suites do not run again for it. The
-narrower permissions of the unit sets are checked by the pre-push hook, which
-runs the whole `test:unit`.
+[`tools/pipeline_contract_test.ts`](../../tools/pipeline_contract_test.ts)
+guards what no run would report: a task the workflow or a hook names must exist,
+every shard of a split run must run, and CI and the images must use the versions
+in `.tool-versions`.
 
-`test:integration` and `test:coverage` run their PostgreSQL suites in up to
-three lanes at once, two on two cores
-([`tools/tasks/lanes.ts`](../../tools/tasks/lanes.ts)). Each lane has a
-disposable PostgreSQL project of its own, so lanes share no database, and a
-coverage set's report reads the raw data of all its lanes together. A suite that
-runs far longer than its file size suggests is named there, so the lanes stay
-even, and so is a suite that holds a read to a time, which runs after the lanes
-with nothing beside it. Each output line starts with its lane's name.
-
-[`tools/pipeline_contract_test.ts`](../../tools/pipeline_contract_test.ts) is
-the executable consumer of this workflow and of `lefthook.yml`. It proves the
-required jobs and hook stages exist, that the job graph stays acyclic, that
-installation stays frozen, that the pinned Deno version and the Node image
-version match `.tool-versions`, and that every command either names a declared
-`deno.json` task or a declared dependency binary.
-
-The flow catalog gate runs inside `test:unit` (see the coverage contract above).
 Still missing: the page-catalog route gate, container image scanning, and
-artifact publication beyond the Playwright traces the E2E jobs upload on
-failure. Upload coverage, test, OpenAPI, and migration verification artifacts on
-failure as those gates arrive.
+artifact publication beyond the Playwright traces.

@@ -1,6 +1,6 @@
 # Active Application Delivery Plan
 
-Status: open backlog, trimmed 2026-11-25
+Status: open backlog, trimmed 2026-12-21
 
 This is the authoritative delivery checklist. It lists only work that is still
 open. Delivered phases, tickets, and their checkpoints were removed from this
@@ -20,30 +20,10 @@ ticking it here.
 
 ## How To Use This Ledger
 
-1. Work on one unchecked leaf at a time on a controller-owned `codex/` branch.
-2. One implementation context delivers the complete leaf through a focused RED
-   -> GREEN -> REFACTOR cycle. Its inner loop runs only focused tests and it
-   does not commit or integrate.
-3. After behavior stabilizes, the controller runs affected candidate gates,
-   ticks the delivered leaf and its acceptance boxes, and creates one candidate
-   commit.
-4. A separate read-only context reviews the exact candidate. Localized findings
-   return to the same implementer and reviewer; replace contexts only for a
-   material redesign, changed high-risk boundary, or repeated failed approach.
-5. Only an approved candidate with its smallest owning integration gate passing
-   is integrated. Full aggregate gates run once at the flow/phase checkpoint.
-   Until integration, checked boxes on its branch are not authoritative.
-6. Remove a delivered leaf from this file in the candidate that delivers it; do
-   not create a separate status commit.
-7. Git and test output hold detailed evidence. Do not add ticket packets,
-   dispatch files, controller IDs, evidence ledgers, hash catalogs, or frozen
-   test commits.
-
-Every leaf must preserve at least 80% line, branch, and function coverage for
-production code. Changed behavior, authorization and tenant boundaries, schema
-behavior, and required user flows still receive focused tests. Every shipped
-route needs its accepted page-catalog ID, and every required workflow needs a
-Playwright test carrying its stable flow ID.
+Take one unchecked item at a time and deliver it as
+[`autonomous-delivery.md`](../development/autonomous-delivery.md) describes. The
+commit that delivers it also removes it from this file. Git holds the evidence
+and the history; do not add either here.
 
 ## Release Gates
 
@@ -60,34 +40,6 @@ Playwright test carrying its stable flow ID.
 
 ## Open Reliability Tickets
 
-- [ ] **REL-034 — Astro child exits before readiness with a libuv assertion on
-      Windows.** Root `deno task test` on `08680601` failed "E2E canonical Astro
-      child remains live outside CI" once: `deno task dev:web` exited with code
-      0 after 17 seconds and the post-test output carried
-      `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file src\win\async.c, line 76`.
-      The same probe passed in the following root `test:coverage` run and in an
-      isolated `deno task test:unit --module=api` rerun. This is a different
-      failure from REL-031, which GAP-002 closed: the child dies instead of
-      starting slowly. Track it; do not loosen readiness. Recurred once on
-      2026-09-17 during the GAP-012 verification: the same probe failed in the
-      first root `test:unit` (`deno task dev:web` exited with code 0 before
-      readiness), then passed in an isolated `tools/e2e_test.ts` run and in the
-      full rerun; the candidate touched nothing under `apps/web` or
-      `tools/e2e.ts`.
-- [ ] **REL-036 — An Astro dev child survived the readiness probe's cleanup
-      once.** During the GAP-002 verification on 2026-09-15 a
-      `node …/astro/bin/astro.mjs dev --root apps/web --ignore-lock` process
-      started at 14:47:55 outlived its `deno test` parent, kept listening on
-      127.0.0.1:33826, and held the `.worktrees/GAP-002` directory open until it
-      was stopped by hand. Its parent had already exited, so `stopOwnedProcess`
-      either never ran for that child or terminated a process tree that no
-      longer contained it. The probe's own suite and
-      `deno task test:repro:astro-readiness` were green at the time, and the
-      leak did not recur in the later GAP-003 through GAP-005 runs. Reproduce by
-      running the canonical probe under load and listing surviving
-      `astro.mjs dev` processes afterwards; if it recurs, make the cleanup
-      re-read the process tree before termination and assert absence of every
-      listener the child bound.
 - [ ] **REL-054 — Signing in with a pending legal version can outlast the spec's
       navigation window on Linux WebKit.** Main CI run `36294196846` on
       `84ed13b` (GAP-032, CSS only) failed `app-008b.spec.ts:127`
@@ -117,37 +69,6 @@ Playwright test carrying its stable flow ID.
       same installed dependencies. Diagnose the file-lock/output-directory
       interaction separately; no application behavior change is required by this
       observation.
-- [ ] **REL-098 — Frontend build-output assertions have baseline drift.** Astro
-      emits the frontend, but its output suite reports ten passes and four
-      failures: two assertions assume one preferences-page script, one expects
-      an absent spacing utility, and one rejects the existing `contents` class
-      collision. Building the approved checkout without the API guide reproduces
-      the same four failures. Public-page no-React checks pass in both builds.
-      Repair the owning output contracts separately.
-- [ ] **REL-100 — Monica import currency conversion disagrees with its
-      three-decimal fixture.** The existing live-choice import case expects
-      `0.5550 KWD` but persists `555.0000 KWD`; its JPY case agrees. The same
-      filtered test fails at pre-API-plan `b4e4cc1` on disposable PostgreSQL.
-      Resolve source amount units and conversion in the owning import boundary.
-- [ ] **REL-101 — Important-date occurrence test disagrees with dispatch.** The
-      existing planning case reports direct and important-date reminders as
-      conflated, missing, or duplicated. The same filtered case fails at
-      pre-API-plan `b4e4cc1` on disposable PostgreSQL. Diagnose occurrence
-      selection and its fixture in a separate planning candidate.
-- [ ] **REL-102 — Immutable-migration guard assertion expects the wrong checksum
-      failure.** The existing guard test receives a v9-to-v10 checksum mismatch
-      but rejects that expected refusal message. The filtered case reproduces at
-      pre-API-plan `b4e4cc1`; repair the assertion and its intended artifact
-      selection without changing immutable migrations.
-- [ ] **REL-103 — Rolling reminder fixture disagrees with generated horizon.**
-      The ninth-occurrence lifecycle case finds 13 distinct occurrences rather
-      than its expected rolling count, with its ninth instant at
-      `2026-11-02 01:30:00+00`. The same filtered test fails at pre-API-plan
-      `b4e4cc1`. Since AUD-W1 it instead reports
-      `{"count":8,"distinct_count":8,"ninth_at":"2026-11-15 01:30:00+00"}`: the
-      replenishment's shortfall query treats eight future dates as a full
-      window, so no ninth row is added. Diagnose its horizon and timezone
-      contract separately.
 - [ ] **REL-104 — WebKit native downloads fail with the loopback TLS fixture.**
       The API-002 visitor receives valid gateway JSON but never receives a
       native download event under self-signed HTTPS. The same WebKit download
@@ -158,54 +79,10 @@ Playwright test carrying its stable flow ID.
       download assertion visible; do not alter production TLS or user trust
       stores or replace the original link with a synthetic download to claim a
       green gateway matrix.
-- [ ] **REL-105 — Deno spawns and run permissions resolve the nvm shim instead
-      of the real binary on Windows.** Observed during the 2026-11-07
-      audit-remediation run on a Windows 11 host (Git Bash/PowerShell, Deno
-      2.9.6, nvm-installed `deno.exe`); unrelated to the remediation tickets. On
-      this host `deno` on `PATH` resolves to the nvm `.nodejs\deno.exe` shim
-      (546 KB), while `Deno.execPath()` is the real
-      `…\nvm\installs\v24.22.1\node_modules\deno\deno.exe`. Both symptoms below
-      share that root cause.
-
-      Long argument lists: `tools/tasks/run.ts:71` spawns the literal `"deno"`,
-      so the shim receives the full file list and refuses arguments beyond
-      roughly 8,000 characters with "The command line is too long."; spawning
-      `Deno.execPath()` with the same 7,000-, 9,000-, and 20,000-character
-      arguments succeeds. `deno task check` (339–344 files, about 19,600
-      characters), `test:coverage --module=api` (about 20,200 characters), and
-      the aggregate `test:coverage` fail this way although all are below the
-      32,767-character `CreateProcess` limit. The `api` unit set is already
-      about 7,900 characters, so adding one test file to it breaks
-      `test:unit --module=api` here. Observed on `b387d1cf` (baseline) and
-      `c7d88daa` (checkpoint C1); running the same `deno check` file list in
-      chunks of 100 succeeds with only REL-095's error.
-
-      Run permission: the manifest's `--allow-run=deno` resolves to the shim,
-      while code spawns `Deno.execPath()`, so
-      `packages/backend/modules/relationships/application/manage_relationships_test.ts:86`
-      ("relationships and governance have no direct dependency edge") fails with
-      `NotCapable: Requires run access to …deno.exe`, and `deno task dev` fails
-      the same way in `tools/dev.ts` until the real binary's folder is first on
-      `PATH`.
-
-      Spawn one consistent executable, such as `Deno.execPath()`, everywhere
-      (the task runner, `tools/dev.ts`, and tests) and grant run permission for
-      exactly that executable without broadening it or dropping files from any
-      gate. Treat the 32,767-character `CreateProcess` cap only as a secondary
-      limit to watch as file lists grow; if a list approaches it, pass the list
-      another way (for example a response file, a config `include`, or
-      chunking).
-
-      Partly repaired 2026-11-16, enough for the push hook to run on that host:
-      the task runner splits a long file list across command lines
-      (`argumentBatches`) for `check` and the unit sets, and the relationships
-      dependency test spawns `deno` by the name its permission grants. Still
-      open: `test:coverage` (its `--clean` forbids batching), `tools/dev.ts`,
-      and `tools/dependency_audit_gate.ts`.
 - [ ] **REL-109 — A workspace settings save can deadlock with reminder
       occurrence inserts.** Found by the AUD-W1 re-check during the 2026-11-07
-      audit-remediation run on the REL-105 Windows host; the risk predates
-      AUD-W1 and is unrelated to the remediation tickets. `updateWorkspace` in
+      audit-remediation run on a Windows host; the risk predates AUD-W1 and is
+      unrelated to the remediation tickets. `updateWorkspace` in
       `packages/backend/modules/workspaces/adapters/postgres/settings_management.ts`
       locks the admin's member and workspace rows `for update of wm, w` and then
       `workspace_settings` `FOR UPDATE`. `reminder_occurrences.member_id`
@@ -227,7 +104,7 @@ Playwright test carrying its stable flow ID.
       commits and no 40P01 occurs.
 - [ ] **REL-110 — The architecture checker ignores `compositionMayImport`.**
       Found in the AUD-K1 review during the 2026-11-07 audit-remediation run on
-      the REL-105 Windows host; unrelated to the remediation tickets.
+      a Windows host; unrelated to the remediation tickets.
       `tools/architecture/check_boundaries.ts` never reads the token list
       declared at `docs/architecture/module-boundaries.yaml:92`; the name
       appears only in a `check_boundaries_test.ts` fixture. Composition imports
@@ -237,20 +114,10 @@ Playwright test carrying its stable flow ID.
       while `apps/api/composition.ts` imported `packages/contracts/registry.ts`;
       that import was removed. Enforce `compositionMayImport` for every import
       target.
-- [ ] **REL-111 — Planned module integration targets are not declared.**
-      Observed during the 2026-11-07 audit-remediation run on the REL-105
-      Windows host; unrelated to the remediation tickets. The plan's Verify
-      lists name `test:integration` with `--module=governance`, `people`,
-      `interactions`, `relationships`, and `files`, but
-      `tools/tasks/manifest.ts` declares no integration suite for them ("No
-      integration suite is declared for …"). Their files run only inside the
-      `api` set, whose run is blocked by REL-095. Declare those module
-      integration suites through the task runner's consistent executable from
-      REL-105, without dropping any file from an existing gate.
 - [ ] **REL-112 — A frozen database server has no client-side deadline.** Found
-      in the AUD-K3 review during the 2026-11-07 audit-remediation run on the
-      REL-105 Windows host; a residual of SECA-15 that AUD-K3 did not set out to
-      close. AUD-K3 gives the API pool a 10 s `statement_timeout`
+      in the AUD-K3 review during the 2026-11-07 audit-remediation run on a
+      Windows host; a residual of SECA-15 that AUD-K3 did not set out to close.
+      AUD-K3 gives the API pool a 10 s `statement_timeout`
       (`REQUEST_STATEMENT_TIMEOUT_MS`,
       `packages/backend/platform/postgres/database.ts:38`, applied at
       `:109–110`), but the server enforces that setting, so it fires only for
@@ -260,33 +127,12 @@ Playwright test carrying its stable flow ID.
       closed for lock waits only. Add a client-side request or statement
       deadline that answers 503 within about 15 s, and prove it with an
       integration test that pauses the server mid-request.
-- [ ] **REL-113 — Planning tests assert database-wide state and fail on a reused
-      database.** Found in the AUD-W2 re-check during the 2026-11-07
-      audit-remediation run on the REL-105 Windows host; the defect predates the
-      remediation tickets. "PLANNING-002 PostgreSQL cancels an expired
-      unattempted claim after disable"
-      (`tests/integration/planning_delivery_postgres_test.ts:575`) claims with
-      `claimDue({ limit: 1 })` over every due occurrence and asserts it got its
-      own (`:597`), then asserts a deployment-wide maintenance tick claimed
-      nothing (`:677`). "PLANNING-002 PostgreSQL keeps reminder delivery,
-      tenancy, cadence, and audit replay-safe"
-      (`tests/integration/planning_reminders_postgres_test.ts:49`) asserts
-      deployment-wide `worker.tick` counts of exactly one (`:314`, `:326`,
-      `:344`). Any due occurrence left by an earlier run breaks them. "TODAY-001
-      PostgreSQL projects every v6 reminder target through its authoritative
-      owner" (`tests/integration/planning_today_postgres_test.ts:502`) inserts
-      fixed reminder and occurrence ids (`:587–595`), so a second run on the
-      same database fails on `reminders_pkey`. Scope those assertions and
-      fixtures to the test's own workspace and member, for example generated ids
-      that keep the intended UUID ordering, and prove each test passes twice in
-      a row on one database.
 - [ ] **REL-114 — The console-based CSP violation helper is redundant.** Found
-      in the AUD-G3 review during the 2026-11-07 audit-remediation run on the
-      REL-105 Windows host; the redundancy was created by AUD-G3's fixture and
-      does not predate the remediation tickets.
-      `tests/e2e/support/page-checks.ts:84` still exports
-      `recordPolicyViolations`, which matches console text, and six specs call
-      it: `favorites.PEOPLE-010`, `notifications.TODAY-002`,
+      in the AUD-G3 review during the 2026-11-07 audit-remediation run on a
+      Windows host; the redundancy was created by AUD-G3's fixture and does not
+      predate the remediation tickets. `tests/e2e/support/page-checks.ts:84`
+      still exports `recordPolicyViolations`, which matches console text, and
+      six specs call it: `favorites.PEOPLE-010`, `notifications.TODAY-002`,
       `people-bulk.PEOPLE-009`, `public-home`, `settings.AUTH-004`, and
       `sign-in.AUTH-003`. AUD-G3's `securitypolicyviolation` fixture in
       `tests/e2e/support/test.ts` now fails every test on any refusal in any of
@@ -296,9 +142,9 @@ Playwright test carrying its stable flow ID.
       `tests/e2e/content-security-policy.spec.ts` in a page opened through
       `browser.newContext`.
 - [ ] **REL-115 — PostgreSQL error logs can carry CRM values.** Found in the
-      AUD-G4 review during the 2026-11-07 audit-remediation run on the REL-105
-      Windows host; the exposure predates the remediation tickets. The
-      PostgreSQL `command` that AUD-G4 introduced in `compose.yaml:17-31` sets
+      AUD-G4 review during the 2026-11-07 audit-remediation run on a Windows
+      host; the exposure predates the remediation tickets. The PostgreSQL
+      `command` that AUD-G4 introduced in `compose.yaml:17-31` sets
       `log_parameter_max_length=0` (`compose.yaml:30`), which hides bind values
       in slow-statement lines. The default `log_error_verbosity` still writes
       `DETAIL: Key (…)=(value) already exists` on a unique violation, so a CRM
@@ -309,9 +155,9 @@ Playwright test carrying its stable flow ID.
       logs no DETAIL line.
 - [ ] **REL-116 — A first large Monica import leaves the planning tables
       unanalyzed.** Found in the AUD-W1-fix review during the 2026-11-07
-      audit-remediation run on the REL-105 Windows host; the defect predates
-      AUD-W1, is not a regression from it, and is transient. The import
-      bulk-inserts `crm.reminders` and `crm.reminder_occurrences` in one job
+      audit-remediation run on a Windows host; the defect predates AUD-W1, is
+      not a regression from it, and is transient. The import bulk-inserts
+      `crm.reminders` and `crm.reminder_occurrences` in one job
       (`packages/backend/modules/planning/adapters/postgres/business_import_boundary.ts:113`
       and `:178`). On a fresh deployment the worker's `claimDue` and first
       `replenish` (`reminder_repository.ts:1444` and `:1316`) then plan on
@@ -320,21 +166,21 @@ Playwright test carrying its stable flow ID.
       bulk-loaded; prove that the worker's claim plan uses
       `reminder_occurrences_due_idx` right after an import.
 - [ ] **REL-119 — Firefox fails one E2E case on the Windows host.** Found during
-      AUD-V2's all-browser E2E run in the 2026-11-07 audit-remediation run on
-      the REL-105 Windows host, and reproduced at `54a9b31c`, before AUD-V2.
-      Firefox fails "[PEOPLE-006] PRF-001 scans profile blocks and edits long
-      facts across screen sizes" (`tests/e2e/profile-facts.PEOPLE-006.spec.ts`)
-      at its section-menu bound. Firefox passes it on Linux, in CI and in
-      Playwright's container. Diagnose it; do not weaken the assertion. The
-      WebKit style refusals first recorded here were Playwright's own screenshot
-      preparation, which the policy guard now leaves out, and WebKit's `API-002`
-      download on that host is REL-104.
+      AUD-V2's all-browser E2E run in the 2026-11-07 audit-remediation run on a
+      Windows host, and reproduced at `54a9b31c`, before AUD-V2. Firefox fails
+      "[PEOPLE-006] PRF-001 scans profile blocks and edits long facts across
+      screen sizes" (`tests/e2e/profile-facts.PEOPLE-006.spec.ts`) at its
+      section-menu bound. Firefox passes it on Linux, in CI and in Playwright's
+      container. Diagnose it; do not weaken the assertion. The WebKit style
+      refusals first recorded here were Playwright's own screenshot preparation,
+      which the policy guard now leaves out, and WebKit's `API-002` download on
+      that host is REL-104.
 - [ ] **REL-121 — Some web remount and failure tests no longer discriminate.**
       Found in the AUD-F1 review and the AUD-F5 final re-check during the
-      2026-11-07 audit-remediation run on the REL-105 Windows host. Since
-      AUD-F1's single-flight reads a remounted island joins the read its
-      predecessor left on the wire, so "forgets an unmounted island's pending
-      completion and read; a remount starts fresh"
+      2026-11-07 audit-remediation run on a Windows host. Since AUD-F1's
+      single-flight reads a remounted island joins the read its predecessor left
+      on the wire, so "forgets an unmounted island's pending completion and
+      read; a remount starts fresh"
       (`apps/web/src/features/today/attention/today-attention.test.tsx:973–1008`)
       and "makes a pending old mount inert after the page draws again"
       (`apps/web/src/features/today/reminders/today-reminders.test.tsx:265–290`)
@@ -350,7 +196,7 @@ Playwright test carrying its stable flow ID.
       failure rejects the settle.
 - [ ] **REL-122 — Signing out with two session cookies leaves the live session
       live.** Found in the AUD-K4 review during the 2026-11-07 audit-remediation
-      run on the REL-105 Windows host. The sign-out route
+      run on a Windows host. The sign-out route
       (`packages/backend/modules/workspaces/transport/http/authentication.ts:561–579`)
       revokes only what `sessionToken` returns, and `sessionToken`
       (`packages/http-kit/cookies.ts:53–59`) returns nothing when the `Cookie`
@@ -365,14 +211,14 @@ Playwright test carrying its stable flow ID.
       sign-out leaves neither session usable.
 - [ ] **REL-123 — Firefox PEOPLE-005 asserts a loading state its route hold does
       not control.** Found during AUD-V2's all-browser E2E run in the 2026-11-07
-      audit-remediation run on the REL-105 Windows host, and in its one bounded
-      Firefox reproduction, in which two of three runs passed; it is not a
-      database or product failure. The spec's hold is unchanged since AUD-G3 and
-      GAP-036, but the person read it waits on was reworked by AUD-F3
-      (`54a9b31c`), AUD-F5 (`af6a5390`), and AUD-Q3, and whether it reproduces
-      before them was not checked. "[PEOPLE-005] manages honest important dates
-      on the person profile" (`tests/e2e/important-dates.PEOPLE-005.spec.ts:9`)
-      installs its route before saving the new person and holds only the first
+      audit-remediation run on a Windows host, and in its one bounded Firefox
+      reproduction, in which two of three runs passed; it is not a database or
+      product failure. The spec's hold is unchanged since AUD-G3 and GAP-036,
+      but the person read it waits on was reworked by AUD-F3 (`54a9b31c`),
+      AUD-F5 (`af6a5390`), and AUD-Q3, and whether it reproduces before them was
+      not checked. "[PEOPLE-005] manages honest important dates on the person
+      profile" (`tests/e2e/important-dates.PEOPLE-005.spec.ts:9`) installs its
+      route before saving the new person and holds only the first
       `GET …/people/*/dates` it sees (`:25–36`), then waits for `load` (`:41`),
       opens the profile again (`:42`), and expects `data-section-state` to be
       `loading` and "Loading important dates…" to show (`:45–46`) before it
@@ -395,10 +241,10 @@ Playwright test carrying its stable flow ID.
       request seen, and keep both assertions.
 - [ ] **REL-124 — Firefox context teardown sometimes fails with a protocol
       error.** Seen in AUD-F5-fix's Firefox runs of the person specs during the
-      2026-11-07 audit-remediation run on the REL-105 Windows host; a
-      test-infrastructure flake on that host that nothing ties to the
-      remediation tickets, and whether it reproduces before them was not
-      checked. After a test body passed, closing its context threw
+      2026-11-07 audit-remediation run on a Windows host; a test-infrastructure
+      flake on that host that nothing ties to the remediation tickets, and
+      whether it reproduces before them was not checked. After a test body
+      passed, closing its context threw
       `browserContext.close: Protocol error (Browser.removeBrowserContext): can't access property "_maybeDontRestoreTabs"`,
       on a different test in each run, while every other Firefox test in those
       runs passed. The repository pins `@playwright/test` 1.62.1
@@ -410,9 +256,8 @@ Playwright test carrying its stable flow ID.
       visible: do not add retries or swallow teardown errors.
 - [ ] **REL-126 — The composed person rail trades requests for statements and
       couples two sections.** Found in the AUD-Q3 review's Low notes during the
-      2026-11-07 audit-remediation run on the REL-105 Windows host; AUD-Q3
-      introduced all three. First, the relationships section needs both its list
-      and its types
+      2026-11-07 audit-remediation run on a Windows host; AUD-Q3 introduced all
+      three. First, the relationships section needs both its list and its types
       (`packages/backend/read-models/person-profile/application/compose_person_rail.ts:146–158`,
       read at `:181–190`), so a failed or thrown types read makes the whole
       section `unavailable`, which the island draws as "This relationship
@@ -447,12 +292,12 @@ Playwright test carrying its stable flow ID.
       (`tests/e2e/perf.PERF-002.spec.ts`) must stay green.
 - [ ] **REL-128 — WebKit loses window focus in a PEOPLE-006 local-editor step.**
       Seen in AUD-Q3-fix's WebKit runs during the 2026-11-07 audit-remediation
-      run on the REL-105 Windows host, which passed one of three; the reviewer
-      judged it environmental, and it is distinct from REL-119's CSP refusals.
-      Whether it reproduces before AUD-Q3-fix or the remediation was not
-      checked. "[PEOPLE-006] maintains enabled profile facts in local person
-      sections" (`tests/e2e/profile-facts.PEOPLE-006.spec.ts:1576`) failed at
-      the first-meeting add (`:1792` at `90b25fd2`) and the tags edit (`:1847`),
+      run on a Windows host, which passed one of three; the reviewer judged it
+      environmental, and it is distinct from REL-119's CSP refusals. Whether it
+      reproduces before AUD-Q3-fix or the remediation was not checked.
+      "[PEOPLE-006] maintains enabled profile facts in local person sections"
+      (`tests/e2e/profile-facts.PEOPLE-006.spec.ts:1576`) failed at the
+      first-meeting add (`:1792` at `90b25fd2`) and the tags edit (`:1847`),
       `:1826` and `:1881` in AUD-Q3-fix, with `toBeFocused` receiving "inactive"
       because the WebKit window had lost focus. Both are `openLocalEditor`'s
       focus check (`:34`), before any line AUD-Q3-fix changed. The repository

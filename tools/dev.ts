@@ -152,7 +152,7 @@ try {
     OBJECT_STORAGE_SECRET_KEY: objectStorageSecretKey,
     OBJECT_STORAGE_USE_SSL: "false",
   };
-  const api = new Deno.Command(Deno.execPath(), {
+  const api = new Deno.Command("deno", {
     args: ["task", "dev:api"],
     cwd: repositoryRoot,
     env: {
@@ -176,7 +176,7 @@ try {
   children = [api];
   await waitForApi(`http://127.0.0.1:${apiPort}`);
 
-  const web = new Deno.Command(Deno.execPath(), {
+  const web = new Deno.Command("deno", {
     args: ["task", "dev:web"],
     cwd: repositoryRoot,
     env: {

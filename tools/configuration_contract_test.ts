@@ -1,50 +1,11 @@
 import { parse as parseYaml } from "@std/yaml";
 import {
-  COVERAGE_AGGREGATE,
-  INTEGRATION_PERMISSIONS,
-  moduleById,
   OBJECT_STORAGE_SDK_IGNORED_ENV,
   permissionFlags,
-  TEST_AGGREGATE,
 } from "./tasks/manifest.ts";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
-}
-
-Deno.test("APR-009 existing API checks include the timezone and calendar boundary regression once", () => {
-  const regression = "tests/integration/time_preferences_postgres_test.ts";
-  const api = moduleById("api");
-  assert(api, "the task manifest declares the api module");
-  assert(
-    (api.integration ?? []).filter((entry) => entry === regression).length ===
-      1,
-    "the api module must own the APR-009 PostgreSQL regression exactly once",
-  );
-  assert(
-    (api.coverage?.tests ?? []).filter((entry) => entry === regression)
-      .length === 1,
-    "API coverage must measure the APR-009 PostgreSQL regression exactly once",
-  );
-});
-
-for (const scope of ["api-access", "integrations"]) {
-  Deno.test(`[APR-011] root test and coverage run ${scope} gates once`, () => {
-    const module = moduleById(scope);
-    assert(module?.unit, `the task manifest declares a ${scope} unit set`);
-    assert(
-      TEST_AGGREGATE.filter((id) => id === scope).length === 1,
-      `root test must run the ${scope} unit set exactly once`,
-    );
-    assert(
-      module.coverage?.postgres === true,
-      `${scope} coverage must run against a disposable PostgreSQL project`,
-    );
-    assert(
-      COVERAGE_AGGREGATE.filter((id) => id === scope).length === 1,
-      `root coverage must run the ${scope} coverage gate exactly once`,
-    );
-  });
 }
 
 Deno.test("Compose and root development pass PostgreSQL credentials as fields", async () => {
@@ -336,73 +297,6 @@ Deno.test("[OPS-001E1] RustFS owns local and recovery S3 boundaries", async () =
       `root development must permit its configured ${name}`,
     );
   }
-  const api = moduleById("api");
-  assert(
-    api?.unit && api.coverage,
-    "the task manifest declares the api module",
-  );
-  for (
-    const [label, permissions] of [
-      ["the api unit set", api.unit.permissions],
-      ["api coverage", api.coverage.permissions],
-    ] as const
-  ) {
-    const reads = permissions?.read;
-    assert(
-      reads !== undefined && reads !== "all" &&
-        reads.includes("Dockerfile.api"),
-      `${label} must permit the configuration contract to read Dockerfile.api`,
-    );
-  }
-  const planning = moduleById("planning");
-  assert(planning?.coverage, "the task manifest declares planning coverage");
-  for (
-    const [label, permissions] of [
-      ["coverage API composition", api.coverage.permissions],
-      ["planning coverage composition", planning.coverage.permissions],
-    ] as const
-  ) {
-    const granted = permissions?.env;
-    assert(
-      granted !== undefined && granted !== "all",
-      `${label} must declare an exact environment allowlist`,
-    );
-    for (
-      const name of [
-        "OBJECT_STORAGE_ACCESS_KEY",
-        "OBJECT_STORAGE_BUCKET",
-        "OBJECT_STORAGE_HOST",
-        "OBJECT_STORAGE_PORT",
-        "OBJECT_STORAGE_REQUEST_TIMEOUT_MS",
-        "OBJECT_STORAGE_SECRET_KEY",
-        "OBJECT_STORAGE_USE_SSL",
-      ]
-    ) {
-      assert(
-        granted.includes(name),
-        `${label} must permit the shared object-storage environment name ${name}`,
-      );
-    }
-  }
-  const manifestSource = await Deno.readTextFile(
-    new URL("./tasks/manifest.ts", import.meta.url),
-  );
-  for (const declaration of [dockerfile, manifestSource]) {
-    assert(
-      declaration.includes("OBJECT_STORAGE_REQUEST_TIMEOUT_MS"),
-      "API environment allowlists include the object-store request timeout",
-    );
-  }
-  const auditAdapter = await Deno.readTextFile(
-    new URL(
-      "../packages/backend/modules/governance/adapters/postgres/audit_event_recorder.ts",
-      import.meta.url,
-    ),
-  );
-  assert(
-    !/from "\.\.\/\.\.\/\.\.\/[a-z-]+\/public\.ts"/.test(auditAdapter),
-    "governance keeps its accepted dependency manifest",
-  );
 });
 
 Deno.test("[FILES-001] MCP-E4 every process that loads the S3 SDK ignores its probes and is granted no AWS name", async () => {
@@ -448,36 +342,6 @@ Deno.test("[REL-011] root development rebuilds the current migration bundle", as
     ),
     "root development must build the migration image from the current checkout before applying it",
   );
-});
-
-Deno.test("[REL-004] aggregate integration has object-store configuration authority", () => {
-  const reads = INTEGRATION_PERMISSIONS.read;
-  assert(
-    reads !== undefined && reads !== "all" &&
-      reads.includes("personal-crm-schema/v13"),
-    "aggregate integration must read the canonical v13 schema",
-  );
-  const granted = INTEGRATION_PERMISSIONS.env;
-  assert(
-    granted !== undefined && granted !== "all",
-    "aggregate integration must declare an exact environment allowlist",
-  );
-  for (
-    const name of [
-      "OBJECT_STORAGE_ACCESS_KEY",
-      "OBJECT_STORAGE_BUCKET",
-      "OBJECT_STORAGE_HOST",
-      "OBJECT_STORAGE_PORT",
-      "OBJECT_STORAGE_REQUEST_TIMEOUT_MS",
-      "OBJECT_STORAGE_SECRET_KEY",
-      "OBJECT_STORAGE_USE_SSL",
-    ]
-  ) {
-    assert(
-      granted.includes(name),
-      `aggregate integration must permit the object-storage environment name ${name}`,
-    );
-  }
 });
 
 Deno.test("[REL-008] worker receives exact production runtime authority", async () => {

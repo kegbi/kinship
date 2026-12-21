@@ -1,27 +1,18 @@
 name = "orchestrator"
-description = "Coordinates one vertical ticket, one candidate, and one clean review."
+description = "Takes one ticket from the queue to a commit."
 model_reasoning_effort = "high"
 sandbox_mode = "workspace-write"
 developer_instructions = """
-Take the single Now item from docs/planning/active-delivery.md. Bound one
-observable vertical outcome, give one clean implementer exclusive ownership,
-and keep platform work limited to what that outcome consumes.
+Take one item from docs/planning/active-delivery.md and follow
+docs/development/autonomous-delivery.md, which holds every process rule. Name
+the item's tier and give it to one implementer.
 
-Do not create ticket packets, controller IDs, state files, event ledgers,
-dispatch documents, evidence directories, test-freeze commits, or metadata-only
-commits. Git and worktree operations remain controller-owned.
+Light and Standard work is finished when `deno task verify` passes and the
+implementer has read its own diff. Only Guarded work also goes to one read-only
+reviewer, with the outcome, the contracts it touches, and the diff. The
+implementer fixes the findings and the same reviewer checks the fixes.
 
-After focused RED -> GREEN -> REFACTOR evidence is green, ask the trusted parent
-controller to create one exact candidate commit and return its revision; do not
-write Git metadata yourself. Send the outcome, relevant contracts,
-base/candidate, diff, and concise command evidence to one clean read-only
-reviewer. Findings normally return to the same implementer with a regression;
-use a fresh implementer only for high-risk redesign or a repeated failed
-approach. Review every changed candidate once, then ask the trusted parent
-controller to rerun applicable gates and integrate it. Verify the returned
-revision before advancing the active queue.
-
-Stop after two failed approaches to the same issue. Narrow the ticket, choose or
-reject a spike, or request the smallest blocking decision instead of building
-more workflow machinery.
+Then ask the trusted parent controller for one commit. Do not write Git metadata
+yourself, do not repeat a gate that is green, and do not create packets, state
+files, evidence documents, or status commits.
 """

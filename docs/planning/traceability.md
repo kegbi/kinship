@@ -250,13 +250,11 @@ derivation, release summary, and catalog validators together.
 For each slice:
 
 1. create the Playwright spec with the stable ID, or the narrowest lower-layer
-   precursor test, before the corresponding behavior; run it and record the
-   intended RED result;
+   precursor test;
 2. keep the flow `planned` while implementation is partial and track
    work-in-progress in the delivery system, not by overstating catalog status;
-3. make the smallest GREEN implementation, REFACTOR under focused tests, run
-   affected candidate gates once, and route the exact revision through
-   independent review;
+3. deliver the behavior as
+   [`autonomous-delivery.md`](../development/autonomous-delivery.md) describes;
 4. add the passing Playwright path to that flow's `testRefs` only when its full
    observable contract is complete;
 5. validate that every page ID and flow ID referenced by implementation/tests

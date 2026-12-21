@@ -57,17 +57,8 @@ flows.
 | Existing executable code     | Runnable Deno API and worker, Astro web app, gateway, shared contracts, and application test suites                                                          |
 | Current application scaffold | API, worker, web app, contracts, main Compose stack, application tests, CI, and Lefthook hooks are present                                                   |
 
-The reproducible baseline commands are:
-
-```console
-deno task fmt:check
-deno task lint
-deno task check
-deno task test:schema:matrix
-```
-
-Do not remove or subsume the narrow schema harness until a broader application
-stack preserves all of its checks.
+`deno task verify --all` checks all of it, and `deno task test:schema:matrix`
+adds the PostgreSQL 17 compatibility run.
 
 ## Milestone Definitions
 
@@ -112,52 +103,19 @@ release catalog.
 
 ## How To Execute The Plan
 
-1. Take the single `Now` item from `active-delivery.md` and bound one vertical
-   observable outcome.
-2. Resolve only a decision that directly blocks that outcome; make the smallest
-   choice needed and resume the feature.
-3. Run focused RED -> GREEN -> REFACTOR with one implementer; keep the inner
-   loop to focused tests and the cheapest affected check.
-4. Run candidate-level affected gates once, create one candidate commit, and
-   send it to one independent read-only reviewer.
-5. Return localized findings to the same implementer/reviewer, then run the
-   owning integration gate once, integrate, and advance the active queue.
-6. Keep a cataloged flow `planned` until its complete observable outcome and
-   required E2E pass. Partial scaffolds remain honestly partial.
+Take the single `Now` item from [`active-delivery.md`](active-delivery.md),
+bound one outcome a person can notice, and deliver it as
+[`autonomous-delivery.md`](../development/autonomous-delivery.md) describes.
+That page also says which changes need a test written first and an independent
+review.
 
-## Work-Package Definition Of Ready
-
-A work package is ready when:
-
-- its page IDs, flow IDs, module owners, permissions, and schema facts are
-  known;
-- any decision that directly blocks its first behavior is accepted or bounded
-  inside the ticket;
-- API behavior and observable alternate outcomes are described;
-- cross-workspace and external-failure cases are enumerated;
-- its focused test layer is identified;
-- any persistent-data change has a synchronized schema-version plan; and
-- the owning module can be implemented without an illegal dependency;
-- the bounded task fixes its observable outcome, owned paths, and relevant
-  existing verification commands; and
-- implementation and independent review ownership are available.
-
-## Work-Package Definition Of Done
+A cataloged flow stays `planned` until its complete observable outcome works and
+its end-to-end test passes; partial work is called partial.
 
 A production work package is done when:
 
-- domain and application behavior is complete through public module entry
-  points;
-- authorization and workspace isolation are enforced before persistence;
-- every boundary changed by the ticket has its focused contract or integration
-  proof;
-- every UI state in the ticket is implemented and accessible;
-- production TypeScript remains at 80% line, branch, and function coverage;
-- required E2E flow annotations and page-state checks pass;
-- affected existing architecture, schema, dependency, and security gates pass;
-- affected contracts are current;
-- concise RED, GREEN, and REFACTOR command results identify the exact candidate;
-- an independent reviewer has no unresolved actionable finding on the exact
-  accepted revision; and
-- the orchestrator has independently run the smallest owning integration gate
-  and accepted the exact reviewed revision.
+- its behavior is complete through the module's public entry points, with
+  authorization and workspace isolation enforced before persistence;
+- every state it can show is implemented and accessible;
+- its end-to-end flow annotations pass; and
+- the contracts and catalogs it changes are current.

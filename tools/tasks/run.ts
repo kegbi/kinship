@@ -1,56 +1,47 @@
 /**
- * The repository task runner.
+ * The repository task runner. `deno.json` keeps one stable verb per gate, each
+ * delegates here, and `tools/tasks/manifest.ts` says what a verb covers.
  *
- * `deno.json` keeps one stable verb per gate; each verb delegates here and this
- * module composes the concrete command from `tools/tasks/manifest.ts`. Adding a
- * module or a suite means editing the manifest, never a task string.
- *
- * Usage:
- *   deno run ... tools/tasks/run.ts <verb> [--module=<id>] [extra arguments]
- *
- * `coverage` takes `--except=<id>`, which leaves one module's set to another
- * run of the verb. `unit` and `integration` take `--uncovered`, which leaves out every suite
- * `coverage` runs. CI runs `coverage` beside them, so it needs no suite twice.
- *
- * Verbs: all, unit, integration, contract, coverage, architecture, check,
- * build, ops, schema-types.
+ *   verify [--base=<ref>] [--all] [--again]
+ *                         everything this change can have broken (verify.ts)
+ *   check                 module boundaries, `deno check` and `astro check`
+ *   architecture          the module boundaries alone
+ *   unit [path...]        the suites that need no container; a path is a file
+ *                         or a folder, in the backend or in `apps/web`
+ *   integration [name...] [--except=<name>] [--shard=1/2]
+ *                         the suites that need Docker; a name is any part of a
+ *                         suite's path
+ *   coverage              every suite, against the coverage floor
+ *   build                 the web build and the checks on what it ships
+ *   all                   unit, integration and build
+ *   ops <script>          an operator script
+ *   schema-types [--check]
+ *                         the generated Kysely types
  */
 
 import { withDisposablePostgres } from "../postgres_gate.ts";
 import {
-  type Lane,
-  MAX_LANES,
-  planLanes,
-  runLanes,
-  runPool,
-  suiteWeight,
-} from "./lanes.ts";
-import {
   ARCHITECTURE_CHECKER,
-  ARCHITECTURE_PERMISSIONS,
-  COVERAGE_AGGREGATE,
-  type CoverageSet,
-  coveredSuites,
-  DEFAULT_COVERAGE_THRESHOLD,
-  expandGlobPattern,
+  BUILD_OUTPUT_SUITE,
+  CHECK_ROOTS,
+  CONTAINER_SUITES,
+  COVERAGE_EXCLUDE,
+  COVERAGE_FLOOR,
+  COVERAGE_INCLUDE,
+  DATABASE_SUITES,
   INTEGRATION_PERMISSIONS,
-  isGlob,
-  listRepositoryTestFiles,
-  MODULES,
+  MIGRATION_SUITE,
+  NOT_UNIT,
   OPERATOR_SCRIPTS,
   permissionFlags,
-  type Permissions,
-  PRODUCTION_ENTRYPOINTS,
-  type TaskModule,
-  TEST_AGGREGATE,
-  type TestSet,
-  TOOL_ENTRYPOINTS,
+  TIMED_SUITE,
+  UNIT_PERMISSIONS,
+  UNIT_ROOTS,
 } from "./manifest.ts";
+import { runPool } from "./pool.ts";
+import { verify } from "./verify.ts";
 
 const ROOT = new URL("../../", import.meta.url);
-
-/** The on-demand suite the `build` verb runs over the output it built. */
-const WEB_BUILD_OUTPUT = "web-build";
 
 class TaskFailure extends Error {
   constructor(readonly code: number, message: string) {
@@ -58,35 +49,37 @@ class TaskFailure extends Error {
   }
 }
 
-/** Copies a child's output line by line, each line behind its lane's name. */
+// --- Running commands ----------------------------------------------------
+
+/** Copies a child's output line by line, each line behind its name. */
 async function copyLines(
   source: ReadableStream<Uint8Array>,
-  lane: string,
+  name: string,
 ): Promise<void> {
   let rest = "";
   for await (const chunk of source.pipeThrough(new TextDecoderStream())) {
     const lines = (rest + chunk).split("\n");
     rest = lines.pop() ?? "";
-    for (const line of lines) console.log(`[${lane}] ${line}`);
+    for (const line of lines) console.log(`[${name}] ${line}`);
   }
-  if (rest.length > 0) console.log(`[${lane}] ${rest}`);
+  if (rest.length > 0) console.log(`[${name}] ${rest}`);
 }
 
 /**
- * Runs one command. With a `lane`, which a command running beside others has,
- * its output is copied behind that name so the two stay readable.
+ * Runs one command. With a `name`, which a command running beside others has,
+ * its output is copied behind it, so each stays readable.
  */
 async function execute(
   executable: string,
   args: readonly string[],
   environment: Readonly<Record<string, string>> = {},
-  lane?: string,
+  name?: string,
 ): Promise<void> {
   const label = `${executable} ${args.join(" ")}`;
-  console.log(`\n> ${lane === undefined ? "" : `[${lane}] `}${label}\n`);
+  console.log(`\n> ${name === undefined ? "" : `[${name}] `}${label}\n`);
   const options = { args: [...args], cwd: ROOT, env: { ...environment } };
   let status: Deno.CommandStatus;
-  if (lane === undefined) {
+  if (name === undefined) {
     status = await new Deno.Command(executable, {
       ...options,
       stdin: "inherit",
@@ -102,8 +95,8 @@ async function execute(
     }).spawn();
     [status] = await Promise.all([
       child.status,
-      copyLines(child.stdout, lane),
-      copyLines(child.stderr, lane),
+      copyLines(child.stdout, name),
+      copyLines(child.stderr, name),
     ]);
   }
   if (!status.success) {
@@ -114,98 +107,208 @@ async function execute(
 function deno(
   args: readonly string[],
   environment: Readonly<Record<string, string>> = {},
-  lane?: string,
+  name?: string,
 ): Promise<void> {
   return execute(
     "deno",
     args,
     { DENO_NO_PACKAGE_JSON: "1", ...environment },
-    lane,
+    name,
   );
 }
 
-/** A set's suites split over database lanes, balanced by what they weigh. */
-async function postgresLanes(suites: readonly string[]): Promise<Lane[]> {
-  const weights = new Map<string, number>();
-  for (const suite of suites) {
-    const { size } = await Deno.stat(new URL(suite, ROOT));
-    weights.set(suite, suiteWeight(suite, size));
+function pnpm(args: readonly string[], name?: string): Promise<void> {
+  return execute("pnpm", args, {}, name);
+}
+
+// --- Static checks -------------------------------------------------------
+
+function runArchitecture(name?: string): Promise<void> {
+  return deno(["run", "--allow-read", ARCHITECTURE_CHECKER], {}, name);
+}
+
+/** All of them, side by side: together they take as long as the slowest. */
+async function runCheck(): Promise<void> {
+  await runPool([
+    () => pnpm(["exec", "astro", "check", "--root", "apps/web"], "astro"),
+    () => deno(["check", ...CHECK_ROOTS], {}, "deno"),
+    () => runArchitecture("boundaries"),
+  ], 3);
+}
+
+// --- Unit suites ---------------------------------------------------------
+
+/** Files run side by side; more isolates than this only cost memory. */
+const TEST_JOBS = {
+  DENO_JOBS: String(Math.min(8, navigator.hardwareConcurrency)),
+};
+
+/** What a `deno test` run carries. Types are `check`'s job alone. */
+const TEST = ["test", "--no-check", "--parallel"] as const;
+
+/** The `deno test` arguments for the unit suites in `paths`. */
+function unitArguments(paths: readonly string[], coverage?: string): string[] {
+  const named = paths.every((path) => path.endsWith("_test.ts"));
+  return [
+    ...TEST,
+    // A line per test is worth reading for a few files, not for thousands.
+    ...(named ? [] : ["--reporter=dot"]),
+    ...permissionFlags(UNIT_PERMISSIONS),
+    ...collecting(coverage),
+    // As globs: Deno applies a plain path to the first of several roots alone.
+    `--ignore=${NOT_UNIT.map((path) => `**/${path}`).join(",")}`,
+    ...paths,
+  ];
+}
+
+async function runUnit(args: readonly string[]): Promise<void> {
+  const paths = args.map((path) => path.replaceAll("\\", "/"));
+  const misplaced = paths.find((path) => NOT_UNIT.includes(path));
+  if (misplaced !== undefined) {
+    throw new TaskFailure(1, `${misplaced} is not a unit suite.`);
   }
-  return planLanes(suites, (suite) => weights.get(suite) ?? 0);
+  const web = paths.filter((path) => path.startsWith("apps/web"));
+  const backend = paths.length === 0
+    ? UNIT_ROOTS
+    : paths.filter((path) => !path.startsWith("apps/web"));
+  if (backend.length > 0) await deno(unitArguments(backend), TEST_JOBS);
+  if (paths.length === 0) {
+    await pnpm(["exec", "vitest", "run", "--reporter=dot"]);
+  } else if (web.length > 0) {
+    await pnpm(["exec", "vitest", "run", ...web]);
+  }
 }
 
-function pnpm(args: readonly string[]): Promise<void> {
-  return execute("pnpm", args);
+// --- Suites that need Docker ---------------------------------------------
+
+const isDatabaseSuite = (suite: string) =>
+  suite.startsWith(`${DATABASE_SUITES}/`);
+
+/**
+ * Every suite `integration` can run, the PostgreSQL ones first, and those with
+ * the longest first: started last, one would have the others wait for it.
+ */
+async function integrationSuites(): Promise<string[]> {
+  const suites: { readonly path: string; readonly size: number }[] = [];
+  for await (const { name } of Deno.readDir(new URL(DATABASE_SUITES, ROOT))) {
+    if (!name.endsWith("_test.ts")) continue;
+    const path = `${DATABASE_SUITES}/${name}`;
+    // A suite's size says roughly how long it runs, except for one.
+    const { size } = await Deno.stat(new URL(path, ROOT));
+    suites.push({ path, size: path === MIGRATION_SUITE ? Infinity : size });
+  }
+  suites.sort((a, b) => b.size - a.size);
+  return [...suites.map((suite) => suite.path), ...CONTAINER_SUITES];
 }
 
-async function resolveTests(set: TestSet): Promise<string[]> {
-  const resolved: string[] = [];
-  for (const pattern of set.tests) {
-    if (!isGlob(pattern)) {
-      resolved.push(pattern);
-      continue;
+/**
+ * Runs PostgreSQL suites on one disposable server. Each copies the migrated
+ * database for itself (tests/support/database.ts), so they run side by side.
+ */
+async function runDatabaseSuites(
+  suites: readonly string[],
+  coverage?: string,
+): Promise<void> {
+  const test = (paths: readonly string[], jobs: Record<string, string>) =>
+    deno([
+      ...TEST,
+      ...(suites.length > 1 ? ["--reporter=dot"] : []),
+      ...permissionFlags(INTEGRATION_PERMISSIONS),
+      ...collecting(coverage),
+      ...paths,
+    ], jobs);
+  await withDisposablePostgres(async (environment) => {
+    // The server holds exactly the canonical DDL, so the committed Kysely types
+    // must match it.
+    await deno(databaseTypesArguments(true), environment);
+    const together = suites.filter((suite) => suite !== TIMED_SUITE);
+    if (together.length > 0) {
+      await test(together, { ...environment, ...TEST_JOBS });
     }
-    resolved.push(...await expandGlobPattern(pattern, ROOT));
-  }
-  return resolved;
+    if (suites.includes(TIMED_SUITE)) await test([TIMED_SUITE], environment);
+  });
 }
 
-function moduleOrFail(id: string): TaskModule {
-  const module = MODULES.find((candidate) => candidate.id === id);
-  if (!module) {
-    throw new TaskFailure(
-      1,
-      `Unknown module ${id}. Known modules: ${
-        MODULES.map((candidate) => candidate.id).join(", ")
-      }`,
+async function runIntegration(args: readonly string[]): Promise<void> {
+  const names = args.filter((argument) => !argument.startsWith("--"))
+    .map((name) => name.replaceAll("\\", "/"));
+  const except = flagValues(args, "--except");
+  let suites = (await integrationSuites()).filter((suite) =>
+    (names.length === 0 || names.some((name) => suite.includes(name))) &&
+    !except.some((name) => suite.includes(name))
+  );
+  const shard = flagValues(args, "--shard")[0];
+  if (shard !== undefined) {
+    const [index = 0, count = 0] = shard.split("/").map(Number);
+    if (!(index >= 1 && index <= count)) {
+      throw new TaskFailure(1, `--shard=${shard} is not one of its shards.`);
+    }
+    // Dealt out in turn from the longest, so the shards take about as long.
+    suites = suites.filter((_, position) => position % count === index - 1);
+  }
+  if (suites.length === 0) {
+    throw new TaskFailure(1, `No integration suite matches ${args.join(" ")}.`);
+  }
+  const database = suites.filter(isDatabaseSuite);
+  if (database.length > 0) await runDatabaseSuites(database);
+  const containers = suites.filter((suite) => !isDatabaseSuite(suite));
+  if (containers.length > 0) {
+    await deno(
+      [...TEST, ...permissionFlags(INTEGRATION_PERMISSIONS), ...containers],
+      TEST_JOBS,
     );
   }
-  return module;
 }
 
-/** Selects modules for a verb: one requested module, or the declared order. */
-function selection(requested: string | undefined, order: readonly string[]) {
-  if (requested !== undefined) return [moduleOrFail(requested)];
-  return order.map(moduleOrFail);
+// --- Coverage ------------------------------------------------------------
+
+function collecting(directory: string | undefined): string[] {
+  return directory === undefined
+    ? []
+    : ["--clean", `--coverage=${directory}`, "--coverage-raw-data-only"];
 }
 
-/** The suites a verb leaves out, because a coverage set runs them. */
-type LeftOut = ReadonlySet<string>;
-
-/** What `--uncovered` leaves out; nothing without it. */
-async function leftOut(args: readonly string[]): Promise<LeftOut> {
-  return args.includes("--uncovered")
-    ? coveredSuites(await listRepositoryTestFiles(ROOT))
-    : new Set();
+/** Every backend suite once, then one figure for all of them. */
+async function runBackendCoverage(): Promise<void> {
+  const [unit, database] = [".coverage/unit", ".coverage/database"];
+  await deno(unitArguments(UNIT_ROOTS, unit), TEST_JOBS);
+  // Collecting would falsify the timed suite, which covers nothing new.
+  await runDatabaseSuites(
+    (await integrationSuites())
+      .filter((suite) => isDatabaseSuite(suite) && suite !== TIMED_SUITE),
+    database,
+  );
+  await deno([
+    "coverage",
+    ...COVERAGE_INCLUDE.map((path) => `--include=${path}`),
+    ...COVERAGE_EXCLUDE.map((pattern) => `--exclude=${pattern}`),
+    `--threshold=${COVERAGE_FLOOR}`,
+    unit,
+    database,
+  ]);
 }
 
-async function runUnitSet(
-  module: TaskModule,
-  skipped: LeftOut = new Set(),
-): Promise<void> {
-  const set = module.unit;
-  if (!set) return;
-  const tests = (await resolveTests(set)).filter((test) => !skipped.has(test));
-  if (tests.length === 0) return;
-  if (set.runner === "vitest") {
-    await pnpm(["exec", "vitest", "run"]);
-    return;
-  }
-  await denoOver(["test", ...permissionFlags(set.permissions)], tests);
+/** The backend and the web side by side, each against the floor. */
+async function runCoverage(): Promise<void> {
+  await runPool([
+    runBackendCoverage,
+    () =>
+      pnpm(["exec", "vitest", "run", "--coverage", "--reporter=dot"], "web"),
+  ], 2);
 }
 
-async function runUnit(
-  requested: string | undefined,
-  skipped: LeftOut = new Set(),
-): Promise<void> {
-  for (const module of selection(requested, TEST_AGGREGATE)) {
-    if (!module.unit) {
-      if (requested === undefined) continue;
-      throw new TaskFailure(1, `Module ${module.id} declares no unit suite.`);
-    }
-    if (module.onDemand && requested === undefined) continue;
-    await runUnitSet(module, skipped);
-  }
+// --- Build, schema types, operator scripts -------------------------------
+
+async function runBuild(): Promise<void> {
+  await pnpm(["exec", "astro", "build", "--root", "apps/web"]);
+  // What the build ships: no React on public pages, and each page's bytes.
+  await deno([
+    "test",
+    "--no-check",
+    "--allow-read",
+    "--reporter=dot",
+    BUILD_OUTPUT_SUITE,
+  ]);
 }
 
 /** The generated Kysely types, beside the platform adapter that uses them. */
@@ -236,278 +339,6 @@ async function runSchemaTypes(check: boolean): Promise<void> {
   );
 }
 
-async function runIntegration(
-  requested: string | undefined,
-  skipped: LeftOut = new Set(),
-): Promise<void> {
-  const modules = requested === undefined
-    ? MODULES.filter((module) => module.integration?.length)
-    : [moduleOrFail(requested)];
-  const suites = modules.flatMap((module) => module.integration ?? [])
-    .filter((suite) => !skipped.has(suite));
-  if (suites.length === 0) {
-    throw new TaskFailure(
-      1,
-      `No integration suite is declared for ${requested ?? "the repository"}.`,
-    );
-  }
-  const lanes = await postgresLanes(suites);
-  await runLanes(lanes.map((lane, index) => ({
-    alone: lane.alone,
-    run: () =>
-      withDisposablePostgres(async (environment) => {
-        const name = lanes.length === 1 ? undefined : `lane ${index + 1}`;
-        // A freshly migrated database is the canonical DDL, so the committed
-        // types must match it before any suite of that lane writes a row.
-        // Every lane migrates the same DDL; one comparison is enough.
-        if (index === 0) {
-          await deno(databaseTypesArguments(true), environment, name);
-        }
-        await deno(
-          ["test", ...permissionFlags(INTEGRATION_PERMISSIONS), ...lane.suites],
-          environment,
-          name,
-        );
-      }),
-  })));
-}
-
-async function runContract(requested: string | undefined): Promise<void> {
-  const modules = requested === undefined
-    ? MODULES.filter((module) => module.contract?.length)
-    : [moduleOrFail(requested)];
-  for (const module of modules) {
-    const suites = module.contract ?? [];
-    if (suites.length === 0) continue;
-    await deno([
-      "test",
-      ...permissionFlags(module.unit?.permissions),
-      ...suites,
-    ]);
-  }
-  await contractsCheck();
-}
-
-/** Where one lane of a set writes its raw coverage. */
-function coverageDirectory(set: CoverageSet, lane: number): string {
-  return `.coverage/${set.directory}${lane === 0 ? "" : `-lane-${lane + 1}`}`;
-}
-
-/** The `deno test` arguments that collect raw coverage for one lane. */
-export function coverageCollectionArguments(
-  set: CoverageSet,
-  suites: readonly string[],
-  lane = 0,
-): string[] {
-  return [
-    "test",
-    "--clean",
-    `--coverage=${coverageDirectory(set, lane)}`,
-    "--coverage-raw-data-only",
-    ...permissionFlags(set.permissions),
-    ...suites,
-  ];
-}
-
-/** Every directory the lanes of one set write. */
-export function coverageDirectories(set: CoverageSet, lanes = 1): string[] {
-  return Array.from(
-    { length: lanes },
-    (_, lane) => coverageDirectory(set, lane),
-  );
-}
-
-/**
- * The `deno coverage` arguments that enforce one set's threshold. They read
- * every lane the set ran in, and those of the sets it reuses, so the report is
- * the set's whole coverage.
- */
-export function coverageReportArguments(
-  set: CoverageSet,
-  directories: readonly string[] = coverageDirectories(set),
-): string[] {
-  return [
-    "coverage",
-    ...set.include.map((path) => `--include=${path}`),
-    ...(set.exclude ?? []).map((pattern) => `--exclude=${pattern}`),
-    `--threshold=${set.threshold ?? DEFAULT_COVERAGE_THRESHOLD}`,
-    ...directories,
-  ];
-}
-
-/**
- * Collects every set first, the lanes of all sets side by side, and then
- * reports each set over everything it collected or reuses.
- */
-async function runCoverage(
-  requested: string | undefined,
-  excepted?: string,
-): Promise<void> {
-  if (excepted !== undefined) moduleOrFail(excepted);
-  const reported = selection(requested, COVERAGE_AGGREGATE)
-    .filter((module) => module.id !== excepted);
-  if (requested !== undefined && !reported[0]?.coverage) {
-    throw new TaskFailure(1, `Module ${requested} declares no coverage suite.`);
-  }
-  // One requested module collects the sets it reuses as well.
-  const collected = new Set(
-    reported.flatMap((module) => [
-      module,
-      ...(module.coverage?.reuses ?? []).map(moduleOrFail),
-    ]),
-  );
-
-  const collect: { alone: boolean; run: () => Promise<void> }[] = [];
-  const directories = new Map<string, string[]>();
-  for (const module of collected) {
-    const set = module.coverage;
-    if (!set || set.runner === "vitest") continue;
-    const suites = await resolveTests(set);
-    const lanes = set.postgres
-      ? await postgresLanes(suites)
-      : [{ alone: false, suites }];
-    directories.set(module.id, coverageDirectories(set, lanes.length));
-    lanes.forEach((lane, index) => {
-      const name = lanes.length === 1 ? module.id : `${module.id} ${index + 1}`;
-      const run = (environment: Readonly<Record<string, string>> = {}) =>
-        deno(
-          coverageCollectionArguments(set, lane.suites, index),
-          environment,
-          name,
-        );
-      collect.push({
-        alone: lane.alone,
-        run: () => set.postgres ? withDisposablePostgres(run) : run(),
-      });
-    });
-  }
-  await runLanes(collect);
-
-  const report = reported.flatMap(({ id, coverage: set }) => {
-    if (!set || set.runner === "vitest") return [];
-    const read = [id, ...(set.reuses ?? [])]
-      .flatMap((module) => directories.get(module) ?? []);
-    return [() => deno(coverageReportArguments(set, read), {}, id)];
-  });
-  await runPool(report, MAX_LANES);
-
-  // Vitest spreads over every core by itself, so it runs alone.
-  if (reported.some((module) => module.coverage?.runner === "vitest")) {
-    await pnpm(["exec", "vitest", "run", "--coverage"]);
-  }
-}
-
-function contractsCheck(): Promise<void> {
-  // `openapi-typescript` reads its own configuration from the working
-  // directory and asks `process.env` for its colour settings, so the generator
-  // runs with the read and environment authority its dependencies need. It
-  // still writes nothing in `--check` mode.
-  return deno([
-    "run",
-    "--allow-env",
-    "--allow-read",
-    "tools/contracts/build.ts",
-    "--check",
-  ]);
-}
-
-async function runAll(): Promise<void> {
-  await runUnit(undefined);
-  await runIntegration(undefined);
-  await contractsCheck();
-}
-
-/** Every module the `deno check` gate compiles, tests included. */
-export async function checkTargets(): Promise<string[]> {
-  const targets = new Set<string>([
-    ...PRODUCTION_ENTRYPOINTS,
-    ...TOOL_ENTRYPOINTS,
-  ]);
-  for (const module of MODULES) {
-    for (const set of [module.unit, module.coverage]) {
-      if (!set || set.runner === "vitest") continue;
-      for (const test of await resolveTests(set)) targets.add(test);
-    }
-    for (const suite of module.integration ?? []) targets.add(suite);
-  }
-  return [...targets].sort();
-}
-
-/**
- * The longest argument list one spawned `deno` command carries (REL-105). On
- * a Windows host whose `deno` is a version-manager shim, the shim refuses a
- * command line beyond roughly 8,000 characters, far below the operating
- * system's own limit, so the check gate and the largest unit set could not
- * run there at all.
- */
-export const COMMAND_LINE_CHARACTERS = 7_000;
-
-/**
- * A file list split, in order, so that each batch fits one command line
- * together with the `fixed` arguments every batch repeats. Every file lands
- * in exactly one batch; one too long for the budget gets a batch of its own
- * rather than being dropped.
- */
-export function argumentBatches(
-  fixed: readonly string[],
-  files: readonly string[],
-  limit: number = COMMAND_LINE_CHARACTERS,
-): string[][] {
-  const budget = limit - fixed.join(" ").length;
-  const batches: string[][] = [];
-  let length = 0;
-  for (const file of files) {
-    const current = batches.at(-1);
-    if (current && length + 1 + file.length <= budget) {
-      current.push(file);
-      length += 1 + file.length;
-    } else {
-      batches.push([file]);
-      length = file.length;
-    }
-  }
-  return batches;
-}
-
-/** Runs one `deno` subcommand over a file list, in as few commands as fit. */
-async function denoOver(
-  fixed: readonly string[],
-  files: readonly string[],
-  environment: Readonly<Record<string, string>> = {},
-): Promise<void> {
-  for (const batch of argumentBatches(fixed, files)) {
-    await deno([...fixed, ...batch], environment);
-  }
-}
-
-/** Every module the `build` gate compiles before it emits artifacts. */
-export function buildTargets(): readonly string[] {
-  return [...PRODUCTION_ENTRYPOINTS];
-}
-
-/** The module-boundary gate: cheap text analysis, so it runs first. */
-function runArchitecture(): Promise<void> {
-  return deno([
-    "run",
-    ...permissionFlags(ARCHITECTURE_PERMISSIONS),
-    ARCHITECTURE_CHECKER,
-  ]);
-}
-
-async function runCheck(): Promise<void> {
-  await runArchitecture();
-  await denoOver(["check"], await checkTargets());
-  await pnpm(["exec", "astro", "check", "--root", "apps/web"]);
-}
-
-async function runBuild(): Promise<void> {
-  await contractsCheck();
-  await deno(["check", ...buildTargets()]);
-  await pnpm(["exec", "astro", "build", "--root", "apps/web"]);
-  // What the build ships: no React on public pages, and the islands' bytes.
-  await runUnitSet(moduleOrFail(WEB_BUILD_OUTPUT));
-}
-
 async function runOperator(args: readonly string[]): Promise<void> {
   const [id, ...forwarded] = args;
   const script = OPERATOR_SCRIPTS.find((candidate) => candidate.id === id);
@@ -519,60 +350,58 @@ async function runOperator(args: readonly string[]): Promise<void> {
       }`,
     );
   }
-  const permissions: Permissions = script.permissions;
   await deno([
     "run",
-    ...permissionFlags(permissions),
+    ...permissionFlags(script.permissions),
     script.script,
     ...forwarded,
   ]);
 }
 
-function flagValue(args: readonly string[], name: string): string | undefined {
-  const flag = args.find((argument) => argument.startsWith(`${name}=`));
-  return flag?.slice(name.length + 1);
+// --- Verbs ---------------------------------------------------------------
+
+function flagValues(args: readonly string[], name: string): string[] {
+  return args.filter((argument) => argument.startsWith(`${name}=`))
+    .map((argument) => argument.slice(name.length + 1));
 }
 
-async function main(): Promise<void> {
-  const [verb, ...rest] = Deno.args;
-  const requested = flagValue(rest, "--module");
-  switch (verb) {
-    case "all":
-      return await runAll();
-    case "unit":
-      return await runUnit(requested, await leftOut(rest));
-    case "integration":
-      return await runIntegration(requested, await leftOut(rest));
-    case "contract":
-      return await runContract(requested);
-    case "coverage":
-      return await runCoverage(
-        requested,
-        flagValue(rest, "--except"),
-      );
-    case "architecture":
-      return await runArchitecture();
-    case "check":
-      return await runCheck();
-    case "build":
-      return await runBuild();
-    case "ops":
-      return await runOperator(rest);
-    case "schema-types":
-      return await runSchemaTypes(rest.includes("--check"));
-    default:
-      throw new TaskFailure(
-        1,
-        `Unknown verb ${
-          verb ?? "(none)"
-        }. Use all, unit, integration, contract, coverage, architecture, check, build, ops, or schema-types.`,
-      );
-  }
-}
+const VERBS: Readonly<
+  Record<string, (args: readonly string[]) => Promise<void>>
+> = {
+  all: async () => {
+    await runUnit([]);
+    await runIntegration([]);
+    await runBuild();
+  },
+  architecture: () => runArchitecture(),
+  build: runBuild,
+  check: runCheck,
+  coverage: runCoverage,
+  integration: runIntegration,
+  ops: runOperator,
+  "schema-types": (args) => runSchemaTypes(args.includes("--check")),
+  unit: runUnit,
+  verify: async (args) => {
+    const passed = await verify({
+      again: args.includes("--again"),
+      all: args.includes("--all"),
+      base: flagValues(args, "--base")[0],
+    });
+    if (!passed) throw new TaskFailure(1, "Verification failed.");
+  },
+};
 
 if (import.meta.main) {
+  const [verb = "(none)", ...args] = Deno.args;
   try {
-    await main();
+    const run = VERBS[verb];
+    if (!run) {
+      throw new TaskFailure(
+        1,
+        `Unknown verb ${verb}. Use ${Object.keys(VERBS).join(", ")}.`,
+      );
+    }
+    await run(args);
   } catch (error) {
     console.error(`\n${error instanceof Error ? error.message : error}`);
     Deno.exit(error instanceof TaskFailure ? error.code : 1);

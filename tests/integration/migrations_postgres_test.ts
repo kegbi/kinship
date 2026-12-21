@@ -761,6 +761,158 @@ Deno.test("[GAP-037] the migration runner refuses a drifted catalog and leaves i
   });
 });
 
+/** Changes to a v16 database that keep its tables, each with what undoes it. */
+const STRUCTURAL_DRIFT: readonly (readonly [
+  what: string,
+  change: string,
+  undo: string,
+])[] = [
+  [
+    "a renamed table",
+    "alter table crm.dav_address_book_subscriptions rename to dav_drift",
+    "alter table crm.dav_drift rename to dav_address_book_subscriptions",
+  ],
+  [
+    "an altered column",
+    "alter table crm.users alter column first_name drop not null",
+    "alter table crm.users alter column first_name set not null",
+  ],
+  [
+    "a missing check",
+    "alter table crm.users drop constraint users_status_check",
+    "alter table crm.users add constraint users_status_check check (status in ('active', 'disabled', 'deleted'))",
+  ],
+  [
+    "a missing unique constraint",
+    "alter table crm.users drop constraint users_email_key",
+    "alter table crm.users add constraint users_email_key unique (email)",
+  ],
+  [
+    "a missing foreign key",
+    "alter table crm.workspaces drop constraint workspaces_created_by_user_id_fkey",
+    "alter table crm.workspaces add constraint workspaces_created_by_user_id_fkey foreign key (created_by_user_id) references crm.users(id) on delete set null",
+  ],
+  [
+    "a missing index",
+    "drop index crm.workspace_members_user_idx",
+    "create index workspace_members_user_idx on crm.workspace_members (user_id)",
+  ],
+  [
+    "another schema comment",
+    "comment on schema crm is 'drifted'",
+    "comment on schema crm is null",
+  ],
+  [
+    "another table comment",
+    "comment on table crm.users is 'drifted'",
+    "comment on table crm.users is 'Global login identity. A user can belong to one or more workspaces through workspace_members.'",
+  ],
+  [
+    "another column comment",
+    "comment on column crm.users.email is 'drifted'",
+    "comment on column crm.users.email is 'Primary login email address.'",
+  ],
+  [
+    "an added view",
+    "create view crm.drift as select id from crm.users",
+    "drop view crm.drift",
+  ],
+  [
+    "an added materialized view",
+    "create materialized view crm.drift as select count(*) total from crm.users",
+    "drop materialized view crm.drift",
+  ],
+  [
+    "an added sequence",
+    "create sequence crm.drift",
+    "drop sequence crm.drift",
+  ],
+  [
+    "an added foreign table",
+    `create foreign data wrapper kinship_drift_fdw;
+     create server kinship_drift_server foreign data wrapper kinship_drift_fdw;
+     create foreign table crm.drift (id integer) server kinship_drift_server;`,
+    "drop foreign data wrapper kinship_drift_fdw cascade",
+  ],
+  [
+    "an added partitioned table",
+    "create table crm.drift (id integer) partition by range (id)",
+    "drop table crm.drift",
+  ],
+  [
+    "an added function",
+    "create function crm.drift(integer) returns integer language sql immutable as 'select $1'",
+    "drop function crm.drift(integer)",
+  ],
+  [
+    "an added enum",
+    "create type crm.drift as enum ('one', 'two')",
+    "drop type crm.drift",
+  ],
+  [
+    "an added domain",
+    "create domain crm.drift as text check (value <> '')",
+    "drop domain crm.drift",
+  ],
+  [
+    "an added range",
+    "create type crm.drift as range (subtype = integer)",
+    "drop type crm.drift",
+  ],
+  [
+    "an added trigger",
+    `create function public.kinship_drift() returns trigger language plpgsql
+       as 'begin return new; end';
+     create trigger kinship_drift before update on crm.users
+       for each row execute function public.kinship_drift();`,
+    "drop function public.kinship_drift() cascade",
+  ],
+  [
+    "an added row-security policy",
+    "create policy kinship_drift on crm.users using (true)",
+    "drop policy kinship_drift on crm.users",
+  ],
+];
+
+Deno.test("[GAP-037] the migration runner refuses every kind of structural drift", async () => {
+  await withScratchDatabase(async ({ sql, url }) => {
+    await sql.unsafe(artifacts.v16Sql);
+    const run = () => applyCanonicalSchema(url, artifacts, builtCatalogs);
+    assert(await run() === "verify-v16", "an unmodified catalog verifies");
+    for (const [what, change, undo] of STRUCTURAL_DRIFT) {
+      await sql.unsafe(change);
+      const message = await refusal(run);
+      assert(
+        message === "Refusing ambiguous or drifted database state.",
+        `${what} was not refused: ${message}`,
+      );
+      await sql.unsafe(undo);
+    }
+    // Else an earlier change could be what a later refusal was about.
+    assert(await run() === "verify-v16", "every change was undone");
+  });
+});
+
+Deno.test("[REL-061] the v1-to-v16 upgrade keeps the request log and adds its digest", async () => {
+  await withScratchDatabase(async ({ sql, url }) => {
+    await sql.unsafe(artifacts.v1Sql);
+    await sql`
+      insert into crm.api_request_logs (method, path, client_ip, status_code)
+      values ('GET', '/upgrade-fixture', '127.0.0.1'::inet, 200)
+    `;
+    assert(
+      await applyCanonicalSchema(url, artifacts, builtCatalogs) ===
+        "upgrade-v1-to-v16",
+      "an exact v1 database upgrades to v16",
+    );
+    const kept = await sql<{ readonly digest: string | null }[]>`
+      select authentication_subject_digest as digest
+      from crm.api_request_logs where path = '/upgrade-fixture'
+    `;
+    assert(kept.length === 1, "the upgrade lost the logged request");
+  });
+});
+
 Deno.test("[GAP-037] the migration runner refuses a crm schema that matches no baseline", async () => {
   await withScratchDatabase(async ({ sql, url }) => {
     await sql`create schema crm`;

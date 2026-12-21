@@ -1002,8 +1002,13 @@ export function createConfiguredApiApp(
     mfaKeyset,
     objectStore,
     policy,
+    // A deployment always passes its own floor, whatever its APP_ENV. A suite
+    // that passes none would only sleep through it at every registration and
+    // sign-in, so in the test environment nothing waits.
     ...(responseEqualizerOverride
       ? { responseEqualizer: responseEqualizerOverride }
+      : environment === "test"
+      ? { responseEqualizer: { run: (work) => work() } }
       : {}),
     subjectKeyset,
   }));

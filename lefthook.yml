@@ -12,8 +12,7 @@ no_auto_install: true
 # Anchored `**` semantics: `*` stays inside one path segment.
 glob_matcher: doublestar
 
-# Formatting and lint only: the type check and the test suites exceed the
-# fifteen-second pre-commit budget, so they run on push.
+# Formatting and lint of the staged files only; the rest runs on push.
 pre-commit:
   parallel: true
   jobs:
@@ -58,20 +57,10 @@ pre-commit:
         - "apps/web/src/**/*.astro"
       run: node_modules/.bin/eslint {staged_files}
 
-# The whole-repository static gates, then the fast suites, each unchanged from
-# its `deno task` spelling. Pre-commit sees only the staged files, so a lint,
-# format, or type error in a file a commit did not touch is caught here rather
-# than in CI. Cheapest first, so a push fails as early as it can.
+# What this branch can have broken since `main` (tools/tasks/verify.ts). A step
+# that has already passed on these exact files is not run again, so the push
+# after a `deno task verify` takes seconds.
 pre-push:
-  parallel: false
   jobs:
-    - name: fmt
-      run: deno task fmt:check
-    - name: lint
-      run: deno task lint
-    - name: check
-      run: deno task check
-    - name: unit
-      run: deno task test:unit
-    - name: contract
-      run: deno task test:contract
+    - name: verify
+      run: deno task verify

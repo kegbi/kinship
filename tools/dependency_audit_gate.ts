@@ -5,7 +5,7 @@
  * audit stopped reporting it (MCP-E4).
  */
 if (import.meta.main) {
-  const result = await new Deno.Command(Deno.execPath(), {
+  const result = await new Deno.Command("deno", {
     args: ["audit", "--level=high"],
     env: { DENO_NO_PACKAGE_JSON: "1", NO_COLOR: "1" },
     stdout: "inherit",

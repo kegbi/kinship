@@ -12,21 +12,6 @@ export function e2eProjectName(pid: number, now: number): string {
   return `kinship-e2e-${pid}-${now}`;
 }
 
-const E2E_IMAGE_SERVICES = [
-  "web",
-  "gateway",
-  "migrate",
-  "worker",
-  "api",
-] as const;
-
-export function e2eImageNames(project: string): readonly string[] {
-  if (!/^kinship-e2e-\d+-\d+$/.test(project)) {
-    throw new Error("Refusing to target images for an invalid E2E project.");
-  }
-  return E2E_IMAGE_SERVICES.map((service) => `${project}-${service}:latest`);
-}
-
 /**
  * The gateway's host port, chosen before any container exists so the one
  * Compose environment already carries the final browser origin. Docker binds
@@ -155,24 +140,33 @@ export function e2ePlaywrightArgs(
 /** Runs one `docker` command in a run's environment and returns its output. */
 export type E2eDocker = (args: readonly string[]) => Promise<string>;
 
+/** The images a run-scoped project built, whichever services it has. */
+async function projectImages(
+  project: string,
+  docker: E2eDocker,
+): Promise<readonly string[]> {
+  if (!/^kinship-e2e-\d+-\d+$/.test(project)) {
+    throw new Error("Refusing to target images for an invalid E2E project.");
+  }
+  const listed = await docker([
+    "image",
+    "ls",
+    "--filter",
+    `reference=${project}-*`,
+    "--format",
+    "{{.Repository}}:{{.Tag}}",
+  ]);
+  return listed.split(/\r?\n/).filter(Boolean);
+}
+
 /** Removes exactly the images a run-scoped project built and proves them gone. */
 export async function removeE2eImages(
   project: string,
   docker: E2eDocker,
 ): Promise<void> {
-  const expected = e2eImageNames(project);
-  const list = async () =>
-    new Set(
-      (await docker(["image", "ls", "--format", "{{.Repository}}:{{.Tag}}"]))
-        .split(/\r?\n/).filter(Boolean),
-    );
-  const before = await list();
-  const present = expected.filter((image) => before.has(image));
-  if (present.length > 0) {
-    await docker(["image", "rm", ...present]);
-  }
-  const after = await list();
-  const remaining = expected.filter((image) => after.has(image));
+  const built = await projectImages(project, docker);
+  if (built.length > 0) await docker(["image", "rm", ...built]);
+  const remaining = await projectImages(project, docker);
   if (remaining.length > 0) {
     throw new Error(
       `E2E images remained after cleanup: ${remaining.join(", ")}`,
@@ -272,16 +266,14 @@ async function cleanupE2eArtifacts(
 
 /**
  * Every executable this launcher may spawn on either platform: Docker and
- * pnpm for the stack and browsers, `deno` for the Astro child, and
- * `powershell` on Windows or `ps` and `kill` elsewhere to inspect and
- * terminate exact process trees. TLS material is made in-process
- * (`e2e_tls.ts`), so no shell is needed for it. The `test:e2e` task and every
- * test set that runs `tools/e2e_test.ts` grant exactly this list (REL-040).
+ * pnpm for the stack and browsers, and `powershell` on Windows or `ps` and
+ * `kill` elsewhere to inspect and terminate exact process trees. TLS material
+ * is made in-process (`e2e_tls.ts`), so no shell is needed for it. The
+ * `test:e2e` task grants exactly this list (REL-040).
  */
 export const E2E_PROCESS_BINARIES: readonly string[] = [
   "docker",
   "pnpm",
-  "deno",
   "powershell",
   "ps",
   "kill",
@@ -295,77 +287,31 @@ export const E2E_COMPOSE_ARGS = [
   "compose.test.yaml",
 ] as const;
 
-export const E2E_ASTRO_TASK_ARGS = [
-  "task",
-  "dev:web",
-  "--ignore-lock",
-] as const;
-
+/** Runs the browser tests against a stack, and cleans up whatever happened. */
 export async function runE2eGate(operations: {
   readonly assertAbsent: () => Promise<void>;
   readonly cleanupFiles?: () => Promise<void>;
   readonly down: () => Promise<void>;
   readonly startup: () => Promise<void>;
   readonly stopTest: () => Promise<void>;
-  readonly stopWeb: () => Promise<void>;
   readonly test: () => Promise<void>;
-  readonly webStatus: () => Promise<Deno.CommandStatus>;
 }): Promise<void> {
   const errors: unknown[] = [];
-  let test: Promise<void> | undefined;
-  try {
+  const attempt = async (step: () => Promise<void>) => {
+    try {
+      await step();
+    } catch (error) {
+      errors.push(error);
+    }
+  };
+  await attempt(async () => {
     await operations.startup();
-    test = Promise.resolve().then(operations.test);
-    const result = await Promise.race([
-      test.then(
-        () => ({ type: "test-passed" } as const),
-        (error: unknown) => ({ error, type: "test-failed" } as const),
-      ),
-      operations.webStatus().then((
-        status,
-      ) => ({ status, type: "web-exited" } as const)),
-    ]);
-    if (result.type === "test-failed") throw result.error;
-    if (result.type === "web-exited") {
-      throw new Error(
-        `E2E web process exited with code ${result.status.code}.`,
-      );
-    }
-  } catch (error) {
-    errors.push(error);
-  } finally {
-    for (
-      const cleanup of [
-        operations.stopTest,
-        operations.stopWeb,
-        operations.down,
-        operations.assertAbsent,
-        operations.cleanupFiles ?? (() => Promise.resolve()),
-      ]
-    ) {
-      try {
-        await cleanup();
-      } catch (error) {
-        errors.push(error);
-      }
-    }
-    if (test) {
-      const settled = await Promise.race([
-        test.then(
-          () => true,
-          () => true,
-        ),
-        new Promise<false>((resolve) =>
-          setTimeout(() => resolve(false), 3_000)
-        ),
-      ]);
-      if (!settled) {
-        errors.push(
-          new Error("E2E browser process did not settle after cancellation."),
-        );
-      }
-    }
-  }
+    await operations.test();
+  });
+  await attempt(operations.stopTest);
+  await attempt(operations.down);
+  await attempt(operations.assertAbsent);
+  await attempt(operations.cleanupFiles ?? (() => Promise.resolve()));
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) {
     throw new AggregateError(errors, "E2E gate and cleanup failed.");
@@ -485,58 +431,42 @@ export interface OwnedProcess {
   readonly processTree: readonly number[];
 }
 
-interface OwnedWeb extends OwnedProcess {
-  readonly origin: string;
+interface ProcessRow {
+  readonly parent: number;
+  readonly pid: number;
+  /** In epoch milliseconds on Windows; 0 elsewhere. */
+  readonly started: number;
 }
 
-async function listenerIsReachable(origin: string): Promise<boolean> {
-  const url = new URL(origin);
-  try {
-    const connection = await Deno.connect({
-      hostname: url.hostname,
-      port: Number(url.port),
-    });
-    connection.close();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function processRows(): Promise<
-  readonly { readonly pid: number; readonly parent: number }[]
-> {
-  let rows: readonly { readonly pid: number; readonly parent: number }[];
+async function processRows(): Promise<readonly ProcessRow[]> {
   if (Deno.build.os === "windows") {
     const output = await commandOutput("powershell", [
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId | ConvertTo-Json -Compress",
+      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,@{n='Started';e={if($_.CreationDate){[DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds()}else{0}}} | ConvertTo-Json -Compress",
     ], {});
     const parsed: unknown = JSON.parse(output);
     const records = Array.isArray(parsed) ? parsed : [parsed];
-    rows = records.flatMap((record): { pid: number; parent: number }[] => {
+    return records.flatMap((record): ProcessRow[] => {
       if (typeof record !== "object" || record === null) return [];
-      const processId = Reflect.get(record, "ProcessId");
-      const parentProcessId = Reflect.get(record, "ParentProcessId");
-      return typeof processId === "number" &&
-          typeof parentProcessId === "number"
-        ? [{ pid: processId, parent: parentProcessId }]
-        : [];
-    });
-  } else {
-    const output = await commandOutput("ps", ["-eo", "pid=,ppid=,stat="], {});
-    rows = output.split(/\r?\n/).flatMap((line) => {
-      const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)$/);
-      // Zombies have already exited and cannot be killed; only their parent
-      // (or the host's init) can reap the remaining process-table entry.
-      return match && !match[3]?.startsWith("Z")
-        ? [{ pid: Number(match[1]), parent: Number(match[2]) }]
+      const pid = Reflect.get(record, "ProcessId");
+      const parent = Reflect.get(record, "ParentProcessId");
+      const started = Reflect.get(record, "Started");
+      return typeof pid === "number" && typeof parent === "number"
+        ? [{ parent, pid, started: Number(started ?? 0) }]
         : [];
     });
   }
-  return rows;
+  const output = await commandOutput("ps", ["-eo", "pid=,ppid=,stat="], {});
+  return output.split(/\r?\n/).flatMap((line) => {
+    const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\S+)$/);
+    // Zombies have already exited and cannot be killed; only their parent
+    // (or the host's init) can reap the remaining process-table entry.
+    return match && !match[3]?.startsWith("Z")
+      ? [{ parent: Number(match[2]), pid: Number(match[1]), started: 0 }]
+      : [];
+  });
 }
 
 export async function exactProcessTree(
@@ -554,14 +484,22 @@ export async function exactProcessTree(
   return tree;
 }
 
+/**
+ * Whether every process is gone within three seconds. Windows soon gives a
+ * freed PID to a new process, so one that started after `stopped`, when these
+ * were told to stop, is not one of them.
+ */
 export async function waitForProcessAbsence(
   processTree: readonly number[],
+  stopped = Date.now(),
 ): Promise<boolean> {
   const targets = new Set(processTree);
   const deadline = Date.now() + 3_000;
   do {
     const rows = await processRows();
-    if (!rows.some((row) => targets.has(row.pid))) return true;
+    if (!rows.some((row) => targets.has(row.pid) && row.started < stopped)) {
+      return true;
+    }
     if (Date.now() >= deadline) return false;
     await new Promise((resolve) => setTimeout(resolve, 100));
   } while (true);
@@ -598,6 +536,7 @@ export async function terminateExactProcesses(
 ): Promise<void> {
   const descendants = [...new Set(processTree)].reverse();
   if (descendants.length === 0) return;
+  const stopped = Date.now();
   if (Deno.build.os === "windows") {
     const output = await new Deno.Command("powershell", {
       args: [
@@ -613,11 +552,15 @@ export async function terminateExactProcesses(
       stdout: "null",
       stderr: "piped",
     }).output();
-    await reconcileTerminationOutcome({
-      code: output.code,
-      stderr: new TextDecoder().decode(output.stderr).trim(),
-      success: output.success,
-    }, descendants);
+    await reconcileTerminationOutcome(
+      {
+        code: output.code,
+        stderr: new TextDecoder().decode(output.stderr).trim(),
+        success: output.success,
+      },
+      descendants,
+      (tree) => waitForProcessAbsence(tree, stopped),
+    );
     return;
   } else {
     const failures: unknown[] = [];
@@ -649,19 +592,11 @@ export async function terminateExactProcesses(
       );
     }
   }
-  if (!(await waitForProcessAbsence(descendants))) {
+  if (!(await waitForProcessAbsence(descendants, stopped))) {
     throw new Error(
       `Exact process tree remained alive: ${descendants.join(", ")}.`,
     );
   }
-}
-
-async function waitForListenerAbsence(origin: string): Promise<boolean> {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    if (!(await listenerIsReachable(origin))) return true;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return false;
 }
 
 export async function stopOwnedProcess(
@@ -692,210 +627,6 @@ export async function stopOwnedProcess(
       `Owned process ${process.child.pid} did not settle after termination.`,
     );
   }
-  if (!(await waitForProcessAbsence(processTree))) {
-    throw new Error(
-      `Owned process tree remained alive: ${processTree.join(", ")}.`,
-    );
-  }
-}
-
-export async function stopWeb(web: OwnedWeb): Promise<void> {
-  const errors: unknown[] = [];
-  try {
-    await stopOwnedProcess(web);
-  } catch (error) {
-    errors.push(error);
-  }
-  if (!(await waitForListenerAbsence(web.origin))) {
-    errors.push(new Error(`E2E web listener remained bound at ${web.origin}.`));
-  }
-  if (errors.length === 1) throw errors[0];
-  if (errors.length > 1) {
-    throw new AggregateError(errors, "E2E web process cleanup failed.");
-  }
-}
-
-export async function finishAstroReadinessAttempt(operations: {
-  readonly exited: Promise<{
-    readonly status: Deno.CommandStatus;
-    readonly type: "exit";
-  }>;
-  readonly listenerIsReachable: () => Promise<boolean>;
-  readonly stop: () => Promise<void>;
-}): Promise<"retry"> {
-  const exit = await Promise.race([
-    operations.exited,
-    new Promise<{ readonly type: "pending" }>((resolve) =>
-      setTimeout(() => resolve({ type: "pending" }), 0)
-    ),
-  ]);
-  if (exit.type === "exit") return "retry";
-  const listener = await operations.listenerIsReachable();
-  const failure = new Error(
-    listener
-      ? `deno task dev:web bound a listener but did not serve the expected page within ${
-        ASTRO_PAGE_READINESS_MS / 1_000
-      } seconds.`
-      : `deno task dev:web did not bind its listener within ${
-        ASTRO_STARTUP_MS / 1_000
-      } seconds.`,
-  );
-  try {
-    await operations.stop();
-  } catch (cleanupError) {
-    throw new AggregateError(
-      [failure, cleanupError],
-      "Astro readiness and cleanup failed.",
-    );
-  }
-  throw failure;
-}
-
-/**
- * The page-readiness budget measures only how long an already listening Astro
- * child may take to serve the real page. Process start-up owns a separate
- * budget so a slow cold start inside the coverage aggregate cannot consume the
- * page deadline of a healthy child.
- */
-export const ASTRO_PAGE_READINESS_MS = 30_000;
-export const ASTRO_STARTUP_MS = 120_000;
-
-const ASTRO_READY_TITLE = "<title>Kinship — Remember what matters</title>";
-
-export interface AstroReadinessOperations {
-  readonly exited: Promise<{
-    readonly status: Deno.CommandStatus;
-    readonly type: "exit";
-  }>;
-  readonly listenerIsReachable: () => Promise<boolean>;
-  readonly now: () => number;
-  readonly pageIsReady: (budgetMs: number) => Promise<boolean>;
-  readonly sleep: (milliseconds: number) => Promise<void>;
-}
-
-export type AstroReadinessResult =
-  | { readonly type: "ready" }
-  | {
-    readonly listenerBound: boolean;
-    readonly status: Deno.CommandStatus;
-    readonly type: "exit";
-  }
-  | { readonly type: "timeout" };
-
-export async function awaitAstroReadiness(
-  operations: AstroReadinessOperations,
-): Promise<AstroReadinessResult> {
-  const startupDeadline = operations.now() + ASTRO_STARTUP_MS;
-  let pageDeadline: number | undefined;
-  while (true) {
-    if (pageDeadline === undefined) {
-      // A bound strict port is the child's own ready signal: only then can it
-      // serve, so only then does the page-readiness budget start.
-      if (await operations.listenerIsReachable()) {
-        pageDeadline = operations.now() + ASTRO_PAGE_READINESS_MS;
-      } else if (operations.now() >= startupDeadline) {
-        return { type: "timeout" };
-      }
-    }
-    if (pageDeadline !== undefined) {
-      const remaining = pageDeadline - operations.now();
-      if (remaining <= 0) return { type: "timeout" };
-      // One probe request may use the whole remaining budget: aborting the
-      // request that proves readiness is what made the probe non-deterministic
-      // while the machine was loaded.
-      if (await operations.pageIsReady(remaining)) {
-        const stillRunning = await Promise.race([
-          operations.exited.then(() => false),
-          operations.sleep(100).then(() => true),
-        ]);
-        if (stillRunning) return { type: "ready" };
-      }
-    }
-    const result = await Promise.race([
-      operations.exited,
-      operations.sleep(200).then(() => ({ type: "pending" } as const)),
-    ]);
-    if (result.type === "exit") {
-      return {
-        listenerBound: await operations.listenerIsReachable(),
-        status: result.status,
-        type: "exit",
-      };
-    }
-  }
-}
-
-async function astroPageIsReady(
-  origin: string,
-  budgetMs: number,
-): Promise<boolean> {
-  try {
-    const response = await fetch(origin, {
-      signal: AbortSignal.timeout(Math.max(budgetMs, 1_000)),
-    });
-    const body = await response.text();
-    return response.ok && body.includes(ASTRO_READY_TITLE);
-  } catch {
-    // The selected port has not bound yet.
-    return false;
-  }
-}
-
-export async function startAstro(apiOrigin: string): Promise<OwnedWeb> {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const port = 20_000 +
-      crypto.getRandomValues(new Uint16Array(1))[0]! % 40_000;
-    const origin = `http://127.0.0.1:${port}`;
-    const child = new Deno.Command("deno", {
-      args: [...E2E_ASTRO_TASK_ARGS],
-      cwd: new URL("../", import.meta.url),
-      env: {
-        API_ORIGIN: apiOrigin,
-        E2E_STRICT_PORT: "1",
-        WEB_PORT: String(port),
-      },
-      stdin: "piped",
-      stdout: "inherit",
-      stderr: "inherit",
-    }).spawn();
-    const exited = child.status.then((
-      status,
-    ) => ({ status, type: "exit" } as const));
-    const result = await awaitAstroReadiness({
-      exited,
-      listenerIsReachable: () => listenerIsReachable(origin),
-      now: () => Date.now(),
-      pageIsReady: (budgetMs) => astroPageIsReady(origin, budgetMs),
-      sleep: (milliseconds) =>
-        new Promise((resolve) => setTimeout(resolve, milliseconds)),
-    });
-    if (result.type === "ready") {
-      return {
-        child,
-        origin,
-        processTree: await exactProcessTree(child.pid),
-      };
-    }
-    if (result.type === "exit") {
-      // A different process won the strict port; choose another random port.
-      if (result.listenerBound) continue;
-      throw new Error(
-        `deno task dev:web exited with code ${result.status.code} before readiness.`,
-      );
-    }
-    const web = {
-      child,
-      origin,
-      processTree: await exactProcessTree(child.pid),
-    };
-    const outcome = await finishAstroReadinessAttempt({
-      exited,
-      listenerIsReachable: () => listenerIsReachable(origin),
-      stop: () => stopWeb(web),
-    });
-    if (outcome === "retry") continue;
-  }
-  throw new Error("Astro could not bind a verified strict-port listener.");
 }
 
 async function waitForApi(origin: string): Promise<void> {
@@ -979,11 +710,9 @@ async function main(): Promise<void> {
         throw new Error(`pnpm ${args.join(" ")} exited ${status.code}`);
       }
     },
-    webStatus: () => new Promise<Deno.CommandStatus>(() => undefined),
     stopTest: async () => {
       if (browser) await stopOwnedProcess(browser);
     },
-    stopWeb: () => Promise.resolve(),
     down: () =>
       command(
         "docker",

@@ -9,9 +9,9 @@ exports.
 
 ## Core Goals
 
-- Maintain at least 80% line, branch, and function coverage for production code.
-  Required user flows still need end-to-end coverage, and changed behavior,
-  security/tenant boundaries, and schema behavior always need focused tests.
+- Keep production code at or above 80% line, branch, and function coverage,
+  which CI measures every night over the whole codebase, and every delivered
+  user flow covered end to end.
 - Build a modular, expandable architecture that supports future extensibility
   without forcing broad rewrites.
 - Preserve solid architectural boundaries so each application module can be
@@ -19,69 +19,22 @@ exports.
 
 ## Delivery Default
 
-Ship vertical user-visible behavior. The accepted architecture, product,
-authorization, and schema documents are sufficient to start application work. Do
-not add another contract, spike, validator, framework, or foundation ticket
-unless the active feature is concretely blocked without it.
-
-Production behavior follows a small RED -> GREEN -> REFACTOR cycle:
-
-1. Add the narrowest focused test for the requested behavior or regression and
-   observe the intended failure before changing production code.
-2. Implement the smallest architecture-compliant change that passes it.
-3. Refactor only while focused and affected tests remain green.
-
-Apply evidence proportionately:
-
-- Ordinary feature work runs its focused tests and affected existing gates.
-- Database, security, tenant, API, browser, and infrastructure tests are added
-  when the ticket changes those boundaries, not pre-emptively for future work.
-- Required cataloged user flows receive Playwright coverage when the complete
-  flow is delivered. A scaffold does not pretend to deliver a flow.
-- Documentation-only planning changes use review and existing validators. They
-  do not require a new permanent test unless machine-consumed behavior changes.
-- Spikes are time-boxed to the decision needed by the active feature. Once one
-  option is selected or an option is rejected, stop hardening rejected
-  alternatives.
-
-Use three verification levels and do not collapse them into one repeated gate:
-
-1. The RED -> GREEN inner loop runs only the focused test and the cheapest
-   directly affected check.
-2. The candidate runs affected coverage, static checks, and at most the affected
-   browser/database boundary once, after implementation stabilizes.
-3. Full repository coverage, production-image builds, all-browser E2E, schema
-   matrices, and release checks run once at the owning flow, phase, or release
-   integration checkpoint, not after each sub-ticket or review amendment.
-
-An unrelated aggregate-gate failure gets one bounded reproduction and enough
-diagnosis to prove whether the candidate caused it. If it is unrelated, create
-or queue a separate reliability ticket; do not expand the current candidate. It
-may block the later phase/release checkpoint, but not acceptance of an otherwise
-valid bounded candidate.
-
-Use one clean implementer context per ticket and one separate clean, read-only
-reviewer for the exact candidate. Keep a single candidate commit; do not create
-test-freeze commits, hash catalogs, controller IDs, packet files, mirrored
-state, or evidence documents solely to operate the workflow. Review findings
-normally return to the same implementer with a regression test, and the same
-reviewer may verify a localized amendment. Use a fresh implementer and reviewer
-only for a high-risk redesign, a changed schema/security/tenant/API boundary, or
-after a repeated failed approach.
-
-Prefer serialization and one authoritative refresh over multiple independent
-client-side owners. Before adding a third async owner, generation, watermark, or
-in-memory registry to one UI surface, stop and either simplify the observable
-behavior or extract one small pure reducer consumed by that surface. Do not
-preserve transient state across remount, navigation, or process death unless an
-accepted user-facing contract requires it. Line-count caps are diagnostic only;
-never recut or compact a correct vertical solely to meet an arbitrary LOC cap.
-
-The controller integrates only an approved exact candidate after rerunning the
-applicable gates. See
 [docs/development/autonomous-delivery.md](docs/development/autonomous-delivery.md)
-and invoke the repo-local `run-tdd-ticket-loop` skill for autonomous
-implementation. The active work order is
+holds every process rule; read it before changing anything. In short:
+
+- Ship behavior a person can notice. The accepted architecture, product,
+  authorization, and schema documents are enough to start. Add no contract,
+  spike, validator, or framework that the change itself does not need.
+- Use the lightest tier that fits. Only a change that could leak or destroy
+  data, lock someone out, or break a published contract is written test first
+  and gets an independent review.
+- One behavior gets one test, at the lowest level that can see it. Do not test
+  wording, markup, configuration text, or prose.
+- While you work, run only the test you are working on. When the change is
+  ready, run `deno task verify` once and commit. Do not run other aggregate
+  gates by hand, and do not repeat one that is green.
+
+The active work order is
 [docs/planning/active-delivery.md](docs/planning/active-delivery.md).
 
 ## Technology and Architecture Baseline
@@ -96,8 +49,8 @@ implementation. The active work order is
   defines the modular-monolith boundaries, dependency direction, workspace
   isolation rules, API contract, and accepted container topology.
 - [docs/architecture/quality-gates.md](docs/architecture/quality-gates.md)
-  defines the mandatory coverage interpretation, Deno-first checks, schema
-  tests, dependency controls, hooks, and CI gates.
+  defines the commands, Deno-first checks, schema tests, dependency controls,
+  hooks, and CI gates.
 - [docs/architecture/repository-layout.md](docs/architecture/repository-layout.md)
   fixes the scaffold paths, public entry points, import rules, and generated
   artifact locations.

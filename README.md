@@ -208,30 +208,32 @@ for the full contract.
 
 ## Development
 
-Root `build`, `check`, `test`, `test:coverage`, and `test:e2e` tasks provide the
-corresponding application gates.
+`deno task verify` is the one gate to run before a commit. It runs, side by
+side, the checks and suites your change can have broken, and says what it left
+out. While you work, run the one test you are working on:
 
-- `deno task test:e2e` provisions a unique, disposable production-built Compose
-  stack and runs all configured browsers through its sole public entry point, a
-  TLS gateway on a Docker-assigned loopback port. The Astro renderer, API, and
-  PostgreSQL services remain private; Mailpit's Docker-assigned loopback
-  listener is exposed only as test control for captured mail. The gate always
-  removes the exact test project and volumes.
-- `deno task test:integration`, root `test`, and root `test:coverage` provision
-  a clean disposable PostgreSQL project themselves; they do not consume an
-  ambient `DATABASE_URL`.
-- `deno task test:unit`, `test:integration`, `test:contract`, and
-  `test:coverage` each accept `--module=<id>` to run one module's suite from
-  `tools/tasks/manifest.ts`, which is the single source of truth for test
-  composition, coverage includes, and permission sets. Root `test` always runs
-  every aggregated module.
-- The PostgreSQL schema tasks remain available and independent.
+- `deno task test:unit <file or folder>` for a suite that needs no container,
+  backend or web;
+- `deno task test:integration <part of a suite's name>` for one that needs
+  PostgreSQL. It starts a clean disposable server itself and never reads an
+  ambient `DATABASE_URL`;
+- `deno task test:e2e <spec> --project=chromium` for a browser flow. It builds a
+  unique, disposable Compose stack and reaches it only through its TLS gateway
+  on a Docker-assigned loopback port. The Astro renderer, API, and PostgreSQL
+  services stay private; Mailpit's loopback listener is exposed only as test
+  control for captured mail. The exact project, its volumes, and its images are
+  removed afterwards.
+
+[docs/architecture/quality-gates.md](docs/architecture/quality-gates.md) lists
+every command, and
+[docs/development/autonomous-delivery.md](docs/development/autonomous-delivery.md)
+says how much testing and review a change needs.
 
 Optional local Git hooks live in `lefthook.yml`: install them once per clone
-with `pnpm exec lefthook install` to get the staged-file formatter and lint
-checks on commit and `test:unit` plus `test:contract` on push. They are never
-installed automatically, because one `.git` directory is shared by every
-worktree of this repository.
+with `pnpm exec lefthook install` to check the staged files' format and lint on
+commit and to run `deno task verify` on push. They are never installed
+automatically, because one `.git` directory is shared by every worktree of this
+repository.
 
 ## Documentation
 

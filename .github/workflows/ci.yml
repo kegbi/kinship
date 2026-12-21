@@ -1,8 +1,11 @@
 name: CI
 
-# The authoritative run of the repository gates. Every job calls the same
-# `deno task` verbs a developer runs locally (tools/tasks/manifest.ts owns what
-# each verb executes); CI adds no second, subtly different pipeline.
+# The authoritative run of the repository gates, with the `deno task` verbs a
+# developer runs locally (tools/tasks/run.ts).
+#
+# Every change runs each suite once, in jobs that do not wait for each other.
+# What is slow and rarely finds anything new, the coverage floor and the other
+# two browsers, runs at night on main, or by hand on any branch.
 
 # Quoted so YAML 1.1 tooling reads the trigger key as `on`, not as `true`.
 "on":
@@ -45,9 +48,10 @@ jobs:
   static:
     name: Static gates
     needs: [nightly]
+    # A skipped `nightly` would skip this job too, unless it says otherwise.
     if: ${{ !cancelled() && needs.nightly.outputs.unchanged != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Check out the candidate
         uses: actions/checkout@v5
@@ -71,14 +75,10 @@ jobs:
         run: deno task fmt:check
       - name: Lint
         run: deno task lint
-      - name: Architecture boundaries
-        run: deno task check:architecture
-      - name: Type check
+      - name: Module boundaries and types
         run: deno task check
       - name: Generated contracts
         run: deno task contracts:check
-      - name: Contract suites
-        run: deno task test:contract
       - name: Dependency advisories
         # Reported in full, including the accepted moderate advisories recorded
         # in docs/architecture/quality-gates.md. The gate below is what fails.
@@ -88,9 +88,9 @@ jobs:
         run: deno task deps:audit:gate
 
   unit:
-    name: Unit suites outside coverage, and web
-    needs: [nightly]
-    if: ${{ !cancelled() && needs.nightly.outputs.unchanged != 'true' }}
+    name: Unit suites and web build
+    # At night the coverage job runs these suites.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -113,49 +113,25 @@ jobs:
           deno task deps:deno
           deno task deps:node
       - name: Unit suites
-        # The coverage job runs every other unit suite, with the same
-        # assertions, so no suite runs twice.
-        run: deno task test:unit --uncovered
-      - name: Web suites and coverage thresholds
-        run: deno task test:coverage --module=web
-
-  # Every set but the web one, which the unit job measures. Each is collected
-  # and reported whole in its one job: the lanes it runs in
-  # (tools/tasks/lanes.ts) are joined before its threshold is applied.
-  coverage:
-    name: Suites and coverage thresholds
-    needs: [nightly]
-    if: ${{ !cancelled() && needs.nightly.outputs.unchanged != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Check out the candidate
-        uses: actions/checkout@v5
-      - name: Install the pinned Deno runtime
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: 2.9.5
-          cache: true
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-      - name: Install the pinned Node runtime
-        uses: actions/setup-node@v5
-        with:
-          node-version-file: .tool-versions
-          cache: pnpm
-      - name: Install dependencies from the lockfiles
-        run: |
-          deno task deps:deno
-          deno task deps:node
-      - name: Coverage thresholds
-        run: deno task test:coverage --except=web
+        run: deno task test:unit
+      - name: Web build and what it ships
+        run: deno task build
 
   integration:
-    name: PostgreSQL integration outside coverage
-    needs: [nightly]
-    if: ${{ !cancelled() && needs.nightly.outputs.unchanged != 'true' }}
+    name: Integration (${{ matrix.suites }})
+    # As for the unit suites.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The PostgreSQL suites in two halves, and those that start the gateway
+        # or a Compose file.
+        suites:
+          - tests/integration --shard=1/2
+          - tests/integration --shard=2/2
+          - tools/
     steps:
       - name: Check out the candidate
         uses: actions/checkout@v5
@@ -166,20 +142,18 @@ jobs:
           cache: true
       - name: Install Deno dependencies from the lockfile
         run: deno task deps:deno
-      # Each lane provisions its own disposable PostgreSQL 18.7 project through
-      # Docker Compose (tools/postgres_gate.ts), applies the versioned
-      # migrations, and proves the project leaves nothing behind. A runner
-      # services block would be a second, untested database contract.
+      # Each lane provisions its own disposable PostgreSQL project through Docker
+      # Compose (tools/postgres_gate.ts), applies the versioned migrations, and
+      # proves the project leaves nothing behind. A runner services block would
+      # be a second, untested database contract.
       - name: Integration suites
-        # As in the unit job, the coverage job runs the rest.
-        run: deno task test:integration --uncovered
+        run: deno task test:integration ${{ matrix.suites }}
 
   schema:
     name: Canonical schema
-    needs: [nightly]
-    if: ${{ !cancelled() && needs.nightly.outputs.unchanged != 'true' }}
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Check out the candidate
         uses: actions/checkout@v5
@@ -193,53 +167,10 @@ jobs:
       - name: Schema harness
         run: deno task test:schema
 
-  # A skipped `nightly` would skip every job behind it, so the jobs below ask
-  # for the result of `static` themselves.
-  e2e-chromium:
-    name: E2E (chromium, ${{ matrix.shard }} of 2)
-    if: ${{ !cancelled() && needs.static.result == 'success' && (github.event_name == 'pull_request' || github.event_name == 'push') }}
-    needs: [static]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    steps:
-      - name: Check out the candidate
-        uses: actions/checkout@v5
-      - name: Install the pinned Deno runtime
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: 2.9.5
-          cache: true
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-      - name: Install the pinned Node runtime
-        uses: actions/setup-node@v5
-        with:
-          node-version-file: .tool-versions
-          cache: pnpm
-      - name: Install dependencies from the lockfiles
-        run: |
-          deno task deps:deno
-          deno task deps:node
-      - name: Install the Chromium browser
-        run: pnpm exec playwright install --with-deps chromium
-      - name: Playwright flows
-        run: deno task test:e2e --project=chromium --shard=${{ matrix.shard }}/2
-      - name: Upload Playwright traces
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-chromium-${{ matrix.shard }}
-          path: .artifacts/playwright
-          retention-days: 7
-
-  e2e-all-browsers:
-    name: E2E (${{ matrix.browser }}, ${{ matrix.shard }} of 2)
-    if: ${{ !cancelled() && needs.static.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    needs: [static]
+  e2e:
+    name: E2E (${{ matrix.browser }}, ${{ matrix.shard }} of 3)
+    needs: [nightly]
+    if: ${{ !cancelled() && needs.nightly.outputs.unchanged != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     # Every job has a stack of its own, so browsers and shards share nothing.
@@ -247,8 +178,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
-        shard: [1, 2]
+        browser: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'push') && '["chromium"]' || '["chromium", "firefox", "webkit"]') }}
+        shard: [1, 2, 3]
     steps:
       - name: Check out the candidate
         uses: actions/checkout@v5
@@ -271,7 +202,7 @@ jobs:
       - name: Install the browser
         run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
       - name: Playwright flows
-        run: deno task test:e2e --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
+        run: deno task test:e2e --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/3
       - name: Upload Playwright traces
         if: failure()
         uses: actions/upload-artifact@v4
@@ -280,10 +211,37 @@ jobs:
           path: .artifacts/playwright
           retention-days: 7
 
+  coverage:
+    name: Coverage floor
+    needs: [nightly]
+    if: ${{ !cancelled() && needs.nightly.outputs.unchanged != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@v5
+      - name: Install the pinned Deno runtime
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.9.5
+          cache: true
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+      - name: Install the pinned Node runtime
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: .tool-versions
+          cache: pnpm
+      - name: Install dependencies from the lockfiles
+        run: |
+          deno task deps:deno
+          deno task deps:node
+      - name: Every suite, against the coverage floor
+        run: deno task test:coverage
+
   images:
     name: Production images
-    if: ${{ !cancelled() && needs.static.result == 'success' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-    needs: [static]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

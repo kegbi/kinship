@@ -16,103 +16,11 @@ Quality work is part of each vertical slice. A separate hardening phase may add
 depth, but it may not repair missing baseline tests after a flow is marked
 delivered.
 
-## Test-First Delivery And Independent Review
-
-Production behavior and machine-consumed enforcement follow the repository's
-focused delivery loop:
-
-1. **RED** adds the narrowest truthful test, validator, or bounded executable
-   probe before production changes and records the intended failure.
-2. **GREEN** makes only the smallest architecture-compliant change needed to
-   pass that proof.
-3. **REFACTOR** improves structure while the focused and affected checks remain
-   green; newly discovered behavior returns to RED.
-4. One independent reviewer inspects the exact candidate revision and its
-   evidence. Localized findings return to the same implementer and reviewer;
-   refresh both contexts only for a material redesign, changed high-risk
-   boundary, or repeated failed approach.
-5. The orchestrator independently runs the smallest owning integration gate
-   before accepting the reviewed revision. Full aggregate/release gates run once
-   at their flow, phase, or release checkpoint.
-
-Documentation-only planning edits use review and existing validation rather than
-new permanent tests. Migrations, containers, CI, schemas, configuration, and
-repository tooling use a focused executable consumer check. A command that does
-nothing is never an acceptable harness.
-
-## Current Executable Commands
-
-At the 2026-08-13 baseline, `deno.json` exposes these real task families:
-
-| Command                        | Current executable scope                                     |
-| ------------------------------ | ------------------------------------------------------------ |
-| `deno task fmt`                | Format paths currently owned by the root Deno configuration. |
-| `deno task fmt:check`          | Check formatting for those current paths without mutation.   |
-| `deno task lint`               | Lint the existing repository tools.                          |
-| `deno task check`              | Type-check the current PostgreSQL schema tool.               |
-| `deno task deps:deno`          | Populate the Deno cache from the frozen root lock.           |
-| `deno task deps:node`          | Install the pnpm graph from the frozen root lock.            |
-| `deno task deps:audit`         | Audit the installed dependency graph for advisories.         |
-| `deno task test:schema`        | Run the primary live PostgreSQL schema harness.              |
-| `deno task test:schema:matrix` | Run both current schema harness variants.                    |
-
-The offline dependency proof appends the cache-only flag to each of those same
-frozen commands: `--cached-only` for Deno and `--offline` for pnpm.
-
-No application unit, integration, contract, coverage, browser, hook, main
-Compose, or CI aggregate command exists yet. Do not cite a future command as
-passing evidence. Introduce a missing command with the first real application
-harness that uses it. It must execute real behavior before any hook or CI
-provider calls it; a separate permanent command-self-test is not required.
-
-The retired workflow-prose and runtime-policy suites are historical validation,
-not active application gates. Frozen lockfiles and dependency tasks remain; add
-future supply-chain checks at the aggregate/CI boundary rather than blocking
-every feature with prose enforcement.
-
-No FND-003 runtime-graph gate is active. Its unaccepted partial snapshot was
-retired because the root only type-checked its test while the assertion itself
-failed. A future runtime-graph gate must arrive with a real root test task and
-passing repository artifacts in the same test-first change.
-
-## Planned Canonical Command Contract
-
-The root `deno task` interface remains the one supported entry point even when a
-task delegates to pnpm, Astro, Vitest, Playwright, Docker Compose, or a helper
-binary. Lefthook invokes these tasks; validation tasks do not delegate their
-semantics to Lefthook. The table below is the target command contract. Existing
-names remain executable with their current narrow scope until their test-first
-expansion is delivered; all other names are planned and must not be represented
-as available early.
-
-| Command                        | Required behavior                                                                             |
-| ------------------------------ | --------------------------------------------------------------------------------------------- |
-| `deno task fmt`                | Format owned source/document/config paths; never rewrite the canonical schema bundle.         |
-| `deno task fmt:check`          | Non-mutating formatter verification for all owned paths.                                      |
-| `deno task fix`                | Explicit formatting and safe lint fixes; never run from hooks or CI.                          |
-| `deno task lint`               | Deno strict lint plus targeted Astro/accessibility/React ESLint.                              |
-| `deno task check`              | Deno check for every backend/tool entry point, `astro check`, and frontend TypeScript checks. |
-| `deno task check:architecture` | Module/import/schema/catalog/route/flow/generated-file enforcement.                           |
-| `deno task test:unit`          | Backend domain/application and frontend utility/component unit tests.                         |
-| `deno task test:integration`   | Real PostgreSQL and external-boundary integration suites in an isolated project.              |
-| `deno task test:schema`        | Existing primary PostgreSQL schema harness.                                                   |
-| `deno task test:contract`      | Port adapters, OpenAPI, generated clients/types, problems, and schema drift.                  |
-| `deno task test:e2e`           | Production-like gateway stack in Chromium, Firefox, and WebKit.                               |
-| `deno task test:coverage`      | Independent 80% backend and frontend production TypeScript gates.                             |
-| `deno task test:prepush`       | Full non-browser suites plus a Chromium production-stack smoke project.                       |
-| `deno task test`               | Complete local test aggregate with explicit documented scope.                                 |
-| `deno task ci`                 | Frozen install, static checks, full tests, security gates, and artifact rules.                |
-
-Preserve the current `deno task test:schema:matrix` helper. The accepted target
-also requires `deno task hooks:install`, `deno task dev:reset-data`, and
-`deno task test:down`, but those helpers are planned until their truthful
-harnesses exist. Add narrowly named helpers for frozen install, frontend/backend
-build, Compose validation, isolated-stack lifecycle, OpenAPI/client generation,
-database-type generation, drift checks, and diagnostics as their behavior is
-implemented. The names `migration:status`, `migration:plan`, `migration:apply`,
-and `migration:verify` remain proposals until DG-02 selects the runner and
-synchronizes naming across the accepted contracts. Helpers are implementation
-details behind canonical commands, not alternate pipelines.
+How much testing and review a change needs is decided in
+[`autonomous-delivery.md`](../development/autonomous-delivery.md). The commands,
+hooks, and CI jobs that exist today are described in
+[`quality-gates.md`](../architecture/quality-gates.md). This plan holds what is
+still to come.
 
 ## Static And Tooling Gates
 
@@ -131,32 +39,10 @@ details behind canonical commands, not alternate pipelines.
 
 ## Coverage Interpretation
 
-The 80% requirement is enforced independently for the two executable TypeScript
-environments:
-
-1. Deno production TypeScript/TSX: 80% lines, branches, and functions.
-2. Frontend production TypeScript/TSX: 80% lines, branches, and functions.
-
-Holding each scope at 80% prevents an aggregate report from hiding missing
-frontend coverage behind backend volume or vice versa. Statements should also
-remain at 80% in the frontend provider when it reports them.
-
-Coverage configuration must use an exhaustive `include` set for every production
-source directory. A file that no test imports must still appear as uncovered;
-the test graph alone is not the denominator.
-
-The reviewed exclusion manifest may contain only:
-
-- generated API/database code with a named drift generator;
-- declaration-only and type-only files;
-- demonstrably unreachable defensive assertions with a written rationale.
-
-Composition roots, bootstrap, API/worker entry points, transports, adapters, and
-read models remain production code. Cover them through merged unit, integration,
-contract, and process-observable coverage rather than excluding them.
-
-Every exclusion names the file, reason, owner, and review date. Directory-wide
-ignores and casual coverage comments are forbidden.
+The 80% floor holds separately for the backend and for the web, so neither hides
+a gap in the other. A production file that no test imports counts as uncovered.
+Only tests, their helpers, and generated code are left out; composition roots,
+entry points, transports, adapters, and read models are production code.
 
 E2E completeness is separate: every delivered required flow has a real
 Playwright test reference and every applicable page state has its required
@@ -369,77 +255,18 @@ and all diagnostics before artifact upload.
 
 ## CI Pipeline
 
-These stages describe the provider-neutral target, not a currently installed CI
-workflow. First make each root command execute its real local harness. Then
-select the CI provider and record its permissions, event/fork policy, secret
-boundary, immutable third-party pins, artifact retention, and required-check
-mapping before adding provider-specific configuration. CI aggregates the same
-root commands; it must not become the first or only implementation of a gate.
+The installed workflow and its jobs are described in
+[`quality-gates.md`](../architecture/quality-gates.md#ci-stages). What it does
+not do yet:
 
-### Stage 1: Reproducibility and static contracts
+- scan the built images, and create an SBOM and provenance for them;
+- scan for secrets;
+- for a release candidate, run upgrade and recovery, backup and restore,
+  performance, and deployment smoke jobs against the target environment.
 
-- Frozen Deno and pnpm installs.
-- Lockfile/manifests, package age, lifecycle-script allowlists, and generated
-  drift.
-- Schema-bundle integrity, formatting, lint, type checks, architecture,
-  catalogs, routes, and workflow references.
-
-### Stage 2: Independent coverage
-
-- Run backend unit/application suites and retain mergeable coverage without
-  declaring the final backend threshold yet.
-- Frontend utility/component suites enforce their independent 80%
-  line/branch/function gate.
-- Upload HTML/lcov and test reports on failure or explicit request, with short
-  access-controlled retention.
-
-### Stage 3: Real dependency verification
-
-- PostgreSQL 18 adapter/integration and schema suites.
-- PostgreSQL 17 schema and affected compatibility suites.
-- Object-store/mail/provider adapter contracts and failure cases.
-- Merge all backend unit, integration, contract, and process-observable reports,
-  include every production domain/application/adapter/transport/read-model/
-  bootstrap/API/worker path, reject shard gaps, and enforce the final
-  independent 80% line/branch/function gate.
-
-### Stage 4: Immutable build
-
-- Build and scan pinned production images from frozen dependencies.
-- Create SBOM/provenance.
-- Render the production-like Compose stack with immutable image references.
-
-### Stage 5: Contract and browser behavior
-
-- OpenAPI 3.1 and generated-client checks against the built API.
-- Playwright flows/page states/accessibility through gateway on Chromium,
-  Firefox, and WebKit.
-- Isolate sharding so the complete workflow manifest and coverage reports are
-  reconciled before promotion.
-
-### Stage 6: Security and release evidence
-
-- Deno and frontend dependency audits, secret scan, image scan, permission
-  policy, and migration report. Signing/attestation becomes mandatory only after
-  its proposed supply-chain policy and CI/deployment provider are accepted.
-- Release candidates also run upgrade/recovery, backup/restore, performance, and
-  deployment smoke jobs required by the target environment.
-
-Independent jobs may run in parallel. A final gate consumes every report and
-must not infer success from a missing artifact.
-
-## Local Hooks
-
-After canonical tasks are stable:
-
-- pre-commit runs non-mutating format, lint, check, architecture/catalog, and
-  fast unit work; target under 15 seconds;
-- pre-push runs unit, integration, schema, contract, and a Chromium smoke flow;
-  target under three minutes where measurement allows; and
-- CI remains authoritative and cannot be replaced by a hook.
-
-Move measured slow checks to CI explicitly; never silently skip them. Hook
-installation is idempotent and versioned.
+Signing and attestation become mandatory only after a supply-chain policy is
+accepted. The PostgreSQL 17 compatibility suite, `deno task test:schema:matrix`,
+stays a manual step at a schema release.
 
 ## Security And Privacy Verification
 
@@ -534,8 +361,8 @@ state within 10,000 ms. Work above that delivered bound must remain durable,
 visibly statused, and resumable or retryable rather than extending an ordinary
 request timeout. The machine-readable authority and blocking regression tasks
 are [`mvp-capacity-profile.json`](mvp-capacity-profile.json) and
-`deno task test:unit --module=performance`, plus the narrow production-built
-Chromium boundary
+`deno task test:integration people_directory_capacity`, plus the narrow
+production-built Chromium boundary
 `deno task test:e2e tests/e2e/perf.PERF-001.spec.ts --project=chromium`. These
 budgets are MVP regression thresholds, not production SLOs or a claim about a
 named deployment.
@@ -574,20 +401,20 @@ change cannot undo them unnoticed. Every ticket keeps these budgets green.
   (`people.profile#blank`) has its measured 4 requests in 2 steps after AUD-Q3.
   The rich person (`people.profile`) has its measured 5 requests in 3 steps
   after AUD-Q3 and AUD-F5-fix, within the 01 report's target of at most 6.
-- **Bytes.** `deno task test:unit --module=web-build`, which `deno task build`
-  runs after `astro build`, fails when a page's eager JavaScript exceeds its
-  budget. Eager JavaScript is the static closure of the page's scripts, which
-  the page preloads, measured in brotli at quality 11. Brotli is FER-08's and
-  FER-11's measuring unit, not what is served: the gateway serves gzip and the
-  edge adds no compression. The budgets are 4 KiB for public pages, 14.5 KiB for
-  the island-free settings overview, and 108 KiB for the typical island page,
-  with a named budget for each of the nine larger pages (Today 113 KiB, tasks
-  114 KiB, the person shell 195 KiB). The layout's eager JavaScript before a
-  session is ready has 14.5 KiB (13,091 B measured). Each protected page group's
-  gzipped CSS has its own budget below FER-09's 30 KB ceiling. Each JavaScript
-  budget is 10–14% over the largest page it covers, as measured on 2026-11-08;
-  the smallest page under the 108 KiB default has 18%. The CSS budgets are
-  13–15% over. The test file records each measurement beside its budget.
+- **Bytes.** `deno task build` measures what it has built, and fails when a
+  page's eager JavaScript exceeds its budget. Eager JavaScript is the static
+  closure of the page's scripts, which the page preloads, measured in brotli at
+  quality 11. Brotli is FER-08's and FER-11's measuring unit, not what is
+  served: the gateway serves gzip and the edge adds no compression. The budgets
+  are 4 KiB for public pages, 14.5 KiB for the island-free settings overview,
+  and 108 KiB for the typical island page, with a named budget for each of the
+  nine larger pages (Today 113 KiB, tasks 114 KiB, the person shell 195 KiB).
+  The layout's eager JavaScript before a session is ready has 14.5 KiB (14,464 B
+  measured on 2026-12-21). Each protected page group's gzipped CSS has its own
+  budget below FER-09's 30 KB ceiling. Each JavaScript budget is 10–14% over the
+  largest page it covers, as measured on 2026-11-08; the smallest page under the
+  108 KiB default has 18%. The CSS budgets are 13–15% over. The test file
+  records each measurement beside its budget.
 - **Web Vitals.** The same spec asserts Today's cumulative layout shift below
   `webVitals.todayCls.ceiling` (0.1) and the person page's largest contentful
   paint at 4x CPU throttling at or below `webVitals.personLcpCpu4Ms.ceiling`
@@ -680,10 +507,7 @@ scope-complete only when:
   and its in-scope regression budgets pass;
 - every schema change has empty/prior-release migration and recovery evidence;
 - accepted security gates and secret-redaction checks pass; and
-- implementation, catalog, ADR, and operator-facing change documentation agree;
-- every included ticket has recorded RED/GREEN/REFACTOR evidence, independent
-  review of its exact accepted revision with no unresolved actionable finding,
-  and orchestrator acceptance.
+- implementation, catalog, ADR, and operator-facing change documentation agree.
 
 This checklist accepts feature scope, not a deployment. It deliberately does not
 waive or imply provider, SLO, backup/restore, incident, rollout, or other

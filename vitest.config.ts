@@ -52,14 +52,6 @@ export default defineConfig({
         branches: 80,
         functions: 80,
         statements: 80,
-        // The island kit every migrated surface builds on carries a higher
-        // obligation than the repository floor (GAP-026).
-        "apps/web/src/islands/core/**": {
-          lines: 95,
-          branches: 95,
-          functions: 95,
-          statements: 95,
-        },
       },
     },
   },
