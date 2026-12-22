@@ -16,7 +16,7 @@ It keeps the breadth Monica users rely on, runs on a current production stack,
 adds an MCP endpoint so an AI agent can work in your workspace, and imports your
 existing Monica data with a full, reviewable report.
 
-![The Today page, with an overdue task, the tasks and a reminder due this week, and an upcoming birthday](docs/screenshots/today.png)
+![The Today page: an agenda with two late tasks, what is due today and this week, and two birthdays, beside the people it is time to reach out to](docs/screenshots/today.png)
 
 ## Highlights
 
@@ -45,22 +45,22 @@ important dates, work, food preferences, and a timeline of notes, calls,
 activities, and life events, with tasks, reminders, gifts, debts, documents, and
 photos alongside.
 
-![The person workspace for the sample contact John Doe](docs/screenshots/person.png)
+![The page of the sample contact John Doe: when you last spoke, what is good to know, contact details and family, what is coming up, and the history of messages, meetings, notes, and calls](docs/screenshots/person.png)
 
 ### People directory
 
-Search by name or nickname, filter by tag, star favorites, and act on several
-people at once.
+See when you last spoke with everyone and what is coming up. Search by name or
+nickname, filter by tag, star favorites, and act on several people at once.
 
-![The people directory with six sample contacts](docs/screenshots/people.png)
+![The people directory with fourteen sample contacts, when you last spoke with each, and what is coming up for them](docs/screenshots/people.png)
 
 ### Monica import
 
-The importer reads the export as data and never executes it. A dry run shows
-what was found, what is unsupported, and which legacy credentials are discarded
-before anything is written.
+The importer reads the export as data and never executes it. Before anything is
+written, it shows what comes in, what is worth a look, and what is left out,
+such as old logins.
 
-![The dry-run report for a Monica SQL export](docs/screenshots/monica-import.png)
+![A Monica SQL export before it is imported: what comes in, six photos the export names but does not hold, a login that is left out, and a debt that needs a currency](docs/screenshots/monica-import.png)
 
 ### MCP for AI agents
 
@@ -68,7 +68,7 @@ Create a scoped API token in settings, point an MCP client at
 `POST /api/v1/mcp`, and the agent can do exactly what that token allows. Every
 change is audited as the member who created the token.
 
-![The MCP guide page](docs/screenshots/mcp-guide.png)
+![The assistant guide, which explains how to connect an AI assistant over MCP](docs/screenshots/mcp-guide.png)
 
 ## Features
 
@@ -113,16 +113,16 @@ change is audited as the member who created the token.
 
 ## Importing from Monica
 
-Go to **Settings → Import → New import** and choose a Monica SQL data export or
-a Monica JSON export.
+Go to **Settings → Import → Import a file** and choose a Monica SQL data export
+or a Monica JSON export.
 
-1. **Validate.** The dry run parses the file and reports contacts, staged
-   records per source table, unsupported rows and fields, missing files, and
-   discarded credentials.
-2. **Choose.** Pick how unmatched contact-method types, currencies, and genders
-   map onto your workspace, and set the time zone used for imported reminders.
-3. **Commit.** The import runs in one workspace-scoped transaction. A failure
-   rolls everything back.
+1. **Check.** The file is read and nothing is written. You see what comes in,
+   what is worth a look, such as photos the export names but does not hold, and
+   what is left out, in Monica's own terms if you ask for them.
+2. **Choose.** Pick how unmatched contact types, currencies, and genders map
+   onto your workspace, and set the time zone used for imported reminders.
+3. **Import.** It runs in one workspace-scoped transaction. A failure rolls
+   everything back.
 
 Imports are repeatable: running the same export again reuses what was already
 imported and does not overwrite later edits. Legacy passwords, API keys, and
