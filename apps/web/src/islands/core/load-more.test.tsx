@@ -5,7 +5,6 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deferred } from "../../testing/api.ts";
 import { LoadMore } from "./load-more.tsx";
-import { buttonVariants } from "@/components/ui/variants.ts";
 
 afterEach(cleanup);
 
@@ -53,9 +52,6 @@ describe("GAP-026 LoadMore", () => {
     );
     expect(control().hidden).toBe(true);
     expect(control().getAttribute("aria-controls")).toBe("rows");
-    expect(control().className).toBe(
-      buttonVariants({ className: "load-more", variant: "outline" }),
-    );
   });
 
   it("passes the offered cursor, announces the load, and refuses a second click", async () => {

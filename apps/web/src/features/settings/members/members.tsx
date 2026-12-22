@@ -1,23 +1,11 @@
 /**
- * The members page (GAP-033): inviting a member, the active members and
- * pending invitations, and the role controls an owner or admin may use.
- *
- * One read slot loads the lists and then the role controls. The invitation
- * form is wired from its first render: an invitation sent before the page
- * has loaded is held, never submitted natively (REL-041, which would put the
- * invitee's email in the URL), and sent once the lists are in. Each role
- * save, and each invitation revocation (SECT-04), holds only its own control,
- * and a revocation that lands refreshes the lists from the server.
+ * Who is in this workspace, and who was asked to join. A row's menu changes
+ * what someone may do; inviting someone opens a dialog. The lists are read
+ * again after every change, because suspending someone also ends the
+ * invitations they sent.
  */
 
-import {
-  type ReactNode,
-  type SyntheticEvent,
-  useEffect,
-  useEffectEvent,
-  useReducer,
-  useRef,
-} from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   createWorkspaceInvitation,
   getWorkspaceMembers,
@@ -25,444 +13,399 @@ import {
   type ManagedMember,
   revokeWorkspaceInvitation,
   updateManagedMember,
-  type WorkspaceMembers,
 } from "../../../../../../packages/contracts/generated/auth-client.ts";
+import type { Action } from "@/components/ui/action-menu.tsx";
+import { Actions } from "@/components/ui/actions.tsx";
+import { Avatar } from "@/components/ui/avatar.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { Failed, Loading } from "@/components/ui/states.tsx";
 import {
-  badgeVariants,
-  buttonVariants,
-  cardVariants,
-} from "@/components/ui/variants.ts";
-import { settle, useLatestRequest } from "../../../islands/core/index.ts";
-import { formatInstant } from "../../../lib/time-presentation.ts";
-import { mountSettingsSurface } from "../form/settings-form.tsx";
-import { resolveSettingsContext } from "../shared/context.ts";
+  MAYBE_DONE,
+  mountIsland,
+  settle,
+  type Settled,
+  toast,
+} from "../../../islands/core/index.ts";
+import { type Member, memberOf, todayOf } from "../../../lib/member.ts";
+import { nameInitials } from "../../../lib/person-name.ts";
+import { aheadWords, dayOf } from "../../../lib/when.ts";
 import {
-  initialMembers,
-  INVITATION_SENT,
-  invitationRefusal,
-  invitationSender,
-  listWords,
-  membersReducer,
-  optionLabel,
-  REVOCATION_FAILED,
-} from "./members.ts";
+  clearSessionCache,
+  resolveWorkspaceSession,
+} from "../../../lib/workspace-context.ts";
+import { Ago } from "../ago.tsx";
+import { useOnDemand } from "../../../islands/core/on-demand.ts";
+import { browserNavigate, type Navigate } from "../shared/context.ts";
+import { focusRow, useAddressedControl, useKeptApi } from "../shared/hooks.ts";
+import type { Question } from "./member-question.tsx";
+import { type Invitation, memberActions, type Role, ROLES } from "./members.ts";
 
 export const MEMBERS_ISLAND = "settings-members";
 
-interface Invitation {
-  readonly email: string;
-  readonly role: "admin" | "member";
+const BEHIND =
+  "This was changed meanwhile. Look at it as it is now, then choose again.";
+
+interface Lists {
+  readonly invitations: readonly Invitation[];
+  readonly members: readonly ManagedMember[];
+  readonly reader: Member;
+  /** Which of the members is the one reading. */
+  readonly you: { readonly id: string; readonly role: Role };
 }
 
-export function MembersPage(props: { readonly onSettled?: () => void }) {
-  const [state, dispatch] = useReducer(membersReducer, initialMembers);
-  const request = useLatestRequest();
-  const workspace = useRef<string | undefined>(undefined);
-  // Where the first load stands for an invitation sent meanwhile: held while
-  // it runs, sent once it is in, dropped when there is no session.
-  const opened = useRef<"pending" | "ready" | "none">("pending");
-  const held = useRef<Invitation | undefined>(undefined);
-  const settled = useRef(props.onSettled);
-  const form = useRef<HTMLFormElement>(null);
-
-  /** Reads the lists, then the role controls; answers whether both landed. */
-  const load = async (): Promise<boolean> => {
-    const workspaceId = workspace.current!;
-    const lists = await request(() => getWorkspaceMembers(workspaceId));
-    if (!lists) return false;
-    if (lists.status !== "ready" || !lists.data) {
-      dispatch({ forbidden: lists.problem?.status === 403, type: "refused" });
-      return false;
-    }
-    dispatch({ lists: lists.data, type: "loaded" });
-    await manage();
-    return true;
+async function readLists() {
+  const resolved = await resolveWorkspaceSession();
+  if (resolved.status !== "ready") throw new Error("No session answered.");
+  const reader = memberOf(resolved.session);
+  const [joined, managed] = await Promise.all([
+    getWorkspaceMembers(reader.workspaceId),
+    listManagedMembers(reader.workspaceId),
+  ]);
+  if (!joined.ok) return joined;
+  if (!managed.ok) return managed;
+  const value: Lists = {
+    invitations: joined.value.invitations,
+    members: managed.value.members,
+    reader,
+    you: resolved.session.member,
   };
+  return { ok: true, value } as const;
+}
 
-  const manage = async (message?: string): Promise<void> => {
-    const workspaceId = workspace.current!;
-    const managed = await request(() => listManagedMembers(workspaceId));
-    if (!managed) return;
-    if (managed.status !== "ready" || !managed.data) {
-      dispatch({
-        message: managed.problem?.detail ??
-          "Member administration is unavailable.",
-        type: "managed",
-      });
-      return;
-    }
-    dispatch({
-      members: managed.data.members,
-      ...(message ? { message } : {}),
-      type: "managed",
-    });
-  };
-
-  const send = async (invitation: Invitation): Promise<void> => {
-    const workspaceId = workspace.current!;
-    const result = await settle(() =>
-      createWorkspaceInvitation(invitation, workspaceId)
-    );
-    if (result.status !== "ready") {
-      dispatch({ message: invitationRefusal(result.problem), type: "sent" });
-      return;
-    }
-    form.current?.reset();
-    dispatch({ message: INVITATION_SENT, type: "sent" });
-    await load();
-  };
-
-  const first = useEffectEvent(async () => {
-    const resolved = await resolveSettingsContext({ timePreferences: true });
-    if (!resolved) {
-      opened.current = "none";
-      held.current = undefined;
-      dispatch({ type: "no-session" });
-      return;
-    }
-    workspace.current = resolved.workspaceId;
-    dispatch({ timePreferences: resolved.timePreferences, type: "context" });
-    await load();
-    opened.current = "ready";
-    const invitation = held.current;
-    held.current = undefined;
-    if (invitation) await send(invitation);
+export function Members(props: { readonly navigate: Navigate }) {
+  const { data, reload, status } = useKeptApi(readLists);
+  const [busy, setBusy] = useState(false);
+  const [inviting, setInviting] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [question, setQuestion] = useState<Question | undefined>();
+  const [said, setSaid] = useState("");
+  const [InviteDialog, loadInviteDialog] = useOnDemand(async () =>
+    (await import("./invite-dialog.tsx")).InviteDialog
+  );
+  const [MemberQuestion, loadQuestion] = useOnDemand(async () =>
+    (await import("./member-question.tsx")).MemberQuestion
+  );
+  const running = useRef(false);
+  const invitations = useRef<HTMLUListElement>(null);
+  const invite = useRef<HTMLButtonElement>(null);
+  /** The invitation that had the focus when it was changed. */
+  const left = useRef<{ readonly email: string; readonly row: number }>(
+    undefined,
+  );
+  useAddressedControl(data !== undefined);
+  // A new link is a new invitation, and one taken back is none: either way
+  // the row that had the focus is gone once the list is read again.
+  const keepPlace = useEffectEvent(() => {
+    const was = left.current;
+    if (!data || !was) return;
+    left.current = undefined;
+    // Another question was opened meanwhile, and has the focus.
+    if (question) return;
+    const now = data.invitations.findIndex(({ email }) => email === was.email);
+    focusRow(invitations.current, now < 0 ? was.row : now, invite.current);
   });
-  useEffect(() => {
-    void first().finally(() => {
-      settled.current?.();
-      settled.current = undefined;
-    });
-  }, []);
+  useEffect(() => keepPlace(), [data]);
+  if (!data) {
+    return status === "loading"
+      ? <Loading />
+      : <Failed onRetry={reload}>The members could not be loaded.</Failed>;
+  }
 
-  const invite = (event: SyntheticEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (state.sending || opened.current === "none") return;
-    const data = new FormData(event.currentTarget);
-    const invitation: Invitation = {
-      email: (data.get("email") as string).trim().toLowerCase(),
-      role: data.get("role") === "admin" ? "admin" : "member",
-    };
-    dispatch({ type: "sending" });
-    if (opened.current === "pending") held.current = invitation;
-    else void send(invitation);
+  const { members, reader, you } = data;
+  const { workspaceId } = reader;
+  const ask = (next: Question) => {
+    loadQuestion();
+    setProblem("");
+    setQuestion(next);
   };
 
-  const save = async (member: ManagedMember, row: HTMLElement) => {
-    const workspaceId = workspace.current!;
-    const value = (name: string) =>
-      row.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!.value;
-    dispatch({ id: member.id, type: "saving" });
-    const result = await settle(() =>
-      updateManagedMember(member.id, {
-        role: value("role") as ManagedMember["role"],
-        status: value("status") as ManagedMember["status"],
-      }, workspaceId)
-    );
-    if (result.status !== "ready") {
-      dispatch({
-        id: member.id,
-        message: result.problem?.detail ?? "Member could not be updated.",
-        type: "saved",
-      });
-      return;
+  /**
+   * Runs one change, unless another one is on its way; answers whether it
+   * happened, or may have. `change` answers nothing when it sent nothing,
+   * because the list was behind. The menus stay enabled meanwhile, or the
+   * focus would be lost.
+   */
+  const run = async (
+    change: () => Promise<Settled<unknown> | undefined>,
+    failed: string,
+  ): Promise<"done" | "maybe" | "not"> => {
+    if (running.current) return "not";
+    running.current = true;
+    setBusy(true);
+    setProblem("");
+    const answer = await change();
+    running.current = false;
+    setBusy(false);
+    const done = answer?.status === "ready";
+    const lost = answer?.status === "unavailable";
+    if (!done) {
+      setProblem(
+        !answer ? BEHIND : lost ? MAYBE_DONE : answer.problem?.detail ?? failed,
+      );
     }
-    const message = `${member.email} updated.`;
-    dispatch({ id: member.id, message, type: "saved" });
-    await manage(message);
+    // What was asked is about a list that may not be so any more.
+    if (!answer || lost) setQuestion(undefined);
+    if (done || !answer || lost || answer.problem?.status === 404) reload();
+    return done ? "done" : lost ? "maybe" : "not";
   };
 
-  const revoke = async (
-    invitation: WorkspaceMembers["invitations"][number],
+  const change = async (
+    member: ManagedMember,
+    next: Partial<Pick<ManagedMember, "role" | "status">>,
   ) => {
-    const workspaceId = workspace.current!;
-    dispatch({ id: invitation.id, type: "revoking" });
-    const result = await settle(() =>
-      revokeWorkspaceInvitation(invitation.id, workspaceId)
+    const end = await run(
+      async () => {
+        // The role and the status are saved together, so a row that is behind
+        // would undo what somebody else did to the one that is not meant.
+        const now = await settle(() => listManagedMembers(workspaceId));
+        const same = now.data?.members.find(({ id }) => id === member.id);
+        // Nothing was sent yet, so nothing can have changed.
+        if (!now.data) return { ...now, status: "problem" };
+        if (same?.role !== member.role || same.status !== member.status) {
+          return undefined;
+        }
+        return await settle(() =>
+          updateManagedMember(member.id, {
+            role: next.role ?? member.role,
+            status: next.status ?? member.status,
+          }, workspaceId)
+        );
+      },
+      `Nothing was changed for ${member.name || member.email}. Try again.`,
     );
-    if (result.status !== "ready") {
-      dispatch({
-        id: invitation.id,
-        message: result.problem?.detail ?? REVOCATION_FAILED,
-        type: "revoked",
-      });
-      // Not pending any more — revoked or accepted elsewhere — so the row is
-      // stale and the fresh list drops it.
-      if (result.problem?.status === 404) await load();
-      return;
-    }
-    dispatch({
-      id: invitation.id,
-      message: `Invitation for ${invitation.email} revoked.`,
-      type: "revoked",
-    });
-    await load();
+    if (end === "not") return;
+    setQuestion(undefined);
+    if (member.id !== you.id) return;
+    // What the reader may do here has changed with their own role, or may
+    // have: this page opened anew shows which.
+    clearSessionCache();
+    props.navigate(
+      end === "done" && next.role === "member"
+        ? "/app/settings"
+        : "/app/settings/members",
+    );
   };
 
-  const words = listWords(state);
-  const members = state.lists?.members ?? [];
-  const invitations = state.lists?.invitations ?? [];
-  const managed = state.managed ?? [];
-  const { timePreferences } = state;
-  const withdrawn = state.phase === "no-session" ||
-    state.phase === "forbidden";
+  const resend = async (invitation: Invitation) => {
+    const { email, role } = invitation;
+    const row = data.invitations.indexOf(invitation);
+    const end = await run(
+      () =>
+        settle(() => createWorkspaceInvitation({ email, role }, workspaceId)),
+      `The link for ${email} was not sent. Try again.`,
+    );
+    if (end === "not") return;
+    left.current = { email, row };
+    // The row looks the same as before.
+    if (end === "done") toast(`${email} was sent a new link.`);
+  };
+
+  const takeBack = async (invitation: Invitation) => {
+    const row = data.invitations.indexOf(invitation);
+    const end = await run(
+      () => settle(() => revokeWorkspaceInvitation(invitation.id, workspaceId)),
+      "The invitation still stands. Try again.",
+    );
+    if (end === "not") return;
+    left.current = { email: invitation.email, row };
+    setQuestion(undefined);
+    if (end === "done") {
+      setSaid(`The invitation for ${invitation.email} was taken back.`);
+    }
+  };
+
+  const actionsFor = (member: ManagedMember): readonly Action[] => {
+    const can = memberActions(member, you, members);
+    const own = member.id === you.id;
+    return [
+      ...can.roles.map((role) => ({
+        name: `Make ${own ? "yourself" : "them"} ${
+          role === "member" ? "a" : "an"
+        } ${role}`,
+        onSelect: () =>
+          own || role === "owner"
+            ? ask({ member, role })
+            : void change(member, { role }),
+      })),
+      ...(can.restore
+        ? [{
+          name: "Let them back in",
+          onSelect: () => void change(member, { status: "active" }),
+        }]
+        : []),
+      ...(can.suspend
+        ? [{
+          line: true,
+          name: "Suspend",
+          onSelect: () => ask({ member }),
+          tone: "danger" as const,
+        }]
+        : []),
+    ];
+  };
+  const rows = members.map((member) => ({
+    actions: actionsFor(member),
+    member,
+  }));
+  // Every role stands in one column, also where a row has no menu beside it.
+  const menus = data.invitations.length > 0 ||
+    rows.some(({ actions }) => actions.length > 0);
 
   return (
     <>
-      <section
-        aria-labelledby="invite-heading"
-        className={cardVariants({ className: "member-section invite-panel" })}
-      >
-        <div className="section-heading">
-          <div>
-            <p className="section-kicker">Single-use access</p>
-            <h2 id="invite-heading">Invite a member</h2>
-          </div>
-        </div>
-        <p>
-          The invitation is valid for seven days and can be accepted only by the
-          invited email address.
-        </p>
-        <form
-          className="invitation-form"
-          hidden={withdrawn}
-          id="invitation-form"
-          method="post"
-          noValidate
-          onSubmit={invite}
-          ref={form}
-        >
-          <label>
-            Email address<input
-              autoComplete="email"
-              maxLength={254}
-              name="email"
-              required
-              type="email"
-            />
-          </label>
-          <label>
-            Role<select name="role">
-              <option value="member">Member</option>
-              <option value="admin">Admin</option>
-            </select>
-          </label>
-          <button disabled={state.sending} type="submit">
-            Send invitation
-          </button>
-        </form>
-        <p
-          aria-live="polite"
-          className="inline-status"
-          id="invitation-status"
-          role="status"
-        >
-          {state.inviteStatus}
-        </p>
-      </section>
-
-      <section
-        aria-labelledby="active-members-heading"
-        className={cardVariants({ className: "member-section" })}
-      >
-        <div className="section-heading">
-          <h2 id="active-members-heading">Active members</h2>
-          <span
-            className={badgeVariants({ variant: "secondary" })}
-            id="member-count"
-          >
-            {words.memberCount}
-          </span>
-        </div>
-        <div
-          aria-live="polite"
-          className="list-state"
-          hidden={state.phase === "ready" && members.length > 0}
-          id="members-state"
-          role="status"
-        >
-          {words.members}
-        </div>
-        <ul
-          className="member-list"
-          hidden={members.length === 0}
-          id="member-list"
-        >
-          {members.map((member) => (
-            <ListRow
-              badge={member.role}
-              key={member.id}
-              primary={member.name || member.email}
-              secondary={member.email}
-            />
-          ))}
-        </ul>
-      </section>
-
-      <section
-        aria-labelledby="member-admin-heading"
-        className={cardVariants({ className: "member-section" })}
-      >
-        <div className="section-heading">
-          <h2 id="member-admin-heading">Member administration</h2>
-          <span className={badgeVariants({ variant: "secondary" })}>
-            Role-safe
-          </span>
-        </div>
-        <p
-          aria-live="polite"
-          className="list-state"
-          hidden={state.managedStatus === undefined}
-          id="managed-state"
-          role="status"
-        >
-          {state.managedStatus}
-        </p>
-        <ul
-          className="member-list managed-list"
-          hidden={managed.length === 0}
-          id="managed-list"
-        >
-          {managed.map((member) => (
-            <li key={`${member.id}:${member.role}:${member.status}`}>
-              <span>
-                <strong>{member.name || member.email}</strong>
-              </span>
-              <span className="member-controls">
-                <select
-                  aria-label={`Access level for ${member.email}`}
-                  defaultValue={member.role}
-                  name="role"
-                >
-                  {(["owner", "admin", "member"] as const).map((value) => (
-                    <option key={value} value={value}>
-                      {optionLabel(value)}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label={`Status for ${member.email}`}
-                  defaultValue={member.status}
-                  name="status"
-                >
-                  {(["active", "suspended"] as const).map((value) => (
-                    <option key={value} value={value}>
-                      {optionLabel(value)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  className={buttonVariants()}
-                  disabled={state.saving.includes(member.id)}
-                  onClick={(event) =>
-                    void save(member, event.currentTarget.closest("li")!)}
-                  type="button"
-                >
-                  Save
-                </button>
-              </span>
+      {status === "problem" || status === "unavailable"
+        ? (
+          <Failed onRetry={reload}>
+            The members could not be read again, so this may be out of date.
+          </Failed>
+        )
+        : null}
+      <ul aria-label="Members" className="rows">
+        {rows.map(({ actions, member }) => {
+          const name = member.name || member.email;
+          return (
+            <li key={member.id}>
+              <Avatar initials={nameInitials(name)} />
+              <div className="row-main">
+                <p className="row-title">
+                  {name}
+                  {member.id === you.id
+                    ? <span className="tag ml-2">You</span>
+                    : null}
+                  {member.status === "suspended"
+                    ? (
+                      <span className="tag ml-2">
+                        Suspended
+                      </span>
+                    )
+                    : null}
+                </p>
+                {member.name
+                  ? <p className="row-note">{member.email}</p>
+                  : null}
+              </div>
+              <div className="row-end">
+                {ROLES[member.role]}
+                {actions.length > 0
+                  ? <Actions label={`More for ${name}`} of={actions} />
+                  : menus
+                  ? <span className="w-(--control)" />
+                  : null}
+              </div>
             </li>
-          ))}
-        </ul>
-      </section>
-
-      <section
-        aria-labelledby="pending-invitations-heading"
-        className={cardVariants({ className: "member-section" })}
-      >
-        <div className="section-heading">
-          <h2 id="pending-invitations-heading">Pending invitations</h2>
-          <span
-            className={badgeVariants({ variant: "secondary" })}
-            id="invitation-count"
-          >
-            {words.invitationCount}
-          </span>
-        </div>
-        <div
-          aria-live="polite"
-          className="list-state"
-          hidden={state.phase === "ready" && invitations.length > 0}
-          id="pending-state"
-          role="status"
+          );
+        })}
+      </ul>
+      {problem && !question
+        ? <p className="problem mt-3" role="alert">{problem}</p>
+        : null}
+      <div className="settings-end">
+        <Button
+          id="invite"
+          onClick={() => {
+            loadInviteDialog();
+            setInviting(true);
+          }}
+          ref={invite}
         >
-          {words.pending}
-        </div>
-        <p
-          aria-live="polite"
-          className="list-state"
-          hidden={state.pendingStatus === ""}
-          id="pending-status"
-          role="status"
-        >
-          {state.pendingStatus}
-        </p>
-        <ul
-          className="member-list"
-          hidden={invitations.length === 0}
-          id="pending-list"
-        >
-          {invitations.map((invitation) => (
-            <ListRow
-              badge={invitation.role}
-              key={invitation.id}
-              primary={invitation.email}
-              secondary={`${invitationSender(invitation)} · Expires ${
-                formatInstant(invitation.expiresAt, timePreferences)
-              }`}
-            >
-              <button
-                aria-label={`Revoke invitation for ${invitation.email}`}
-                className={buttonVariants({ variant: "outline" })}
-                disabled={state.revoking.includes(invitation.id)}
-                onClick={() => void revoke(invitation)}
-                type="button"
-              >
-                Revoke
-              </button>
-            </ListRow>
-          ))}
-        </ul>
-      </section>
+          Invite someone
+        </Button>
+      </div>
+      {data.invitations.length > 0
+        ? (
+          <section aria-labelledby="invited" className="settings-after">
+            <h2 className="mb-2" id="invited">Invited</h2>
+            <ul aria-labelledby="invited" className="rows" ref={invitations}>
+              {data.invitations.map((invitation) => (
+                <li key={invitation.id}>
+                  <div className="row-main">
+                    <p className="row-title">{invitation.email}</p>
+                    <p className="row-note">
+                      Invited{" "}
+                      <Ago instant={invitation.createdAt} member={reader} />
+                      {invitation.invitedBy
+                        ? ` by ${invitation.invitedBy.name}`
+                        : null}
+                      . The link works until {aheadWords(
+                        dayOf(invitation.expiresAt, reader.effectiveTimezone),
+                        todayOf(reader),
+                        reader.locale,
+                      )}.
+                    </p>
+                  </div>
+                  <div className="row-end">
+                    {ROLES[invitation.role]}
+                    <Actions
+                      label={`More for ${invitation.email}`}
+                      of={[
+                        {
+                          name: "Send a new link",
+                          onSelect: () => void resend(invitation),
+                        },
+                        {
+                          line: true,
+                          name: "Take the invitation back",
+                          onSelect: () => ask({ invitation }),
+                          tone: "danger",
+                        },
+                      ]}
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+        : null}
+      <p className="sr-only" role="status">{said}</p>
+      {inviting && InviteDialog
+        ? (
+          <InviteDialog
+            onClose={() => setInviting(false)}
+            onLost={reload}
+            onSent={(email) => {
+              setInviting(false);
+              setSaid(`${email} was sent a link.`);
+              reload();
+            }}
+            workspaceId={workspaceId}
+          />
+        )
+        : null}
+      {MemberQuestion
+        ? (
+          <MemberQuestion
+            busy={busy}
+            onCancel={() => {
+              setQuestion(undefined);
+              setProblem("");
+            }}
+            onConfirm={(asked) =>
+              "invitation" in asked
+                ? void takeBack(asked.invitation)
+                : void change(
+                  asked.member,
+                  asked.role ? { role: asked.role } : { status: "suspended" },
+                )}
+            problem={question ? problem : ""}
+            question={question}
+          />
+        )
+        : null}
     </>
   );
 }
 
-function ListRow(
-  props: {
-    readonly primary: string;
-    readonly secondary: string;
-    readonly badge: string;
-    readonly children?: ReactNode;
-  },
-) {
-  const badge = <span className="role-badge">{props.badge}</span>;
-  return (
-    <li>
-      <span>
-        <strong>{props.primary}</strong>
-        <small>{props.secondary}</small>
-      </span>
-      {props.children
-        ? (
-          <span className="member-controls">
-            {badge}
-            {props.children}
-          </span>
-        )
-        : badge}
-    </li>
-  );
-}
-
-/** Mounts the members page over the region `members.astro` drew. */
+/** Mounts the members over the lines `members.astro` drew. */
 export function mountMembersPage(
   root: ParentNode = document,
-): Promise<() => void> {
-  return mountSettingsSurface(
-    root,
-    "[data-settings-members]",
+  navigate: Navigate = browserNavigate,
+): () => void {
+  const container = root.querySelector<HTMLElement>("[data-settings-members]");
+  if (!container) return () => undefined;
+  return mountIsland(
+    container,
     MEMBERS_ISLAND,
-    (onSettled) => <MembersPage onSettled={onSettled} />,
+    <Members navigate={navigate} />,
   );
 }

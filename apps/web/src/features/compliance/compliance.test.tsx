@@ -1,259 +1,148 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoAxeViolations } from "../../testing/a11y.ts";
 import {
-  deferred,
+  type ApiRoutes,
   jsonResponse,
   problemResponse,
   stubApi,
   unreachable,
 } from "../../testing/api.ts";
-import { drawShell, element, mountSettled } from "../../testing/render.tsx";
-import { COMPLIANCE_ISLAND, mountCompliance } from "./compliance.tsx";
+import { renderIsland } from "../../testing/render.tsx";
+import { SESSION_CACHE_KEY } from "../../lib/workspace-context.ts";
+import { ComplianceReview } from "./compliance.tsx";
 
-const REQUIREMENTS = "GET /api/v1/legal-requirements";
+const REQUIRED = "GET /api/v1/legal-requirements";
 const ACCEPT = "POST /api/v1/legal-acceptances";
 const SIGN_OUT = "POST /api/v1/sign-out";
-const legal = {
-  content: "Exact immutable terms content.",
+
+const terms = {
+  content: "The terms, word for word.",
   documentType: "terms",
   id: "00000000-0000-4000-8000-000000000101",
   publishedAt: "2026-08-23T09:00:00.000Z",
   version: "2026-08",
 };
+const privacy = {
+  ...terms,
+  documentType: "privacy",
+  id: "00000000-0000-4000-8000-000000000102",
+};
 const required = (...documents: object[]) =>
   jsonResponse({ documents, status: "ready" });
 
-function shell(): void {
-  drawShell(
-    '<main id="main-content" data-compliance-page><p data-compliance-state>Checking required legal documents…</p></main>',
-  );
+/** Opens the review on the way to the journal. */
+async function open(routes: ApiRoutes) {
+  history.replaceState({}, "", "/app/compliance?next=%2Fapp%2Fjournal");
+  const api = stubApi(routes);
+  const navigate = vi.fn();
+  await renderIsland(<ComplianceReview navigate={navigate} />);
+  await screen.findByRole("button", { name: /Accept|Try again/ });
+  return { api, navigate };
 }
 
-const mount = (navigate = vi.fn()) =>
-  mountSettled(() => mountCompliance(document, navigate));
-const hook = (name: string) => element(`[data-compliance-${name}]`);
+const title = (name: string) =>
+  screen.findByRole("heading", { level: 2, name });
+const tick = () => screen.getByRole<HTMLInputElement>("checkbox");
 const accept = () =>
   screen.getByRole<HTMLButtonElement>("button", {
-    hidden: true,
     name: "Accept and continue",
   });
 
-function click(target: HTMLElement): void {
-  act(() => {
-    fireEvent.click(target);
-  });
-}
+beforeEach(() => sessionStorage.clear());
 
-function confirm(): void {
-  click(
-    screen.getByLabelText("I have reviewed and accept this exact version."),
-  );
-}
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  history.replaceState({}, "", "/");
-  sessionStorage.clear();
-});
-
-describe("GOVERNANCE-001 legal review", () => {
-  it("does nothing without its page", async () => {
-    drawShell("<p>Other page</p>");
-    const api = stubApi();
-    await mount();
-    expect(api.calls()).toEqual([]);
-    expect(COMPLIANCE_ISLAND).toBe("compliance-review");
-  });
-
-  it("requires explicit review, accepts once, refreshes, and continues safely", async () => {
-    history.replaceState({}, "", "/app/compliance?next=%2Fapp%2Fjournal");
-    shell();
-    const accepted = deferred<Response>();
-    const api = stubApi({
-      [ACCEPT]: accepted.promise,
-      [REQUIREMENTS]: [required(legal), required()],
-    });
-    const navigate = vi.fn();
-    await mount(navigate);
-    expect(hook("review").hidden).toBe(false);
-    expect(hook("kind").textContent).toBe("Required legal review");
-    expect(hook("title").textContent).toBe("Terms of service");
-    expect(hook("version").textContent).toBe("Version 2026-08");
-    expect(hook("content").textContent).toBe(legal.content);
-    expect(hook("state").textContent).toBe(
-      "Review the exact version before continuing.",
-    );
-    await expectNoAxeViolations(document.body);
-    expect(accept().disabled).toBe(true);
-    confirm();
-    expect(accept().disabled).toBe(false);
-    click(accept());
-    expect(hook("state").textContent).toBe("Recording acceptance…");
-    expect(accept().disabled).toBe(true);
-    click(accept());
-    await act(async () => {
-      accepted.resolve(jsonResponse({
-        acceptedAt: "2026-08-23T10:00:00.000Z",
-        documentId: legal.id,
-        status: "accepted",
-      }, 201));
-      await accepted.promise;
-    });
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/app/journal"));
-    expect(api.calls().filter((call) => call === ACCEPT)).toHaveLength(1);
-    expect(api.bodies()).toEqual([{ documentId: legal.id }]);
-  });
-
-  it("APR-005 completes the review when workspace storage is disabled", async () => {
-    shell();
-    vi.stubGlobal("sessionStorage", {
-      getItem() {
-        throw new DOMException("Disabled", "SecurityError");
-      },
-    });
-    stubApi({
+describe("GOVERNANCE-001 the legal review", () => {
+  it("takes one document at a time, each with its own tick, then goes on", async () => {
+    const { api, navigate } = await open({
       [ACCEPT]: jsonResponse({ status: "accepted" }, 201),
-      [REQUIREMENTS]: [required(legal), required()],
+      [REQUIRED]: [required(terms, privacy), required(privacy), required()],
     });
-    const navigate = vi.fn();
-    await mount(navigate);
-    confirm();
-    click(accept());
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/app"));
+    await title("Terms of service");
+    expect(screen.getByText(terms.content)).toBeTruthy();
+    await expectNoAxeViolations();
+    expect(accept().disabled).toBe(true);
+    await userEvent.click(tick());
+    await userEvent.click(accept());
+
+    const second = await title("Privacy policy");
+    await waitFor(() => expect(document.activeElement).toBe(second));
+    expect(tick().checked).toBe(false);
+    expect(accept().disabled).toBe(true);
+    expect(navigate).not.toHaveBeenCalled();
+    await userEvent.click(tick());
+    await userEvent.click(accept());
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/app/journal"));
+    expect(api.bodies()).toEqual([
+      { documentId: terms.id },
+      { documentId: privacy.id },
+    ]);
   });
 
-  it("keeps access interrupted when requirements or acceptance cannot be confirmed", async () => {
-    history.replaceState({}, "", "/app/compliance?next=%2F%2Fevil.example");
-    shell();
-    stubApi({
-      [ACCEPT]: problemResponse(409, {
-        detail: "The selected legal version is no longer current.",
-      }),
-      [REQUIREMENTS]: [
-        required({
-          ...legal,
-          documentType: "privacy",
-          id: "00000000-0000-4000-8000-000000000102",
-        }),
-        unreachable,
-      ],
+  it("lets the next page ask who is reading, or it would send them back", async () => {
+    // What the page before this one remembers says that the terms are open.
+    sessionStorage.setItem(SESSION_CACHE_KEY, "{}");
+    const { navigate } = await open({
+      [ACCEPT]: jsonResponse({ status: "accepted" }, 201),
+      [REQUIRED]: [required(terms), required()],
     });
-    const navigate = vi.fn();
-    await mount(navigate);
-    expect(hook("title").textContent).toBe("Privacy policy");
-    confirm();
-    click(accept());
-    await waitFor(() =>
-      expect(hook("state").textContent).toBe(
-        "Required legal documents cannot be confirmed. Try again.",
-      )
-    );
-    expect(hook("review").hidden).toBe(true);
+    await userEvent.click(tick());
+    await userEvent.click(accept());
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/app/journal"));
+    expect(sessionStorage.getItem(SESSION_CACHE_KEY)).toBeNull();
+  });
+
+  it("asks again when a newer version came out meanwhile", async () => {
+    await open({
+      [ACCEPT]: problemResponse(409),
+      [REQUIRED]: [required(terms), required({ ...terms, version: "2026-09" })],
+    });
+    await userEvent.click(tick());
+    await userEvent.click(accept());
+    expect(await screen.findByText("Version 2026-09")).toBeTruthy();
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(tick().checked).toBe(false);
+  });
+
+  it("keeps the tick when an acceptance wasn’t saved", async () => {
+    const { navigate } = await open({
+      [ACCEPT]: unreachable,
+      [REQUIRED]: required(terms),
+    });
+    await userEvent.click(tick());
+    await userEvent.click(accept());
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(tick().checked).toBe(true);
+    expect(accept().disabled).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("reads the requirements again after a refused acceptance", async () => {
-    shell();
-    const refreshed = deferred<Response>();
-    stubApi({
-      [ACCEPT]: [
-        problemResponse(409),
-        problemResponse(503, { detail: "Legal records are read-only." }),
+  it("lets nobody past when what is required can’t be read", async () => {
+    const { navigate } = await open({
+      [REQUIRED]: [unreachable, required(terms)],
+    });
+    expect(navigate).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await title("Terms of service")).toBeTruthy();
+  });
+
+  it("signs out on “Not now”, and says so when that failed", async () => {
+    const { navigate } = await open({
+      [REQUIRED]: required(terms),
+      [SIGN_OUT]: [
         unreachable,
-      ],
-      [REQUIREMENTS]: [
-        required(legal),
-        refreshed.promise,
-        required({ ...legal, documentType: "cookies", version: "2026-09" }),
-        required(legal),
+        jsonResponse({ next: "/auth/sign-in", status: "signed-out" }),
       ],
     });
-    await mount();
-    confirm();
-    click(accept());
-    await waitFor(() =>
-      expect(hook("state").textContent).toBe(
-        "Checking required legal documents…",
-      )
-    );
-    await act(async () => {
-      refreshed.resolve(required({ ...legal, version: "2026-09" }));
-      await refreshed.promise;
-    });
-    await waitFor(() =>
-      expect(hook("version").textContent).toBe("Version 2026-09")
-    );
-    expect(accept().disabled).toBe(true);
-    confirm();
-    click(accept());
-    await waitFor(() =>
-      expect(hook("title").textContent).toBe("Required policy")
-    );
-    confirm();
-    click(accept());
-    await waitFor(() =>
-      expect(hook("title").textContent).toBe("Terms of service")
-    );
-  });
-
-  it("falls back to Today when an unsafe return path has no pending requirement", async () => {
-    for (
-      const search of [
-        "?next=%2Fapplication",
-        "?next=%2Fapp%2Fcompliance",
-        "",
-      ]
-    ) {
-      history.replaceState({}, "", `/app/compliance${search}`);
-      shell();
-      stubApi({ [REQUIREMENTS]: required() });
-      const navigate = vi.fn();
-      const unmount = await mount(navigate);
-      expect(navigate).toHaveBeenCalledWith("/app");
-      unmount();
-    }
-  });
-
-  it("signs out on decline and uses only the returned destination", async () => {
-    shell();
-    const signedOut = deferred<Response>();
-    stubApi({ [REQUIREMENTS]: required(legal), [SIGN_OUT]: signedOut.promise });
-    sessionStorage.setItem("kinship.session", "cached session");
-    const navigate = vi.fn();
-    await mount(navigate);
-    const decline = screen.getByRole<HTMLButtonElement>("button", {
-      name: "Not now",
-    });
-    click(decline);
-    expect(hook("state").textContent).toBe("Leaving the protected workspace…");
-    expect(decline.disabled).toBe(true);
-    await act(async () => {
-      signedOut.resolve(
-        jsonResponse({ next: "/sign-in", status: "signed-out" }),
-      );
-      await signedOut.promise;
-    });
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/sign-in"));
-    expect(sessionStorage.getItem("kinship.session")).toBeNull();
-  });
-
-  it("keeps the interruption visible when sign-out fails", async () => {
-    shell();
-    stubApi({ [REQUIREMENTS]: required(legal), [SIGN_OUT]: unreachable });
-    sessionStorage.setItem("kinship.session", "live session");
-    await mount();
-    const decline = screen.getByRole<HTMLButtonElement>("button", {
-      name: "Not now",
-    });
-    click(decline);
-    await waitFor(() =>
-      expect(hook("state").textContent).toBe(
-        "Sign-out could not be completed. Try again.",
-      )
-    );
-    expect(decline.disabled).toBe(false);
-    expect(sessionStorage.getItem("kinship.session")).toBe("live session");
+    const leave = () =>
+      userEvent.click(screen.getByRole("button", { name: "Not now" }));
+    await leave();
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
+    await leave();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/auth/sign-in"));
   });
 });

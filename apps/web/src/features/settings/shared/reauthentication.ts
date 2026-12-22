@@ -46,3 +46,31 @@ export function isReauthenticationRequired(
 ): boolean {
   return problem?.code === REAUTHENTICATION_REQUIRED;
 }
+
+const REFUSALS: Readonly<Record<string, string>> = {
+  authentication_rate_limited:
+    "Too many tries. Wait a few minutes, then try again.",
+  confirmation_invalid:
+    "What you typed doesn’t match. Type it exactly as it is shown.",
+  stale_impact_preview:
+    "Something changed here in the meantime. Look at what goes now, then confirm it again.",
+};
+
+/** Why something confirmed with typed words was not done, as far as known. */
+export function confirmationRefusal(
+  problem:
+    | { readonly code?: string | undefined; readonly detail?: string }
+    | undefined,
+  typed: { readonly password?: string },
+): string {
+  if (isReauthenticationRequired(problem)) {
+    return typed.password
+      ? "That isn’t your current password."
+      : "Enter your current password as well.";
+  }
+  if (!problem) {
+    return "The connection dropped before the answer came, so it may be done already. Reload the page to see.";
+  }
+  return REFUSALS[problem.code ?? ""] ?? problem.detail ??
+    "Nothing was changed. Try again.";
+}

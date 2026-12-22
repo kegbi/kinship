@@ -1,60 +1,36 @@
 ---
-import Breadcrumb from "../../components/Breadcrumb.astro";
+import Icon from "../../components/Icon.astro";
+import Loading from "../../components/Loading.astro";
 import ApplicationLayout from "../../layouts/ApplicationLayout.astro";
-import "../../styles/page-general.css";
+import { backIcon, chevronDownIcon } from "../../lib/icons.ts";
+import "../../styles/history.css";
+
 export const prerender = true;
-import {
-  buttonVariants,
-  formActionsVariants,
-} from "../../components/ui/variants.ts";
 ---
 
 <ApplicationLayout
   current="people"
-  description="Review authorized redacted history for one person."
+  description="Who added, changed, or deleted what about one person, and when."
   pageId="people.audit"
-  title="Person audit history — Kinship"
+  title="History of changes — Kinship"
 >
-  <main id="main-content" class="page-frame audit-history-page" tabindex="-1">
-    <Breadcrumb trail={[
-      { href: "/app/people", label: "People" },
-      { href: "/app/people", label: "Loading person…", pending: true },
-      { label: "Audit history" },
-    ]} />
-    <header class="page-heading">
-      <div>
-        <p class="eyebrow">Person administration · <span data-workspace-name></span></p>
-        <h1 data-audit-heading tabindex="-1">Loading person audit history…</h1>
-        <p>Archived people remain readable. Sensitive values stay redacted.</p>
+  <main id="main-content" class="page page-narrow" tabindex="-1">
+    <div data-audit-history>
+      <a class="crumb" href="/app/people"><Icon path={backIcon} />Back</a>
+      <header class="page-head"><h1>History of changes</h1></header>
+      <div class="choices history-filters">
+        <button class="chip" type="button" disabled>By anyone <Icon path={chevronDownIcon} /></button>
+        <select class="chip" aria-label="What" disabled><option>Everything</option></select>
+        <select class="chip" aria-label="When" disabled><option>Any time</option></select>
       </div>
-    </header>
-    {/* The audit history island (`features/audit/`, GAP-033) renders this region again once it
-      loads, keeping whatever was typed; until then its actions stay disabled, as drawn. */}
-    <div class="contents" data-audit-history>
-      <form data-audit-filters class="audit-filters" method="get">
-        <label>Actor member ID <input name="actorMemberId" type="text" autocomplete="off" /></label>
-        <label>Action <input name="action" type="search" maxlength="200" placeholder="people.person-updated" /></label>
-        <label>From <input name="from" type="datetime-local" /></label>
-        <label>Before <input name="to" type="datetime-local" /></label>
-        <div class={formActionsVariants({ className: "col-span-full" })}>
-          <button class={buttonVariants()} type="submit" disabled>Apply filters</button>
-          <button data-audit-clear class={buttonVariants({ variant: "outline" })} type="button" disabled>Clear filters</button>
-        </div>
-      </form>
-      <p data-audit-state class="section-state" role="status" aria-live="polite">Loading audit history…</p>
-      <ol data-audit-list class="audit-event-list" aria-label="Person audit events in immutable newest-first order"></ol>
-      <div class={formActionsVariants()}>
-        <button data-audit-more class={buttonVariants({ variant: "outline" })} type="button" hidden>Load older events</button>
-        <button data-audit-retry class={buttonVariants({ variant: "outline" })} type="button" hidden>Retry audit history</button>
-      </div>
+      <Loading lines={6} />
     </div>
   </main>
 </ApplicationLayout>
 
 <script>
   import { mountAuditHistory } from "../../features/audit/audit-history.tsx";
-  const personId = /^\/app\/people\/([0-9a-f-]{36})\/audit\/?$/i.exec(location.pathname)?.[1];
-  const personCrumb = document.querySelector<HTMLAnchorElement>("[data-breadcrumb-person]");
-  if (personCrumb && personId) personCrumb.href = `/app/people/${encodeURIComponent(personId)}`;
-  void mountAuditHistory(personId);
+  mountAuditHistory(
+    /^\/app\/people\/([0-9a-f-]{36})\/audit\/?$/i.exec(location.pathname)?.[1],
+  );
 </script>

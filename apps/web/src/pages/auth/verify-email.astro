@@ -1,17 +1,16 @@
 ---
+import { buttonVariants } from "../../components/ui/variants.ts";
 import AuthLayout from "../../layouts/AuthLayout.astro";
 ---
 
-<AuthLayout description="Verify your Kinship email address." pageId="auth.verify-email" title="Verify your email — Kinship">
-  <main id="main-content" class="transition-main" tabindex="-1">
-    <section class="transition-card" aria-labelledby="verification-heading">
-      <p class="eyebrow">Email verification</p>
-      <h1 id="verification-heading">Opening your circle…</h1>
-      <div id="verification-status" role="status" aria-live="polite" tabindex="-1">
-        <p>Checking this single-use link securely.</p>
-        <a class="button-link" href="/auth/sign-up" hidden>Return to registration</a>
-      </div>
-    </section>
+<AuthLayout description="Confirm the email address of your Kinship account." pageId="auth.verify-email" title="Confirm your email — Kinship">
+  <main id="main-content" tabindex="-1">
+    <h1>Confirm your email</h1>
+    <div id="verification-status" class="sign-detail" role="status" aria-live="polite" tabindex="-1">One moment…</div>
+    <div id="verification-onward" class="sign-steps" hidden>
+      <a class={buttonVariants()} href="/auth/sign-up" tabindex="0">Sign up again</a>
+      <p class="sign-other">Already confirmed it? <a href="/auth/sign-in" tabindex="0">Sign in</a></p>
+    </div>
   </main>
 </AuthLayout>
 

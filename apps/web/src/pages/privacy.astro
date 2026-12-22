@@ -12,6 +12,6 @@ const legal = await readPublicLegalPage("privacy", {
 Astro.response.status = legal.status;
 ---
 
-<PublicLayout currentPath="/privacy" description="Review the current Kinship privacy policy." pageId="legal.privacy" title="Privacy policy — Kinship">
+<PublicLayout currentPath="/privacy" description="How this Kinship server treats what you keep in it." pageId="legal.privacy" title="Privacy policy — Kinship">
   <LegalDocument legal={legal} />
 </PublicLayout>

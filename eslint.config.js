@@ -30,6 +30,21 @@ export default [
   // every file, so the islands add the plugin's own recommended rules.
   {
     files: ["apps/web/src/**/*.tsx"],
-    rules: jsxA11y.flatConfigs.recommended.rules,
+    rules: {
+      ...jsxA11y.flatConfigs.recommended.rules,
+      // Some versions of Safari forget what the parts of a table are once CSS
+      // lays them out as a grid, so the People list says it again.
+      "jsx-a11y/no-interactive-element-to-noninteractive-role": ["error", {
+        canvas: ["img"],
+        td: ["cell"],
+        th: ["columnheader"],
+        tr: ["none", "presentation"],
+      }],
+      "jsx-a11y/no-redundant-roles": ["error", {
+        nav: ["navigation"],
+        tbody: ["rowgroup"],
+        thead: ["rowgroup"],
+      }],
+    },
   },
 ];

@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 /**
  * Waits for the `load` event of the page's current document. `toHaveURL`
@@ -13,18 +13,13 @@ export async function settleNavigation(page: Page): Promise<void> {
 }
 
 /**
- * Waits until the person workspace the page shows has nothing left in flight:
- * its first sections have answered and its view is recorded, which the
- * workspace marks with `data-workspace-settled`. The workspace keeps loading
- * section code and reading after `load`, so a spec that navigates away then
- * cancels those requests, after which Linux WebKit left the next page's API
- * requests unanswered (REL-046). Call this before leaving a person workspace
- * the spec only created and does not otherwise wait on.
+ * Waits until the person page has nothing left in flight: the person, their
+ * history, and the note that they were looked at, which the page marks with
+ * `data-settled`. A spec that navigates away before that cancels a request,
+ * after which Linux WebKit left the next page's API requests unanswered
+ * (REL-046). Call this before leaving a person's page.
  */
 export async function settlePersonWorkspace(page: Page): Promise<void> {
   await settleNavigation(page);
-  await expect(page.locator("#person-profile-ready")).toHaveAttribute(
-    "data-workspace-settled",
-    "",
-  );
+  await page.locator("[data-person-ready][data-settled]").waitFor();
 }

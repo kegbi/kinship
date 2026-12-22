@@ -4,8 +4,9 @@
 
 This document is the accepted UX and route contract for the authenticated home
 page and settings. It fixes information hierarchy, layout behavior, stable page
-routes, deep-link values, interaction rules, and required states. It does not
-freeze brand colors, typography metrics, icon artwork, or package versions.
+routes, deep-link values, interaction rules, and required states.
+[`design-system.md`](design-system.md) says how every screen is drawn and how it
+speaks.
 
 The design intentionally covers the breadth a Monica user expects, with its own
 layout, hierarchy, and routes.
@@ -15,26 +16,25 @@ layout, hierarchy, and routes.
 The application shell contains:
 
 - primary navigation: **Today**, **People**, **Tasks**, and **Journal**;
-- a global people search that can expand into command/search behavior;
-- one consistently placed **Add** control for quick capture;
-- a member menu containing profile, settings, what's new/help, and sign out;
-- a visible active-workspace switcher only when the member can access more than
-  one workspace.
+- one search, which finds people, notes, activities, journal entries, tasks,
+  pages, and settings, and can add a person who is not there yet;
+- one **Add** button, which opens a menu: log contact, person, task, reminder;
+- the bell, which holds what was announced to the member;
+- the member's own portrait, which opens their profile, settings, the theme, and
+  sign out, and the active-workspace switcher when they have more than one.
 
-Settings is not a primary-navigation peer. It is opened from the member menu.
-Product changes never consume permanent space on Today.
+Settings is not a primary-navigation peer. Product changes never consume
+permanent space on Today.
 
-The shell must preserve the same semantic order on desktop and mobile. A mobile
-sheet may expose navigation, but search, the current page, and the primary
-action remain reachable without scrolling through a complete settings menu.
+On a phone the four pages and **Add** form a bar at the bottom, and search, the
+bell, and the portrait stay in a header of one row.
 
 Time-zone fields in import choices, personal preferences, and workspace defaults
 provide searchable IANA suggestions with keyboard and pointer selection.
-Existing saved IANA aliases and field validation remain supported. Import
-commits show a modal indeterminate progress indicator until the request settles,
-then the shared dismissible notification stack announces completion counts or
-the error. Focus returns to the report link on success or the retry action after
-a failure.
+Existing saved IANA aliases and field validation remain supported. While an
+import runs, a dialog shows that it does. The page then says how many people
+came in and leads to them and to the report; a refusal is said beside the button
+that tries again.
 
 ## Today
 
@@ -50,154 +50,118 @@ a failure.
 It is not an analytics dashboard, a product-news feed, or a compressed copy of
 every module.
 
-### Desktop Composition
+### Composition
 
 ```text
 +-----------------------------------------------------------------------+
-| Today · localized date                           [Add] [page actions]   |
-| Short summary: overdue count, due today, next important date           |
+| Tuesday, December 22                                                  |
+| Two things are late, one is due today. Grace has a birthday tomorrow. |
 +----------------------------------------------+------------------------+
-| Needs attention                              | People to reconnect    |
-| Overdue                                      | ordered by due cadence |
-| Today                                        +------------------------+
-| Next 7 days                                  | Recently viewed people |
-|                                              +------------------------+
-|                                              | Favorite notes         |
+| Late        [ ] Return Joe's ladder    2 days | Time to reach out      |
+| Today       [ ] Send Jane the recipe          |   Rosa Sample    [Log] |
+| Tomorrow     o  Ask about the trip      9:00  +------------------------+
+| Thu 24       *  John Doe turns 38             | Recently opened        |
+| Later       Renew passport by Jan 2 · 2 more  +------------------------+
+|                                               | Pinned notes           |
 +----------------------------------------------+------------------------+
-| Upcoming (next 30 days, compact preview)                               |
-+-----------------------------------------------------------------------+
-| Recent activity with type/person filters and progressive loading       |
+| Lately                                                                |
 +-----------------------------------------------------------------------+
 ```
 
-The primary column uses roughly two-thirds of the available width; the secondary
-rail uses one-third. The content width is bounded for readable scan lines. Cards
-express a logical group, not every individual field.
+The agenda uses roughly two-thirds of the available width and the rail one
+third. On a phone the page is one column. Its semantic and focus order is, on
+every screen:
 
-### Mobile Composition
+1. the date and the day in a sentence;
+2. the agenda;
+3. people to reach out to;
+4. recently opened people;
+5. pinned notes;
+6. recent activity.
 
-The semantic and focus order is:
-
-1. page heading and quick capture;
-2. needs attention;
-3. people to reconnect;
-4. upcoming;
-5. recently viewed people;
-6. favorite notes;
-7. recent activity.
-
-The page uses one column. Primary item actions remain visible or keyboard
-reachable; they must not depend on hover. Secondary lists start compact and can
-expand in place without changing route.
+Nothing depends on hover.
 
 ### Content Rules
 
-- **Needs attention** unifies overdue and due tasks, reminder occurrences,
-  important dates, and due stay-in-touch cadences. It groups first by `overdue`,
-  `today`, and `next-seven-days`, then uses a deterministic due-time and person
-  sort. It lists the reader's own in-app reminder occurrences, and an email one
-  only once its delivery `failed` or needs `manual_attention`; that row says
-  "Email reminder not delivered" or "Email reminder needs attention" and opens
-  the person's reminders. An occurrence delivered both ways is listed once:
-  `manual_attention` wins over `failed`, which wins over pending work, and
-  in-app wins a tie. A reminder occurrence whose delivery `failed` or needs
-  `manual_attention`, on either channel, offers an inline Dismiss that calls
+- **The agenda** is one list by date: what is late, then today and the next
+  seven days, each day under its name, and the rest of the next 30 days in one
+  line that opens. It joins tasks, reminders, important dates, and life events,
+  each day in a deterministic order of due time and person. Late means before
+  today; a time that has passed earlier today turns red where it stands. A task
+  has a box that finishes it, everything else an icon.
+- **Reminders** are the reader's own in-app occurrences. One that was shown
+  stays on its day until the day is over, under the title it has now, unless it
+  does not repeat and was moved to another day; in a day too full to list, it
+  gives way to what still waits. An advance notice does not stay, because the
+  day it announces lists the reminder again. An occurrence whose delivery
+  `failed` or needs `manual_attention`, on either channel, says that it did not
+  reach the member or that the email did not go out, and offers Dismiss. An
+  occurrence delivered both ways is listed once: `manual_attention` wins over
+  `failed`, which wins over pending work, and in-app wins a tie. Dismiss calls
   planning's acknowledgement use case: the reader's own undelivered copies of
-  that occurrence become `skipped`, leave the queue, and are never resent or
-  revived by a regenerated window (REL-088). Today's reminder panel reads its
-  reminders again, and because the calendar feed leaves skipped occurrences out,
-  a member whose only copy of that day was the dismissed one no longer sees the
-  day in their calendar feed. A dismissal refused because the reminder already
-  changed reads the queue again instead of offering a retry. Important dates and
-  complete life events are calendar entries: Today is the member's local date,
-  Next seven days is days 1–7, and Upcoming is days 8–30. Their actual
-  occurrence date determines query bounds, grouping and sorting; rows show only
-  "Important date" or "Event date", without a notification time or delivery
-  status. Important dates recur annually when month and day are known (skipping
-  February 29 in non-leap years, and never preceding a known original year).
-  Life events appear once on their complete date; partial dates do not invent
-  anniversaries. Calendar entries remain visible without a notification rule,
-  with email-only delivery, and after an advance reminder is sent. Multiple
-  leads and channels never duplicate an event. Failed event notifications remain
-  separate reminder rows through today, with Dismiss and a link to reminders;
-  they do not populate Next seven days or Upcoming. Ordinary reminders retain
-  "Reminder due" and "Occurs on" metadata. Calendar dates never shift with
-  display timezone. Each available person's name links independently of the
-  title to the owning section of their canonical person workspace. An
-  unavailable person's name remains plain text, and personless items do not gain
-  a person link.
-- **People to reconnect** shows people whose cadence is due or overdue, with
-  last interaction context and direct log-interaction/open-person actions. A
-  person was last in contact at their newest call, conversation, or activity so
-  far, never at a note. With none recorded, the last contact their cadence
-  holds, such as an imported one, stands in. The directory and their own page
-  say the same.
-- **Upcoming** previews the next 30 days. It does not initially render three
-  full calendar months. A link or expansion can reveal later items.
-- **Recently viewed people** retains Monica's useful return path but uses actual
-  view recency, not a misleading generic "last updated" label.
-- **Favorite notes** is secondary reference material. It disappears cleanly when
-  empty and never displaces due work.
-- **Recent activity** is one chronological projection with type and person
-  filters. Calls, notes, debts, and tasks are not mixed as mutually exclusive
-  tabs. A debt appears here only according to its normal activity semantics;
-  sensitive aggregate debt totals are not shown by default. Every visible
-  activity participant and note author links by name to their canonical
-  `/app/people/:personId` workspace. Entries with no visible person retain their
-  details without a profile link.
+  that occurrence become `skipped` and are never resent or revived by a
+  regenerated window (REL-088), and the occurrence leaves the agenda, a copy
+  that was shown included. The calendar feed leaves skipped occurrences out as
+  well. A dismissal refused because the reminder already changed reads the
+  agenda again instead of offering a retry.
+- **Important dates and complete life events** are calendar entries. Their
+  actual occurrence date decides the day they stand on, never a notification
+  time, a delivery state, or the display time zone. Important dates recur
+  annually when month and day are known (skipping February 29 in non-leap years,
+  and never preceding a known original year) and say for how many years. Life
+  events appear once on their complete date; partial dates do not invent
+  anniversaries. Entries stay without a notification rule, with email-only
+  delivery, and after an advance reminder is sent, and several leads and
+  channels never duplicate one. A failed event notification remains a separate
+  reminder row through today.
+- **Links**: a title leads to the owning section of the person's page, a name to
+  the person. A deleted person is "Someone deleted" and no link.
+- **Time to reach out** shows the people whose rhythm is due today or within
+  seven days, and otherwise whose turn comes next, each with a Log button. While
+  nobody's turn has come it is headed "Next to reach out". A person was last in
+  contact at their newest call, conversation, or activity so far, never at a
+  note. With none recorded, the last contact their cadence holds, such as an
+  imported one, stands in. The directory and their own page say the same.
+- **Recently opened** uses actual view recency, not a "last updated" time.
+- **Pinned notes** are secondary reference material. They disappear when there
+  are none and never displace due work.
+- **Lately** is one chronological list of notes, activities, calls, and
+  conversations. Debts and tasks are not in it, and aggregate debt totals are
+  not shown. Every participant leads to their own page.
 - Workspace lifetime counters and product changelog entries are excluded from
   Today. Future analytics require a separate product decision and route.
 
-Completing a task, opening a person, or starting quick capture calls the owning
+Completing a task, opening a person, or logging contact calls the owning
 module's public use case or route. The `today` read model stays read-only.
 
 ### Today States
 
-The initial empty state teaches a complete first-success loop:
+A workspace without people is asked one thing: who do you want to keep up with?
+Three names and how often are enough to make Today useful; importing a file is
+the other way in.
 
-1. add a person or start an import;
-2. record the first interaction or note;
-3. create a task, reminder, or stay-in-touch cadence.
-
-A workspace with people but no due work receives a calm "all clear" state plus
-recent people and quick capture; it is not treated as an empty account.
+A workspace with people and nothing due says so in the sentence under the date
+and still shows whose turn comes next; it is not treated as an empty account.
 
 Each secondary region has an independent loading, empty, error, and retry state.
-A failed favorite-notes or recent-activity query must not hide the attention
-queue. Time calculations use the member's effective time zone and must be tested
-across midnight and daylight-saving boundaries.
+A failed pinned-notes or recent-activity query must not hide the agenda. Time
+calculations use the member's effective time zone and must be tested across
+midnight and daylight-saving boundaries.
 
 ## Settings Information Architecture
 
 ### Settings Shell
 
 Every ordinary settings page uses the authenticated shell and a settings-local
-layout:
+layout: beside the page stand its groups, **You**, the workspace by its own
+name, **Data**, and **For developers**, so it is always visible whose setting is
+being changed.
 
-```text
-+-----------------------------------------------------------------------+
-| Settings                                               [Search settings]|
-+--------------------------+--------------------------------------------+
-| Personal                 | Breadcrumb / back context                  |
-|   Profile                | Page title and concise scope description   |
-|   Preferences            |                                            |
-|   Security & sessions    | One readable content column                |
-| Workspace                | (forms, lists, or a focused subnavigator)  |
-|   General                |                                            |
-|   Members                |                                            |
-|   Personalization        |                                            |
-| Data                     |                                            |
-|   Storage / Import / ... |                                            |
-| Developer                |                                            |
-|   Integrations / API     |                                            |
-+--------------------------+--------------------------------------------+
-```
+On desktop this navigation is sticky. On a phone `/app/settings` is the index,
+and a category page starts with the way back to it instead of the navigation.
 
-On desktop the grouped local navigation is sticky and approximately 240–280 px
-wide. Form content is normally capped around 760–880 px. On mobile,
-`/app/settings` is the category index; a category page shows a compact back
-link/breadcrumb and current sibling selector instead of placing the complete
-navigation above its content.
+`/app/settings` shows each setting's current value, so it often does not have to
+be opened, and finds settings by name.
 
 `/app/settings` reads the current values it shows in one request,
 `GET /api/v1/settings/overview`. A value whose own page the member's role may
@@ -214,10 +178,10 @@ settings from search results.
 | `settings.index`            | `/app/settings`                             | Searchable grouped settings overview                                         |
 | `settings.profile`          | `/app/settings/profile`                     | Name, email, self-person link, personal account lifecycle                    |
 | `settings.preferences`      | `/app/settings/preferences`                 | Locale, time zone, regional formats, reminder timing, calendar feed, density |
-| `settings.security`         | `/app/settings/security`                    | Password, MFA, passkeys, recovery codes, active sessions                     |
+| `settings.security`         | `/app/settings/security`                    | Where the member is signed in; password, MFA, and passkeys once managed here |
 | `settings.workspace`        | `/app/settings/workspace`                   | Workspace identity and workspace-wide defaults                               |
 | `settings.members`          | `/app/settings/members`                     | Members, roles, pending invitations                                          |
-| `settings.personalization`  | `/app/settings/personalization?section=...` | Workspace profile modules and controlled vocabularies                        |
+| `settings.personalization`  | `/app/settings/personalization?section=...` | "Lists and labels": person sections and controlled vocabularies              |
 | `settings.workspace-danger` | `/app/settings/workspace/danger-zone`       | Owner-only workspace reset and deletion                                      |
 | `settings.storage`          | `/app/settings/storage`                     | Usage, limits, missing/quarantined objects, file lookup                      |
 | `settings.import`           | `/app/settings/import`                      | Import history and first-import empty state                                  |
@@ -251,10 +215,10 @@ list is read for use, with every reminder rule off so that its deliveries do not
 change. The last entry of these six lists can be turned off but not deleted, so
 a list is never refilled against the workspace's wish.
 
-Only one personalization section is primary at a time. The section navigator
-updates the URL and browser history. Create, rename, replace, reorder, set
-default, disable, and delete actions use accessible dialogs, drawers, or inline
-rows on that page; they do not create additional page routes.
+The page is called **Lists and labels**, and shows one list at a time. Choosing
+one updates the URL and browser history. An entry is one line: it is dragged to
+reorder, and its menu edits it in place, moves it, turns it off, or deletes it.
+None of this creates a page route.
 
 ### What Is Intentionally Standalone
 
@@ -281,17 +245,13 @@ rows on that page; they do not create additional page routes.
 
 ### Settings Interaction Rules
 
-- Fields with several related edits use an explicit **Save changes** action and
-  a visible dirty state. Navigating away with unsaved changes requires a clear
-  choice.
-- Independent toggles may save immediately only when success/failure is
-  announced and the prior value can be restored. Do not mix implicit and
-  explicit persistence inside one logical form.
-- Validation appears beside the responsible field and an error summary focuses
-  the first invalid control. A success toast never substitutes for persistent
-  state on security, import, export, or billing work.
-- Destructive vocabulary replacement shows impact counts and the replacement
-  target before confirmation.
+- Fields with several related edits are saved together with **Save**, which says
+  when there is something unsaved. Leaving the page then asks first.
+- A choice that stands alone, such as the theme, is saved at once, and is put
+  back and said when it was not.
+- A field that was refused is marked, says why beside it, and gets the focus,
+  and what was typed stays.
+- Deleting an entry that is in use says how often and asks what takes its place.
 - Sensitive actions (creating an API token, exporting workspace data, leaving a
   workspace, deleting the account, resetting or deleting a workspace) follow one
   re-authentication rule: within three hours of signing in the form shows no
@@ -303,111 +263,20 @@ rows on that page; they do not create additional page routes.
 - The security page's session list shows when each session was last active and
   until when it stays signed in, which moves for a "Keep me signed in" session.
 - Personal account deletion requires reauthentication and explains membership
-  consequences from `settings.profile`. Workspace reset/deletion additionally
+  consequences on `settings.profile`. Workspace reset/deletion additionally
   requires owner permission, impact counts, typed confirmation, and a final
   server-side invariant check.
 - Navigation is derived from permissions and enabled modules. A direct request
   to a forbidden route still returns the canonical forbidden state; hiding a
   link is not authorization.
-- Lists support search/filtering before pagination is needed. Narrow layouts use
-  labeled rows or cards instead of horizontally clipped desktop tables.
-- Every setting has a stable label, description, current value, ownership scope
-  (`Personal` or `Workspace`), and predictable reset-to-default behavior.
+- A label says what a setting does. A hint stands under it only where the label
+  cannot.
 
-## Component And Accessibility Contract
+## Components And Styles
 
-Use equivalent Kinship primitives for button, card, badge, breadcrumb, segmented
-filter, dialog, sheet, menu, table, and skeleton interactions. These primitives
-are built from shadcn/ui components per
-[ADR 0006](../architecture/decisions/0006-ui-stack-shadcn-react-islands.md).
-
-The component library does not determine information architecture. In
-particular:
-
-- do not use tabs to hide unrelated dashboard datasets;
-- do not rely on an icon, color, placeholder, or toast as the only label;
-- do not require hover for an action;
-- preserve heading hierarchy, keyboard focus, browser history, and live-region
-  announcements for island updates;
-- meet a minimum 44-by-44 CSS-pixel touch target where actions are used on
-  mobile;
-- respect reduced motion and maintain usable focus/contrast in all themes.
-
-### Stylesheet Ownership
-
-Every style has one owner (GAP-032). Paths are under `apps/web/src/`.
-
-- `styles/tokens.css`: the design tokens (colour, surface, line, space, radius,
-  shadow, focus) for light and dark, and the shadcn/ui theme variables mapped
-  onto them. It is the only application stylesheet allowed colour literals.
-- `styles/islands.css`: the Tailwind theme and utilities layers, the `dark`
-  variant, and the `@theme` mapping of the shadcn/ui variables. It has no
-  hand-written selectors.
-- `components/ui/variants.ts`: the one source of the shared primitives' classes
-  (button, badge, card, field, form actions, breadcrumb, skeleton).
-- The `legacy-defaults` layer: element defaults beneath the Tailwind utilities,
-  declared in `styles/base.css` and `styles/person-chrome.css`, so a primitive's
-  variant classes win over them.
-- `styles/fonts.css`: the Inter Variable face, imported by every layout's
-  stylesheet.
-- `styles/application.css`: the authenticated layout's entry (FER-09). It
-  declares the layer order and imports what every protected page shares: the
-  fonts, tokens, base, and shell stylesheets.
-- `styles/page-general.css`, `styles/page-people.css`, `styles/page-person.css`,
-  and `styles/page-settings.css`: one entry per protected page group (FER-09).
-  Every protected page imports its group's entry right after the layout, so
-  Astro links it after `application.css`. An entry imports the stylesheets below
-  that its pages draw, in the order this list gives them (`PROTECTED_CASCADE` in
-  `lib/application-stylesheet.test-helper.ts`), and ends with `overrides.css`.
-  The settings group is the settings pages and the import report; people is the
-  directory, archived people, and add-a-person; person is the person workspace;
-  general is every other protected page.
-- `styles/base.css`: application element defaults, focus, forms, and access
-  states.
-- `styles/shell.css`: the application shell (header, primary navigation, search,
-  member menu, page frame, toasts).
-- `styles/sections.css`: the section stack, section headings, and success list
-  Today and the settings pages share, and the spacing rules they follow.
-- `styles/settings.css`: the settings index, personalization, members, API
-  access, storage, imports, and lifecycle pages, with their phone layout.
-- `styles/components.css`: the add-a-person and person page widths, the
-  quick-capture dialog, interaction lists, the activity report filter, and the
-  audit history page.
-- `styles/status.css`: the status lines every protected page draws: a section's
-  state line and its unavailable variant, and a form's error summary.
-- `styles/person-chrome.css`: the person workspace's shared chrome (navigation,
-  section directory, zone switcher, zone headings, section cards, and the rail
-  editors' phone sheet).
-- `styles/section-form.css`: the section form every person-workspace zone's
-  editors use, which the journal and the tasks page reuse.
-- `styles/person-hero.css`, `styles/person-rail.css`,
-  `styles/person-timeline.css`, `styles/person-planning.css`,
-  `styles/person-things.css`, and `styles/person-admin.css`: one person
-  workspace zone each, as `features/person/sections.ts` names them.
-- `styles/people.css`: the people directory and add-a-person pages.
-- `styles/person-actions.css`: the person lifecycle buttons and the merge
-  dialog, which the person workspace and the people directory share.
-- `styles/task-board.css`: the task board the tasks page, Today, and the
-  planning zone share.
-- `styles/pages.css`: Today's attention groups, the journal, and the compliance
-  page.
-- `styles/overrides.css`: the select caret and reduced motion, which must follow
-  every component stylesheet.
-- `styles/public.css` and `styles/auth.css`: the public pages and the
-  authentication pages; each is its layout's only stylesheet.
-- `styles/api-reference.css`: the public API reference page, which imports it
-  itself on top of the public layout's stylesheet. The public MCP guide imports
-  it too, followed by `styles/mcp-guide.css` for the guide's own blocks.
-
-New styles go, in order of preference, into Tailwind utilities written in the
-island or Astro markup; into `components/ui/variants.ts` when they belong to a
-shared primitive; and into a person zone stylesheet only for person-workspace
-layout that utilities cannot express. Tokens change only in `tokens.css`. A
-hand-written rule must style something a production source can draw
-(`lib/stylesheet-liveness.test.ts`), and a Tailwind utility may not share a name
-with a hand-written class (`tools/web_build_output_test.ts`). A rule moves
-between stylesheets only when its cascade order against every rule that can meet
-it on one element is kept.
+[`design-system.md`](design-system.md) fixes the parts, the words, the measures,
+and where each style lives. The primitives are source-owned shadcn/ui components
+per [ADR 0006](../architecture/decisions/0006-ui-stack-shadcn-react-islands.md).
 
 ## Change Control
 
@@ -420,7 +289,3 @@ The following are fixed and require synchronized updates to this document,
 - which workflows are standalone versus local actions;
 - permission-dependent navigation and destructive-action safeguards;
 - loading, empty, error, forbidden, and responsive behavior.
-
-Brand expression, exact spacing tokens, fonts, final icon set, illustration
-style, and optional analytics remain open until the implementation/design-system
-slice makes them concrete.

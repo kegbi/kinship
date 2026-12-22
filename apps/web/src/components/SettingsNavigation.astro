@@ -1,47 +1,28 @@
 ---
-import { groups } from "../lib/settings-destinations.ts";
-
-type SettingsPageId =
-  | "settings.api-access"
-  | "settings.audit"
-  | "settings.export"
-  | "settings.import"
-  | "settings.import-new"
-  | "settings.import-report"
-  | "settings.integrations"
-  | "settings.members"
-  | "settings.personalization"
-  | "settings.preferences"
-  | "settings.profile"
-  | "settings.security"
-  | "settings.storage"
-  | "settings.workspace"
-  | "settings.workspace-danger";
+import { groupAccess, groups, requires } from "../lib/settings-destinations.ts";
 
 interface Props {
-  readonly currentPage: SettingsPageId;
+  /** The page's ID; the pages of an import belong to Import. */
+  readonly currentPage: string;
 }
 
 const { currentPage } = Astro.props;
-const currentDestinationId = currentPage.startsWith("settings.import")
+const current = currentPage.startsWith("settings.import")
   ? "settings.import"
+  : currentPage === "settings.workspace-danger"
+  ? "settings.workspace"
   : currentPage;
 ---
 
-<nav class="settings-local-nav settings-destination-nav" aria-label="Settings navigation">
+<nav class="settings-nav" aria-label="Settings">
   {groups.map((group) => (
-    <div class:list={["settings-navigation-group", { "settings-navigation-danger": group.danger }]}>
-      <p class="scope-label">{group.label}</p>
-      {group.destinations.map((destination) => (
-        <a
-          href={destination.href}
-          aria-current={currentDestinationId === destination.id ? "page" : undefined}
-          data-requires-workspace-admin={destination.access === "admin" ? "true" : undefined}
-          data-requires-workspace-owner={destination.access === "owner" ? "true" : undefined}
-        >
-          {destination.label}
-        </a>
-      ))}
+    <div {...requires(groupAccess(group))}>
+      <p id={`settings-nav-${group.id}`} data-workspace-name={group.id === "workspace" ? "" : undefined}>{group.label}</p>
+      <ul aria-labelledby={`settings-nav-${group.id}`}>
+        {group.destinations.map((page) => (
+          <li {...requires(page.access)}><a href={page.href} aria-current={page.id === current ? "page" : undefined}><span class={page.id === current ? "mark" : undefined}>{page.label}</span></a></li>
+        ))}
+      </ul>
     </div>
   ))}
 </nav>

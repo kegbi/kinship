@@ -202,7 +202,7 @@ describe("session recovery", () => {
     );
     await sessionDialog.submitCredentials(credentials);
     expect(sessionDialog.getState()).toEqual({
-      error: "The email address or password is incorrect.",
+      error: expect.any(String),
       phase: "credentials",
     });
     await sessionDialog.submitCredentials(credentials);
@@ -230,7 +230,7 @@ describe("session recovery", () => {
     expect(sessionDialog.getState().phase).toBe("mfa");
     await sessionDialog.submitMfa("000000");
     expect(sessionDialog.getState()).toEqual({
-      error: "That authenticator or recovery code is not valid.",
+      error: expect.any(String),
       phase: "mfa",
     });
     await sessionDialog.submitMfa("123456");

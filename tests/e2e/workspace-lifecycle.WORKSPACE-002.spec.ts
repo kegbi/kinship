@@ -41,16 +41,18 @@ test(
       "data-page-id",
       "settings.workspace-danger",
     );
-    await expect(page.locator("[data-danger-counts]")).toContainText("people");
-    await expect(page.locator("[data-danger-counts]")).toContainText("1");
+    await expect(page.getByText(/1\sperson/)).toBeVisible();
     await expectAccessible(page);
 
-    const reset = page.locator("[data-danger-reset]");
-    await reset.getByLabel("Reset confirmation").fill("RESET Lifecycle circle");
+    await page.getByRole("button", { name: "Reset this workspace" }).click();
+    const reset = page.getByRole("alertdialog");
+    await reset.getByLabel("Type RESET Lifecycle circle to confirm").fill(
+      "RESET Lifecycle circle",
+    );
     // REL-137: a session created minutes ago has just authenticated, so the
     // form asks for no password.
     await expect(reset.getByLabel("Current password")).toHaveCount(0);
-    await reset.getByRole("button", { name: "Reset workspace data" }).click();
+    await reset.getByRole("button", { name: "Reset this workspace" }).click();
     await expect(page).toHaveURL(/\/auth\/sign-in$/);
     expect(database(
       `select (select count(*) from crm.workspaces where id='${workspaceId}'::uuid)::text || ':' || (select count(*) from crm.people where workspace_id='${workspaceId}'::uuid)::text || ':' || (select count(*) from crm.workspace_lifecycle_records where workspace_id='${workspaceId}'::uuid and action='reset')::text`,
@@ -62,12 +64,14 @@ test(
     ageSessions(email, 4);
     await page.evaluate(() => sessionStorage.clear());
     await page.goto("/app/settings/workspace/danger-zone");
-    const deletion = page.locator("[data-danger-delete]");
-    await deletion.getByLabel("Deletion confirmation").fill(
+    await page.getByRole("button", { name: "Delete this workspace" }).click();
+    const deletion = page.getByRole("alertdialog");
+    await deletion.getByLabel("Type DELETE Lifecycle circle to confirm").fill(
       "DELETE Lifecycle circle",
     );
     await deletion.getByLabel("Current password").fill(password);
-    await deletion.getByRole("button", { name: "Delete workspace" }).click();
+    await deletion.getByRole("button", { name: "Delete this workspace" })
+      .click();
     await expect(page).toHaveURL(/\/auth\/sign-in$/);
     expect(database(
       `select (select count(*) from crm.workspaces where id='${workspaceId}'::uuid)::text || ':' || (select count(*) from crm.workspace_lifecycle_records where workspace_id='${workspaceId}'::uuid and action='delete')::text`,

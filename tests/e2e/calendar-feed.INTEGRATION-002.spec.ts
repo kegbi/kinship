@@ -4,6 +4,7 @@ import { origin } from "./support/env.ts";
 import { waitForIsland } from "./support/islands.ts";
 import { bareToken } from "./support/mail.ts";
 import { expectAccessible } from "./support/page-checks.ts";
+import { answerQuestion } from "./support/questions.ts";
 import { signInAcceptingCompliance } from "./support/sign-in.ts";
 
 /** An iCalendar body with its folded lines joined back. */
@@ -68,16 +69,10 @@ test(
     );
     await waitForIsland(page, "settings-calendar-feed");
     const section = page.locator("[data-calendar-feed-surface]");
-    const status = section.locator("[data-calendar-feed-state]");
-    await expect(status).toHaveText("No calendar feed yet.");
-    await section.getByRole("button", { name: "Create calendar feed" })
-      .click();
-    const link = section.getByLabel("Calendar feed link");
-    await expect(link).toBeFocused();
-    await expect(section).toContainText(
-      "Anyone with this link can see the names, dates, and reminders in this feed.",
-    );
-    const url = await link.inputValue();
+    await section.getByRole("button", { name: "Turn on" }).click();
+    const address = section.getByLabel("Address", { exact: true });
+    await expect(address).toBeFocused();
+    const url = await address.inputValue();
     expect(url).toMatch(
       new RegExp(`^${origin}/api/v1/calendar-feeds/kin_cal_[^/]+\\.ics$`),
     );
@@ -88,7 +83,10 @@ test(
     expect(feed.status()).toBe(200);
     expect(feed.headers()["content-type"]).toBe("text/calendar; charset=utf-8");
     expect(feed.headers()["cache-control"]).toBe("private, max-age=300");
-    expect(feed.headers()["referrer-policy"]).toBe("no-referrer");
+    // The gateway adds this one; the development site has none.
+    if (process.env.E2E_DEV_SHELL !== "1") {
+      expect(feed.headers()["referrer-policy"]).toBe("no-referrer");
+    }
     const body = unfolded(await feed.text());
     expect(body).toContain("SUMMARY:Ada Lovelace — Birthday\r\n");
     expect(body).toContain("DTSTART;VALUE=DATE:18151210\r\nRRULE:FREQ=YEARLY");
@@ -105,31 +103,29 @@ test(
     });
     expect(unchanged.status()).toBe(304);
 
-    await section.getByRole("button", { name: "I have saved it" }).click();
-    await expect(link).toHaveCount(0);
-    // The section reads the feed's status once; a fresh visit shows the use
-    // the calendar application's fetch recorded, and never the link again.
+    await section.getByRole("button", { name: "I’ve saved it" }).click();
+    await expect(address).toHaveCount(0);
+    // A fresh visit shows that a calendar application read the feed, and never
+    // its address again.
     await page.reload();
-    await waitForIsland(page, "settings-calendar-feed");
-    await expect(status).toHaveText("Your calendar feed is active.");
-    await expect(section.locator("[data-calendar-feed-summary]"))
-      .toContainText("Last used");
-    await expect(link).toHaveCount(0);
+    await expect(section).toContainText("A calendar app read it today.");
+    await expect(address).toHaveCount(0);
 
-    await section.getByRole("button", { name: "Rotate link" }).click();
-    await expect(link).toBeFocused();
-    const rotated = await link.inputValue();
+    const confirm = async (name: string) => {
+      await section.getByRole("button", { name }).click();
+      await answerQuestion(page, name);
+    };
+    await confirm("New address");
+    await expect(address).toBeFocused();
+    const rotated = await address.inputValue();
     expect(rotated).not.toBe(url);
     expect((await request.get(url)).status()).toBe(404);
     expect((await request.get(rotated)).status()).toBe(200);
+    await section.getByRole("button", { name: "I’ve saved it" }).click();
 
-    await section.getByRole("button", { name: "Revoke feed" }).click();
-    await expect(status).toHaveText(
-      "Calendar feed revoked. Its link no longer works.",
-    );
-    await expect(
-      section.getByRole("button", { name: "Create calendar feed" }),
-    ).toBeFocused();
+    await confirm("Turn off");
+    await expect(section.getByRole("button", { name: "Turn on" }))
+      .toBeFocused();
     const revoked = await request.get(rotated);
     expect(revoked.status()).toBe(404);
     expect((await revoked.json() as { code: string }).code).toBe(

@@ -1,15 +1,17 @@
 /*
- * The cascade layers, lowest first (GAP-027). `legacy-defaults` holds the element
- * defaults a primitive's variant classes must beat; everything else in these
- * stylesheets stays unlayered and keeps winning where it speaks. islands.css
- * and every page group's stylesheet declare the same order.
+ * What every signed-in page shares (FER-09): the values, what elements start
+ * from, the shared parts, and the frame. Each page then adds one sheet of its
+ * own (`today.css`, `people.css`, …) that only arranges the parts.
  *
- * What every protected page shares (FER-09). Each page group adds its own
- * stylesheet after this one, which imports the rest of the cascade it draws
- * and ends with overrides.css.
+ * The cascade layers, lowest first (GAP-027): `defaults` holds the element
+ * defaults that a variant class must beat; the hand-written sheets stay
+ * unlayered and win where they speak. islands.css declares the same order,
+ * whichever of the two loads first.
  */
-@layer legacy-defaults, theme, base, components, utilities;
+@layer defaults, theme, base, components, utilities;
 @import "./fonts.css";
 @import "./tokens.css";
 @import "./base.css";
+@import "./parts.css";
 @import "./shell.css";
+@import "./add.css";

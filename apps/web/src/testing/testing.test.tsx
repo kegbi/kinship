@@ -3,7 +3,6 @@ import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { axeFindings, expectNoAxeViolations } from "./a11y.ts";
 import { deferred, jsonResponse, problemResponse, stubApi } from "./api.ts";
-import { personProfile, sectionProps, workspaceSession } from "./fixtures.ts";
 import {
   adoptMount,
   chooseOptions,
@@ -154,12 +153,5 @@ describe("GAP-030 island test support", () => {
       "image-alt",
     ]);
     await expect(expectNoAxeViolations()).rejects.toThrow("button-name");
-  });
-
-  it("builds contract-typed fixtures", () => {
-    expect(personProfile({ person: { familyName: "Lovelace" } }).person)
-      .toMatchObject({ familyName: "Lovelace", givenName: "Ada" });
-    expect(sectionProps({ archived: true }).archived).toBe(true);
-    expect(workspaceSession().workspaces).toHaveLength(1);
   });
 });

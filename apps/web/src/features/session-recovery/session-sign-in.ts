@@ -11,10 +11,7 @@ import {
   getSession,
   signIn,
 } from "../../../../../packages/contracts/generated/auth-client.ts";
-import {
-  mfaProblemMessage,
-  signInProblemMessage,
-} from "../auth/credentials/auth-forms.ts";
+import { codeProblem, signInProblem, UNREACHABLE } from "../auth/status.ts";
 import {
   activeRecovery,
   dialogState,
@@ -30,14 +27,11 @@ export type SessionCredentials = Pick<
   "email" | "password"
 >;
 
-/** The answer of a sign-in step that did not need the dialog's reducer. */
+/** Signed in; the page goes on only for the member it was opened for. */
 async function confirmMember(recovery: Recovery): Promise<void> {
   const answer = await getSession().catch(() => undefined);
   if (!answer?.ok) {
-    dispatch({
-      message: "Signed in, but your session could not be confirmed. Try again.",
-      type: "rejected",
-    });
+    dispatch({ message: UNREACHABLE, type: "rejected" });
     return;
   }
   if (answer.value.principal.userId !== recovery.options.userId) {
@@ -49,8 +43,6 @@ async function confirmMember(recovery: Recovery): Promise<void> {
   dispatch({ type: "signed-in" });
   settle(recovery, true);
 }
-
-const UNAVAILABLE = "Sign-in is temporarily unavailable. Please try again.";
 
 export const sessionDialog = {
   /** Closes the dialog; each waiting request keeps its original answer. */
@@ -80,14 +72,9 @@ export const sessionDialog = {
         : {}),
     }).catch(() => undefined);
     if (!result) {
-      dispatch({ message: UNAVAILABLE, type: "rejected" });
+      dispatch({ message: UNREACHABLE, type: "rejected" });
     } else if (!result.ok) {
-      dispatch({
-        message: result.problem.status >= 500
-          ? UNAVAILABLE
-          : signInProblemMessage(result.problem),
-        type: "rejected",
-      });
+      dispatch({ message: signInProblem(result.problem), type: "rejected" });
     } else if (result.value.status === "mfa-required") {
       dispatch({ type: "mfa-required" });
     } else {
@@ -104,20 +91,16 @@ export const sessionDialog = {
       true,
     ).catch(() => undefined);
     if (!result) {
-      dispatch({ message: UNAVAILABLE, type: "rejected" });
+      dispatch({ message: UNREACHABLE, type: "rejected" });
     } else if (result.ok) {
       await confirmMember(recovery);
-    } else if (result.problem.code === "mfa_challenge_expired") {
-      dispatch({
-        message: "This challenge expired. Sign in again to get a new one.",
-        type: "restart",
-      });
     } else {
       dispatch({
-        message: result.problem.status >= 500
-          ? UNAVAILABLE
-          : mfaProblemMessage(result.problem),
-        type: "rejected",
+        message: codeProblem(result.problem),
+        // A new code cannot save an expired step; only signing in again can.
+        type: result.problem.code === "mfa_challenge_expired"
+          ? "restart"
+          : "rejected",
       });
     }
   },

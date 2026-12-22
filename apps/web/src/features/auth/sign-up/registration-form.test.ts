@@ -1,298 +1,137 @@
 // @vitest-environment happy-dom
 
-import { screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   jsonResponse,
   problemResponse,
   stubApi,
   unreachable,
 } from "../../../testing/api.ts";
-import { drawShell } from "../../../testing/render.tsx";
-import { drawPage, fill, pageMain } from "../auth-pages.test-helper.ts";
-import {
-  mountRegistrationForm,
-  REGISTRATION_DELAYED_TEMPLATE_ID,
-  REGISTRATION_SENT_TEMPLATE_ID,
-} from "./registration-form.ts";
+import { element } from "../../../testing/render.tsx";
+import { drawPage, fill } from "../auth-pages.test-helper.ts";
+import { mountRegistrationForm } from "./registration-form.ts";
 
 const REGISTER = "POST /api/v1/registrations";
 const REGISTER_INVITED = "POST /api/v1/workspace-invitations/register";
-const RETRY = "POST /api/v1/email-verification-deliveries";
-const RETRY_INVITED =
+const RESEND = "POST /api/v1/email-verification-deliveries";
+const RESEND_INVITED =
   "POST /api/v1/workspace-invitations/verification-delivery";
 
-/** The sign-up page, filled in, with its form mounted. */
-function mountPage(): HTMLFormElement {
+const accepted = () => jsonResponse({ status: "verification-required" }, 202);
+const notSent = (code: string) => problemResponse(503, { code });
+
+const status = () => screen.getByRole("status");
+const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
+const button = (name: string) =>
+  screen.getByRole<HTMLButtonElement>("button", { name });
+
+/** The sign-up page, filled in, with its script running. */
+function open(invitation = ""): void {
+  history.replaceState({}, "", `/auth/sign-up${invitation}`);
   drawPage("auth/sign-up");
-  fill(screen.getByLabelText("First name"), "Ada");
-  fill(screen.getByLabelText(/Last name/), "Lovelace");
-  fill(screen.getByLabelText("Email address"), " Owner@Example.test ");
-  if (!location.hash) fill(screen.getByLabelText("Workspace name"), "Ada's");
-  fill(screen.getByLabelText("Password"), "a sufficiently long password");
-  const form = document.querySelector<HTMLFormElement>("#registration-form")!;
-  mountRegistrationForm(form);
-  return form;
+  expect(button("Create account").disabled).toBe(true);
+  mountRegistrationForm(element<HTMLFormElement>("form"));
+  fill(screen.getByLabelText("First name"), "Jane");
+  fill(screen.getByLabelText(/^Last name/), "Doe");
+  fill(screen.getByLabelText("Email"), " Jane@Example.test ");
+  fill(screen.getByLabelText("Password"), "a long enough password");
 }
 
-function status(): HTMLElement {
-  return screen.getByRole("status");
-}
+const submit = () => fireEvent.submit(element("form"));
 
-async function submit(form: HTMLFormElement): Promise<void> {
-  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  await vi.waitFor(() => expect(status().dataset.state).not.toBe("loading"));
-}
+const person = {
+  email: "jane@example.test",
+  firstName: "Jane",
+  lastName: "Doe",
+  password: "a long enough password",
+};
 
-function delayed(code: string): Response {
-  return problemResponse(503, { code, title: "Verification email delayed" });
-}
+beforeEach(() => history.replaceState({}, "", "/"));
 
-afterEach(() => {
-  history.replaceState({}, "", "/auth/sign-up");
-  document.title = "";
-});
-
-describe("AUTH-001 registration form", () => {
-  it("draws both rich answers as templates the module names", () => {
-    const main = pageMain("auth/sign-up");
-    expect(main).toContain(`<template id="${REGISTRATION_SENT_TEMPLATE_ID}">`);
-    expect(main).toContain(
-      `<template id="${REGISTRATION_DELAYED_TEMPLATE_ID}">`,
-    );
-  });
-
-  it("shows the private verification handoff after accepted registration", async () => {
-    const api = stubApi({
-      [REGISTER]: jsonResponse({ status: "verification-required" }, 202),
-    });
-    const form = mountPage();
-
-    await submit(form);
-
-    expect(JSON.parse(String(api.fetch.mock.calls[0]?.[1]?.body))).toEqual({
-      email: "owner@example.test",
-      firstName: "Ada",
-      lastName: "Lovelace",
-      password: "a sufficiently long password",
-      workspaceName: "Ada's",
-    });
-    expect(form.hidden).toBe(true);
-    expect(status().dataset.state).toBe("success");
-    expect(within(status()).getByText("Check your email.").tagName).toBe(
-      "STRONG",
-    );
-    expect(status().textContent).toContain("expires in 24 hours");
+describe("AUTH-001 creating an account", () => {
+  it("sends what was typed, then points to the email instead of the form", async () => {
+    const api = stubApi({ [REGISTER]: accepted() });
+    open();
+    fill(screen.getByLabelText("Workspace name"), "Home");
+    submit();
+    await waitFor(() => expect(heading()).toBe("Check your email"));
+    expect(api.bodies()).toEqual([{ ...person, workspaceName: "Home" }]);
+    expect(status().textContent).toContain("jane@example.test");
     expect(document.activeElement).toBe(status());
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("FER-13 draws the submit disabled until its handler is wired", () => {
-    drawPage("auth/sign-up");
-    const submit = screen.getByRole<HTMLButtonElement>("button", {
-      name: "Create workspace",
-    });
-    expect(submit.disabled).toBe(true);
-
-    mountRegistrationForm(submit.form!);
-
-    expect(submit.disabled).toBe(false);
-  });
-
-  it("keeps the owner's next steps and hides the invitation's", () => {
-    stubApi();
-    mountPage();
-    const next = screen.getByRole("list", { name: "What happens next" });
-    expect(
-      within(next).getAllByRole("listitem").map((item) => item.textContent),
-    )
-      .toEqual([
-        "Your password is protected with Argon2id.",
-        "Your verification link works once.",
-        "Your workspace starts with you as its owner.",
-      ]);
-  });
-
-  it("registers an invited identity without requesting a new workspace", async () => {
-    history.replaceState({}, "", "/auth/sign-up#invite=private-invite-token");
-    const api = stubApi({
-      [REGISTER_INVITED]: jsonResponse(
-        { status: "verification-required" },
-        202,
-      ),
-    });
-    const form = mountPage();
-
-    expect(location.hash).toBe("");
-    expect(screen.queryByLabelText("Workspace name")).toBeNull();
-    expect(screen.getByRole("button", { name: "Create account and join" }))
-      .toBeTruthy();
-    expect(document.title).toBe("Create your invited account — Kinship");
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(
-      /invited account/i,
-    );
-    expect(document.querySelector("#signup-eyebrow")?.textContent).toBe(
-      "Your workspace invitation",
-    );
-    expect(document.querySelector("#signup-detail")?.textContent).toMatch(
-      /no workspace is created/i,
-    );
-    const next = screen.getByRole("list", { name: "What happens next" });
-    expect(
-      within(next).getAllByRole("listitem").map((item) => item.textContent),
-    )
-      .toEqual([
-        "Your password is protected with Argon2id.",
-        "Your verification link works once.",
-        "Your membership begins only after you accept the invitation.",
-      ]);
-
-    await submit(form);
-
-    const body = JSON.parse(String(api.fetch.mock.calls[0]?.[1]?.body));
-    expect(api.calls()).toEqual([REGISTER_INVITED]);
-    expect(body.token).toBe("private-invite-token");
-    expect(body).not.toHaveProperty("workspaceName");
-    expect(status().textContent).not.toMatch(/workspace/i);
-  });
-
-  it("keeps invited mail failure visible and retryable without workspace claims", async () => {
-    history.replaceState({}, "", "/auth/sign-up#invite=private-invite-token");
-    const api = stubApi({
-      [REGISTER_INVITED]: delayed("invitation_verification_delivery_failed"),
-      [RETRY_INVITED]: [
-        delayed("invitation_verification_delivery_failed"),
-        jsonResponse({ status: "accepted" }, 202),
-      ],
-    });
-    const form = mountPage();
-
-    await submit(form);
-
-    expect(status().dataset.state).toBe("warning");
-    expect(status().textContent).toMatch(/account was created for this/i);
-    expect(status().textContent).not.toMatch(/workspace/i);
-    const retry = within(status()).getByRole<HTMLButtonElement>("button", {
-      name: "Retry verification email",
-    });
-    expect(retry.id).toBe("retry-verification-delivery");
-    expect(
-      screen.getByRole<HTMLButtonElement>("button", {
-        hidden: true,
-        name: "Create account and join",
-      }).disabled,
-    ).toBe(true);
-    retry.click();
-    expect(retry.disabled).toBe(true);
-    expect(status().textContent).toContain("Requesting another");
-    await vi.waitFor(() => expect(retry.disabled).toBe(false));
-    expect(status().dataset.state).toBe("error");
-    expect(status().textContent).toMatch(/try again/i);
-    retry.click();
-    await vi.waitFor(() =>
-      expect(status().textContent).toMatch(/was sent\. check your email/i)
-    );
-    expect(api.calls()).toEqual([
-      REGISTER_INVITED,
-      RETRY_INVITED,
-      RETRY_INVITED,
-    ]);
-  });
-
-  it("preserves created state and retries delayed verification delivery", async () => {
-    const api = stubApi({
-      [REGISTER]: delayed("verification_delivery_failed"),
-      [RETRY]: [unreachable, jsonResponse({ status: "accepted" }, 202)],
-    });
-    const form = mountPage();
-
-    await submit(form);
-
-    expect(form.hidden).toBe(true);
-    expect(status().textContent).toMatch(
-      /account was created; email is delayed/i,
-    );
-    const retry = within(status()).getByRole<HTMLButtonElement>("button", {
-      name: "Retry verification email",
-    });
-    retry.click();
-    await vi.waitFor(() => expect(retry.disabled).toBe(false));
-    expect(status().textContent).toMatch(/temporarily unavailable/i);
-    retry.click();
-    await vi.waitFor(() =>
-      expect(status().textContent).toMatch(/request was accepted/i)
-    );
-    expect(status().dataset.state).toBe("success");
-    expect(api.fetch.mock.calls[1]?.[1]?.body).toBe(
-      JSON.stringify({ email: "owner@example.test" }),
-    );
-  });
-
-  it("renders safe field errors", async () => {
+  it("marks what the server refused and keeps the form", async () => {
     stubApi({
       [REGISTER]: problemResponse(400, {
         code: "validation_failed",
-        errors: { email: "Use another email address.", absent: "Not drawn." },
+        errors: { email: "Invalid email" },
       }),
     });
-    const form = mountPage();
-    document.querySelector('[data-field-error="firstName"]')!.textContent =
-      "stale";
-
-    await submit(form);
-
-    expect(document.querySelector('[data-field-error="email"]')?.textContent)
-      .toBe("Use another email address.");
-    expect(
-      document.querySelector('[data-field-error="firstName"]')?.textContent,
-    )
-      .toBe("");
-    expect(status().textContent).toBe(
-      "Registration is temporarily unavailable. Please try again.",
+    open();
+    submit();
+    const email = screen.getByLabelText("Email");
+    await waitFor(() =>
+      expect(email.getAttribute("aria-invalid")).toBe("true")
     );
+    expect(element(`#${email.getAttribute("aria-errormessage")}`).hidden)
+      .toBe(false);
+    expect(screen.getByLabelText("First name").getAttribute("aria-invalid"))
+      .toBe("false");
     expect(document.activeElement).toBe(status());
-    expect(
-      screen.getByRole<HTMLButtonElement>("button", {
-        name: "Create workspace",
-      }).disabled,
-    ).toBe(false);
+    expect(button("Create account").disabled).toBe(false);
   });
 
-  it("fails safely when the API is unavailable", async () => {
-    stubApi({ [REGISTER]: unreachable });
-    const form = mountPage();
-
-    await submit(form);
-
-    expect(status().dataset.state).toBe("error");
-    expect(status().textContent).toBe(
-      "Registration is temporarily unavailable. Please try again.",
-    );
+  it("can be tried again when nothing answered", async () => {
+    stubApi({ [REGISTER]: [unreachable, accepted()] });
+    open();
+    submit();
+    await waitFor(() => expect(button("Create account").disabled).toBe(false));
+    expect(status().textContent).not.toBe("");
+    submit();
+    await waitFor(() => expect(heading()).toBe("Check your email"));
   });
 
-  it("answers in plain text on a page without the status templates", async () => {
-    stubApi({
-      [REGISTER]: [
-        delayed("verification_delivery_failed"),
-        jsonResponse({ status: "verification-required" }, 202),
-      ],
+  it("sends the email again when only that failed, never the form", async () => {
+    const api = stubApi({
+      [REGISTER]: notSent("verification_delivery_failed"),
+      [RESEND]: [unreachable, jsonResponse({ status: "accepted" }, 202)],
     });
-    drawShell(
-      '<form method="post"><input name="email" value="a@example.test"><button type="submit">Create workspace</button></form><div id="registration-status" role="status" tabindex="-1"></div>',
-    );
-    const form = document.querySelector("form")!;
-    mountRegistrationForm(form);
-
-    await submit(form);
-    expect(status().textContent).toBe(
-      "Your account was created; email is delayed.",
-    );
-    await submit(form);
-    expect(status().textContent).toBe("Check your email.");
+    open();
+    submit();
+    const again = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Send it again",
+    });
+    expect(screen.queryByLabelText("Email")?.closest("[hidden]")).toBeTruthy();
+    fireEvent.click(again);
+    await waitFor(() => expect(again.disabled).toBe(false));
+    fireEvent.click(again);
+    await waitFor(() => expect(heading()).toBe("Check your email"));
+    expect(api.calls()).toEqual([REGISTER, RESEND, RESEND]);
+    expect(api.bodies().at(-1)).toEqual({ email: "jane@example.test" });
   });
+});
 
-  it("ignores incomplete markup", () => {
-    drawShell('<form method="post"></form>');
-    expect(() => mountRegistrationForm(document.querySelector("form")!)).not
-      .toThrow();
+describe("AUTH-002 creating an account from an invitation", () => {
+  it("asks for no workspace and sends the token, which leaves the address", async () => {
+    const api = stubApi({
+      [REGISTER_INVITED]: notSent("invitation_verification_delivery_failed"),
+      [RESEND_INVITED]: jsonResponse({ status: "accepted" }, 202),
+    });
+    const go = vi.spyOn(location, "assign").mockImplementation(() => undefined);
+    open("#invite=private-token");
+    expect(location.hash).toBe("");
+    // Whoever has an account after all takes the invitation along.
+    fireEvent.click(screen.getByRole("link", { name: "Sign in" }));
+    expect(go).toHaveBeenCalledWith("/auth/sign-in#invite=private-token");
+    expect(screen.queryByLabelText("Workspace name")).toBeNull();
+    submit();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send it again" }),
+    );
+    await waitFor(() => expect(heading()).toBe("Check your email"));
+    expect(api.calls()).toEqual([REGISTER_INVITED, RESEND_INVITED]);
+    expect(api.bodies()[0]).toEqual({ ...person, token: "private-token" });
   });
 });

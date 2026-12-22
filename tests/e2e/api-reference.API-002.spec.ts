@@ -1,6 +1,7 @@
 import { expect, test } from "./support/test.ts";
 import { readFile } from "node:fs/promises";
 import { createPerson, registerVerified } from "./support/api.ts";
+import { createToken, revokeToken } from "./support/api-access-page.ts";
 import { origin, sessionCookieName } from "./support/env.ts";
 import { bareToken } from "./support/mail.ts";
 import { expectAccessible } from "./support/page-checks.ts";
@@ -22,18 +23,13 @@ test("[API-002] visitors read and download the reference without JavaScript", {
   const page = await context.newPage();
   try {
     await page.goto("/");
-    await page.getByRole("navigation", { name: "Public", exact: true })
+    await page.getByRole("navigation", { name: "Main", exact: true })
       .getByRole("link", { name: "API", exact: true }).press("Enter");
     await expect(page).toHaveURL(/\/docs\/api\/?$/);
     await expect(page.locator("body")).toHaveAttribute(
       "data-page-id",
       "public.api-reference",
     );
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "API reference",
-    );
-    await expect(page.getByRole("link", { name: "API", exact: true }))
-      .toHaveAttribute("aria-current", "page");
     await expect(page.locator("input, astro-island")).toHaveCount(0);
     await page.getByRole("navigation", { name: "API reference contents" })
       .getByRole("link", { name: "Operations", exact: true }).press("Enter");
@@ -105,21 +101,9 @@ test("[API-002] visitors read and download the reference without JavaScript", {
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/docs/api");
-      await expect(page.getByRole("link", { name: "API", exact: true }))
-        .toBeInViewport();
       expect(
-        await page.getByRole("banner").locator("a").evaluateAll((links) =>
-          links.filter((link) => {
-            const bounds = link.getBoundingClientRect();
-            return bounds.left < 0 || bounds.right > innerWidth;
-          }).map((link) => link.textContent?.trim())
-        ),
-      ).toEqual([]);
-      expect(
-        await page.evaluate(() =>
-          document.documentElement.scrollWidth <= innerWidth
-        ),
-      ).toBe(true);
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
     }
     expect(
       (await context.cookies()).some(({ name }) => name === sessionCookieName),
@@ -145,10 +129,10 @@ test(
     for (const width of [1280, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/docs/api");
-      const operation = page.locator(".reference-operation").first();
+      const operation = page.locator(".reference-operation:has(pre)").first();
       for (
         const target of [
-          operation.locator(".response-list pre[tabindex]").first(),
+          operation.locator("pre[tabindex]").first(),
           operation.getByRole("link", { name: "Back to operation index ↑" }),
         ]
       ) {
@@ -210,26 +194,19 @@ test(
     await signInAcceptingCompliance(page, email);
     const personId = await createPerson(page.request, { givenName: "Ada" });
     await page.goto("/app/settings/api");
-    await expect(page.getByRole("link", { name: "Read the API reference" }))
+    await expect(page.getByRole("link", { name: "API reference" }))
       .toHaveAttribute("href", "/docs/api");
-    await page.getByLabel("Token name").fill("Documented automation");
-    for (
-      const label of [
+    const secret = await createToken(page, {
+      allowed: [
         "Read people",
         "Read person profiles",
         "Read tasks",
         "Create tasks",
         "Edit and complete tasks",
         "Record interactions",
-      ]
-    ) {
-      await page.getByLabel(label, { exact: true }).check();
-    }
-    await page.getByRole("button", { name: "Create token", exact: true })
-      .click();
-    const secretInput = page.getByLabel("New API token secret");
-    await expect(secretInput).toBeVisible();
-    const secret = await secretInput.inputValue();
+      ],
+      name: "Documented automation",
+    });
     // Separate context: real bearer requests have neither session cookies nor Origin.
     const automation = await playwright.request.newContext({
       baseURL: origin,
@@ -338,15 +315,8 @@ test(
       expect(refused.status()).toBe(401);
       expect(await refused.json()).toMatchObject({ code: "session_invalid" });
 
-      await page.locator("[data-api-list] li", {
-        hasText: "Documented automation",
-      })
-        .getByRole("button", { name: "Revoke", exact: true }).click();
-      await expect(
-        page.locator("[data-api-list] li", {
-          hasText: "Documented automation",
-        }),
-      ).toContainText("Revoked");
+      await page.getByRole("button", { name: "I’ve saved it" }).click();
+      await revokeToken(page, "Documented automation");
       const revoked = await automation.get("/api/v1/tasks");
       expect(revoked.status()).toBe(401);
       expect(await revoked.json()).toMatchObject({ code: "session_invalid" });

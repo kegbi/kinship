@@ -115,6 +115,19 @@ function collectFromNewContexts(
   };
 }
 
+/**
+ * Takes Astro's own toolbar off every page of a development site, where it
+ * lies over whatever the application shows at the foot of the window.
+ */
+async function withoutDevToolbar(context: BrowserContext): Promise<void> {
+  if (process.env.E2E_DEV_SHELL !== "1") return;
+  await context.addInitScript(() => {
+    new MutationObserver(() =>
+      document.querySelector("astro-dev-toolbar")?.remove()
+    ).observe(document, { childList: true, subtree: true });
+  });
+}
+
 export const test = base.extend<{
   policyViolations: PolicyViolations;
 }>({
@@ -122,6 +135,7 @@ export const test = base.extend<{
     const sink: PolicyViolation[] = [];
     const contexts = new Set<BrowserContext>([context]);
     await collectPolicyViolations(context, sink);
+    await withoutDevToolbar(context);
     const restore = collectFromNewContexts(browser, sink, contexts);
     const take = async () => {
       await settle(contexts);

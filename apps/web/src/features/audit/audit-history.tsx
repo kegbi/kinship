@@ -1,322 +1,467 @@
 /**
- * The full audit history pages as one island (GAP-033): a person's
- * (`/app/people/:personId/audit`) and the workspace's
- * (`/app/settings/audit`). It replaces `lib/audit-history.ts`.
- *
- * The filters are a GET form, as they were, because their fields are opaque
- * ids, an action name, and dates (REL-041); the island answers every
- * submission itself. Its state moves through `auditHistoryReducer`, and every
- * read — the first page, a new search, a continuation, a retry — goes through
- * one latest-request slot, so only the newest answer lands. While a page is
- * in flight, Load older events stays visible but unavailable. A person
- * history names its person in the page heading and the breadcrumb, which the
- * static page drew outside the island.
+ * The history of a workspace, or of one person: who did what, newest first,
+ * under the day it happened. The filters stand in one line and act at once.
+ * Only owners and admins may read it, and the server decides that.
  */
 
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
-  type SyntheticEvent,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useReducer,
-  useRef,
-} from "react";
-import {
-  type AuditHistory as AuditHistoryPage,
+  type AuditEvent,
+  type AuditHistory,
+  getWorkspaceMembers,
   listPersonAudit,
   listWorkspaceAudit,
 } from "../../../../../packages/contracts/generated/auth-client.ts";
+import { Icon } from "@/components/ui/icon.tsx";
+import { Failed, Loading } from "@/components/ui/states.tsx";
 import {
-  buttonVariants,
-  formActionsVariants,
-} from "@/components/ui/variants.ts";
-import {
+  type ApiCall,
+  type ApiState,
+  LoadMore,
   mountIsland,
-  settle,
+  useApi,
   useLatestRequest,
 } from "../../islands/core/index.ts";
-import { readStaticForm } from "../../lib/static-form.ts";
-import { type TimePreferences } from "../../lib/time-presentation.ts";
+import { backIcon, chevronDownIcon } from "../../lib/icons.ts";
+import { type Member, memberOf, todayOf } from "../../lib/member.ts";
+import { clockTime, exactTime } from "../../lib/when.ts";
 import { resolveWorkspaceSession } from "../../lib/workspace-context.ts";
+import { OnDemandMenu } from "../../components/ui/on-demand-menu.tsx";
 import {
-  type AuditFailure,
-  auditFailure,
-  type AuditFilterValues,
-  auditHistoryReducer,
-  filterInput,
-  initialAuditHistory,
+  filterKey,
+  type Filters,
+  historyDays,
+  historyInput,
+  NO_FILTERS,
+  type Span,
+  SPANS,
 } from "./audit.ts";
-import { AuditEventItem } from "./audit-event.tsx";
+import {
+  kindGroups,
+  type MemberNames,
+  needsMembers,
+  type Piece,
+  tell,
+} from "./sentences.ts";
 
 export const AUDIT_HISTORY_ISLAND = "audit-history";
 
-export interface AuditHistoryProps {
-  /** The person whose history this is; none is the workspace's history. */
-  readonly personId?: string | undefined;
-  /** What the static form held when the island took over. */
-  readonly defaults?: AuditFilterValues;
-  /** The page heading, which a person history names its person in. */
-  readonly heading?: HTMLElement | undefined;
-  /** The breadcrumb's person link, on a person history. */
-  readonly crumb?: HTMLAnchorElement | undefined;
-  /** Called once, when the first page has settled either way. */
-  readonly onSettled?: () => void;
+const LIST_ID = "history-events";
+
+/** Who is reading, with the ID the events know them by. */
+interface Reader {
+  readonly member: Member;
+  readonly self: string;
 }
 
-type Read =
-  | { readonly failure: AuditFailure }
-  | {
-    readonly page: AuditHistoryPage;
-    readonly preferences: TimePreferences | undefined;
-  };
-
-/** The session, the member's time presentation, and one page, in order. */
-async function readPage(
-  personId: string | undefined,
-  values: AuditFilterValues,
-  cursor: string | undefined,
-): Promise<Read> {
-  const session = await resolveWorkspaceSession();
-  if (session.status !== "ready") {
-    return {
-      failure: session.status === "access-lost"
-        ? "session-lost"
-        : "unavailable",
-    };
-  }
-  const workspaceId = session.session.workspace.id;
-  const preferences = session.session.preferences;
-  const input = filterInput(values, cursor);
-  const answer = await settle(() =>
-    personId
-      ? listPersonAudit(personId, input, workspaceId)
-      : listWorkspaceAudit(input, workspaceId)
-  );
-  if (answer.status === "ready" && answer.data) {
-    return { page: answer.data, preferences };
-  }
-  return {
-    failure: answer.status === "problem"
-      ? auditFailure(answer.problem?.status)
-      : "unavailable",
-  };
-}
-
-export function AuditHistory(props: AuditHistoryProps) {
-  const { crumb, heading, personId } = props;
-  const [state, dispatch] = useReducer(
-    auditHistoryReducer,
-    initialAuditHistory,
-  );
-  const request = useLatestRequest();
-  const form = useRef<HTMLFormElement>(null);
-  const settled = useRef(props.onSettled);
-  const defaults = useRef(props.defaults ?? {});
-
-  const load = async (cursor?: string): Promise<void> => {
-    const values = readStaticForm(form.current).values;
-    dispatch({ cursor, type: "loading" });
-    const answer = await request<Read>(() =>
-      readPage(personId, values, cursor).then((value) => ({
-        ok: true as const,
-        value,
-      }))
-    );
-    if (!answer) return;
-    // `readPage` answers every failure itself; nothing else can settle it.
-    const read = answer.data!;
-    if ("failure" in read) {
-      dispatch({ cursor, failure: read.failure, type: "failed" });
-      return;
-    }
-    dispatch({
-      cursor,
-      page: read.page,
-      preferences: read.preferences,
-      type: "loaded",
-    });
-  };
-
-  // What was typed before the island took over becomes the fields' values,
-  // not their defaults, so Clear filters still empties them.
-  useLayoutEffect(() => {
-    const fields = form.current!.elements;
-    for (const [name, value] of Object.entries(defaults.current)) {
-      const field = fields.namedItem(name);
-      if (field instanceof HTMLInputElement) field.value = value;
-    }
-  }, []);
-
-  const first = useEffectEvent(() => load());
+function useReader(): Reader | "failed" | undefined {
+  const [reader, setReader] = useState<Reader | "failed" | undefined>();
   useEffect(() => {
-    void first().finally(() => {
-      settled.current?.();
-      settled.current = undefined;
+    let live = true;
+    void resolveWorkspaceSession().then((answer) => {
+      if (!live) return;
+      setReader(
+        answer.status === "ready"
+          ? { member: memberOf(answer.session), self: answer.session.member.id }
+          : "failed",
+      );
     });
+    return () => {
+      live = false;
+    };
   }, []);
+  return reader;
+}
 
-  useLayoutEffect(() => {
-    const name = state.personName;
-    if (name) {
-      heading?.replaceChildren(`${name} audit history`);
-      if (personId && crumb) {
-        crumb.setAttribute(
-          "href",
-          `/app/people/${encodeURIComponent(personId)}`,
-        );
-        crumb.replaceChildren(name);
-      }
-      return;
-    }
-    if (
-      personId && state.personUnknown &&
-      crumb?.querySelector('[data-slot="skeleton"]')
-    ) {
-      crumb.replaceChildren("Person");
-    }
-  }, [crumb, heading, personId, state.personName, state.personUnknown]);
+export function AuditHistoryPage(
+  { personId }: { readonly personId?: string | undefined },
+) {
+  const reader = useReader();
+  if (reader === "failed") {
+    return <Failed>This page didn’t load. Open it again.</Failed>;
+  }
+  return reader ? <History {...reader} personId={personId} /> : <Loading />;
+}
 
-  const submit = (event: SyntheticEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    void load();
-  };
+interface HistoryProps extends Reader {
+  /** The one person the page is about. */
+  readonly personId?: string | undefined;
+}
 
-  const clear = () => {
-    form.current?.reset();
-    void load();
-  };
-
-  const retry = () => void load(state.retryCursor);
-
-  // Load older events is hidden while no page offers a cursor.
-  const more = () => void load(state.nextCursor);
-
+function History({ member, personId, self }: HistoryProps) {
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [about, setAbout] = useState<AuditHistory | undefined>();
+  // The members are read only once a name is missing or asked for.
+  const [wanted, setWanted] = useState(false);
+  const read = useMemo(
+    () => wanted ? () => getWorkspaceMembers(member.workspaceId) : undefined,
+    [member.workspaceId, wanted],
+  );
+  const members = useApi(read);
+  const names = useMemo<MemberNames>(() => ({
+    all: members.data &&
+      new Map(members.data.members.map(({ email, id, name }) => [
+        id,
+        name || email,
+      ])),
+    self,
+  }), [members.data, self]);
   return (
     <>
-      <form
-        ref={form}
-        className="audit-filters"
-        data-audit-filters=""
-        method="get"
-        onSubmit={submit}
-      >
-        {personId ? null : (
-          <label>
-            Person ID <input autoComplete="off" name="personId" type="text" />
-          </label>
-        )}
-        <label>
-          Actor member ID{" "}
-          <input autoComplete="off" name="actorMemberId" type="text" />
-        </label>
-        <label>
-          Action{" "}
-          <input
-            name="action"
-            maxLength={200}
-            placeholder="people.person-updated"
-            type="search"
-          />
-        </label>
-        <label>
-          From <input name="from" type="datetime-local" />
-        </label>
-        <label>
-          Before <input name="to" type="datetime-local" />
-        </label>
-        <div className={formActionsVariants({ className: "col-span-full" })}>
-          <button className={buttonVariants()} type="submit">
-            Apply filters
-          </button>
-          <button
-            className={buttonVariants({ variant: "outline" })}
-            data-audit-clear=""
-            onClick={clear}
-            type="button"
-          >
-            Clear filters
-          </button>
-        </div>
-      </form>
-      <p
-        aria-live="polite"
-        className="section-state"
-        data-audit-state=""
-        role="status"
-      >
-        {state.message}
-      </p>
-      <ol
-        aria-label={personId
-          ? "Person audit events in immutable newest-first order"
-          : "Audit events in immutable newest-first order"}
-        className="audit-event-list"
-        data-audit-list=""
-      >
-        {state.events.map((event, index) => (
-          <AuditEventItem
-            event={event}
-            key={`${event.id}-${index}`}
-            preferences={state.preferences}
-          />
-        ))}
-      </ol>
-      <div className={formActionsVariants()}>
-        <button
-          className={buttonVariants({ variant: "outline" })}
-          data-audit-more=""
-          disabled={state.loading}
-          hidden={!state.nextCursor}
-          onClick={more}
-          type="button"
-        >
-          Load older events
-        </button>
-        <button
-          className={buttonVariants({ variant: "outline" })}
-          data-audit-retry=""
-          hidden={!state.retryable}
-          onClick={retry}
-          type="button"
-        >
-          Retry audit history
-        </button>
-      </div>
+      {personId
+        ? (
+          <>
+            <a className="crumb" href={`/app/people/${personId}`}>
+              <Icon path={backIcon} />
+              {about?.person?.name ?? "Back"}
+            </a>
+            <header className="page-head">
+              <h1>History of changes</h1>
+              {about?.status === "archived"
+                ? <span className="tag">Archived</span>
+                : null}
+            </header>
+          </>
+        )
+        : null}
+      <FilterLine
+        filters={filters}
+        member={member}
+        names={names}
+        namesAre={members.status}
+        onChange={setFilters}
+        onNames={() => setWanted(true)}
+        onePerson={personId !== undefined}
+      />
+      <Events
+        filters={filters}
+        key={filterKey(filters)}
+        member={member}
+        names={names}
+        onNames={() => setWanted(true)}
+        onRead={setAbout}
+        personId={personId}
+      />
     </>
   );
 }
 
-/**
- * Mounts the history over the region the page drew (`[data-audit-history]`)
- * and resolves, once the first page has settled, with the function that
- * unmounts it. Whatever was typed into the static filters carries over.
- */
+/** Marks a filter that is narrowing the list. */
+const on = (active: boolean) => active ? { "data-on": "" } : {};
+
+const loadAboutMenu = async () => (await import("./about-menu.tsx")).AboutMenu;
+const loadMemberMenu = async () =>
+  (await import("./member-menu.tsx")).MemberMenu;
+
+function FilterLine(
+  props: {
+    readonly filters: Filters;
+    readonly member: Member;
+    readonly names: MemberNames;
+    readonly namesAre: ApiState<unknown>["status"];
+    readonly onChange: (filters: Filters) => void;
+    /** The members' names are wanted now. */
+    readonly onNames: () => void;
+    readonly onePerson: boolean;
+  },
+) {
+  const { filters, member, names, onChange, onePerson } = props;
+  const { action, by, person, span } = filters;
+  const line = useRef<HTMLDivElement>(null);
+  const change = (next: Partial<Filters>) => onChange({ ...filters, ...next });
+  const about = person?.name ?? "anyone";
+  const doer = by?.name ?? "anyone";
+  const kinds = useMemo(() => kindGroups(onePerson), [onePerson]);
+  const day = (name: "from" | "to", label: string) => (
+    <label>
+      {label}
+      <input
+        defaultValue={filters[name]}
+        max={todayOf(member)}
+        min="1900-01-01"
+        name={name}
+        // A year typed digit by digit is a date before it is finished.
+        onChange={({ currentTarget: { validity, value } }) => {
+          if (validity.valid) change({ [name]: value });
+        }}
+        type="date"
+      />
+    </label>
+  );
+  return (
+    <>
+      <div
+        aria-label="Show"
+        className="choices history-filters"
+        ref={line}
+        role="group"
+      >
+        {onePerson ? null : (
+          <OnDemandMenu
+            aria-label={`About: ${about}`}
+            className="chip"
+            load={loadAboutMenu}
+            menu={{
+              member,
+              onChoose: (next) =>
+                change({ person: next && { id: next.id, name: next.name } }),
+              value: person,
+            }}
+            opens="list"
+            {...on(person !== undefined)}
+          >
+            <span className="choice-name">About {about}</span>
+            <Icon path={chevronDownIcon} />
+          </OnDemandMenu>
+        )}
+        <OnDemandMenu
+          aria-label={`Done by: ${doer}`}
+          className="chip"
+          load={loadMemberMenu}
+          menu={{
+            names,
+            namesAre: props.namesAre,
+            onChoose: (next) => change({ by: next }),
+            onOpen: props.onNames,
+            value: by,
+          }}
+          opens="menu"
+          {...on(by !== undefined)}
+        >
+          <span className="choice-name">
+            By {by?.id === names.self ? "you" : doer}
+          </span>
+          <Icon path={chevronDownIcon} />
+        </OnDemandMenu>
+        <select
+          aria-label="What"
+          className="chip"
+          onChange={(event) => change({ action: event.currentTarget.value })}
+          value={action}
+          {...on(action !== "")}
+        >
+          <option value="">Everything</option>
+          {kinds.map((group) => (
+            <optgroup key={group.name} label={group.name}>
+              {group.kinds.map((kind) => (
+                <option key={kind.action} value={kind.action}>
+                  {kind.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <select
+          aria-label="When"
+          className="chip"
+          onChange={(event) =>
+            change({
+              from: "",
+              span: event.currentTarget.value as Span,
+              to: "",
+            })}
+          value={span}
+          {...on(span !== "any")}
+        >
+          {SPANS.map((option) => (
+            <option key={option.span} value={option.span}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        {filterKey(filters) === filterKey(NO_FILTERS) ? null : (
+          <button
+            className="add-more"
+            onClick={() => {
+              onChange(NO_FILTERS);
+              line.current?.querySelector("button")?.focus();
+            }}
+            type="button"
+          >
+            Clear
+          </button>
+        )}
+      </div>
+      {span === "between"
+        ? (
+          <div className="history-days">
+            {day("from", "From")}
+            {day("to", "Until")}
+          </div>
+        )
+        : null}
+    </>
+  );
+}
+
+/** Why there is no history to show. */
+function refusal(state: ApiState<AuditHistory>, personId?: string): string {
+  switch (state.problem?.status) {
+    case 403:
+      return "Only an owner or an admin of this workspace can see this.";
+    case 404:
+      return personId
+        ? "This person is no longer in this workspace."
+        : "Who you chose is no longer in this workspace.";
+    default:
+      return "The history didn’t load.";
+  }
+}
+
+function Events(
+  props: {
+    readonly filters: Filters;
+    readonly member: Member;
+    readonly names: MemberNames;
+    readonly onNames: () => void;
+    readonly onRead: (page: AuditHistory) => void;
+    readonly personId?: string | undefined;
+  },
+) {
+  const { filters, member, names, personId } = props;
+  const today = todayOf(member);
+  // One search from its first page to its last, also past midnight.
+  const [read] = useState(() => {
+    const input = historyInput(filters, member, today);
+    return (cursor?: string): ApiCall<AuditHistory> => () => {
+      const asked = { ...input, ...(cursor ? { cursor } : {}) };
+      return personId
+        ? listPersonAudit(personId, asked, member.workspaceId)
+        : listWorkspaceAudit(asked, member.workspaceId);
+    };
+  });
+  const first = useApi(useMemo(() => read(), [read]));
+  const [older, setOlder] = useState<readonly AuditHistory[]>([]);
+  const [stuck, setStuck] = useState(false);
+  const request = useLatestRequest();
+  const pages = first.data ? [first.data, ...older] : [];
+  const events = pages.flatMap(({ items }) => items);
+  const nameless = events.some((event) => needsMembers(event, names.self));
+
+  const answered = useEffectEvent(props.onRead);
+  const unnamed = useEffectEvent(props.onNames);
+  useEffect(() => {
+    if (first.data) answered(first.data);
+  }, [first.data]);
+  useEffect(() => {
+    if (nameless) unnamed();
+  }, [nameless]);
+
+  const more = async (cursor: string) => {
+    setStuck(false);
+    const answer = await request(read(cursor));
+    if (answer?.data) setOlder([...older, answer.data]);
+    else if (answer?.problem?.status === 409) {
+      // The event the next page follows is gone; the list starts again.
+      setOlder([]);
+      first.reload();
+    } else if (answer) setStuck(true);
+  };
+
+  if (first.status === "loading") return <Loading lines={6} />;
+  if (!first.data) {
+    return <Failed onRetry={first.reload}>{refusal(first, personId)}</Failed>;
+  }
+  if (events.length === 0) {
+    return (
+      <p className="quiet" role="status">
+        {filterKey(filters) === filterKey(NO_FILTERS)
+          ? "Nothing has happened here yet."
+          : "Nothing like that has happened."}
+      </p>
+    );
+  }
+  return (
+    <>
+      <h2 className="sr-only">What happened</h2>
+      <div className="history-list" id={LIST_ID}>
+        {historyDays(events, member, today).map((day) => (
+          <section className="day" key={day.head}>
+            <h3>
+              {day.head} <small>{day.note}</small>
+            </h3>
+            <ul>
+              {day.events.map((event) => (
+                <EventRow
+                  event={event}
+                  key={event.id}
+                  member={member}
+                  names={names}
+                  personId={personId}
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      {stuck ? <Failed>What happened before didn’t load.</Failed> : null}
+      <LoadMore
+        controls={LIST_ID}
+        cursor={pages.at(-1)?.nextCursor}
+        label="Show earlier"
+        list="audit"
+        onLoad={more}
+      />
+    </>
+  );
+}
+
+function EventRow(
+  { event, member, names, personId }: {
+    readonly event: AuditEvent;
+    readonly member: Member;
+    readonly names: MemberNames;
+    readonly personId?: string | undefined;
+  },
+) {
+  const { changes, icon, line } = tell(event, names);
+  // On a person's own page their name leads nowhere new.
+  const words = (pieces: readonly Piece[]) =>
+    pieces.map((piece, index) => {
+      if (typeof piece === "string") return piece;
+      return piece.id && piece.id !== personId
+        ? <a href={`/app/people/${piece.id}`} key={index}>{piece.name}</a>
+        : <b key={index}>{piece.name}</b>;
+    });
+  return (
+    <li className="item">
+      <Icon path={icon} />
+      <div>
+        <p>{words(line)}</p>
+        {changes.length > 0
+          ? (
+            <details>
+              <summary className="add-more">
+                What changed <Icon path={chevronDownIcon} />
+              </summary>
+              {changes.map((change, index) => (
+                <p className="row-note" key={index}>{words(change)}</p>
+              ))}
+            </details>
+          )
+          : null}
+      </div>
+      <time
+        className="item-when"
+        dateTime={event.occurredAt}
+        title={exactTime(event.occurredAt, member)}
+      >
+        {clockTime(event.occurredAt, member)}
+      </time>
+    </li>
+  );
+}
+
+/** Mounts the history a page holds a place for. */
 export function mountAuditHistory(
   personId?: string,
   root: ParentNode = document,
-): Promise<() => void> {
-  const region = root.querySelector<HTMLElement>("[data-audit-history]");
-  if (!region) return Promise.resolve(() => undefined);
-  const typed = readStaticForm(
-    region.querySelector<HTMLFormElement>("[data-audit-filters]"),
+): () => void {
+  const container = root.querySelector<HTMLElement>("[data-audit-history]");
+  if (!container) return () => undefined;
+  return mountIsland(
+    container,
+    AUDIT_HISTORY_ISLAND,
+    <AuditHistoryPage personId={personId} />,
   );
-  const heading = root.querySelector<HTMLElement>("[data-audit-heading]") ??
-    undefined;
-  const crumb = root.querySelector<HTMLAnchorElement>(
-    "[data-breadcrumb-person]",
-  ) ?? undefined;
-  return new Promise((resolve) => {
-    const unmount = mountIsland(
-      region,
-      AUDIT_HISTORY_ISLAND,
-      <AuditHistory
-        crumb={crumb}
-        defaults={typed.values}
-        heading={heading}
-        onSettled={() => resolve(unmount)}
-        personId={personId}
-      />,
-    );
-    typed.restoreFocus(region);
-  });
 }

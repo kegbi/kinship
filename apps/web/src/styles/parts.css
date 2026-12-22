@@ -1,0 +1,856 @@
+/*
+ * The pieces every screen is put together from. A screen's own sheet only
+ * arranges them; it does not draw a second kind of any of these.
+ */
+
+/* ---- Words ---- */
+
+/* The one marker stroke: the page you are on, today, "yesterday". */
+.mark {
+  padding: 0 .1875rem;
+  margin-right: .0625rem;
+  background: linear-gradient(
+    transparent 52%,
+    var(--mark) 52%,
+    var(--mark) 92%,
+    transparent 92%
+  );
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.quiet {
+  color: var(--ink-2);
+}
+
+.faint {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.small {
+  font-size: var(--text-small);
+  line-height: 1.45;
+}
+
+/* Red is for what is late or cannot be undone, and always beside words. */
+.late {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* Words somebody wrote, as they broke the lines; long ones wait folded. */
+.long-text {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* ---- Icons ---- */
+
+.icon {
+  display: inline-block;
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+  vertical-align: -.1875rem;
+}
+
+.icon-filled {
+  fill: currentColor;
+}
+
+/* ---- Pages ---- */
+
+.page {
+  width: min(var(--application-width, 76.5rem), 100%);
+  margin: 0 auto;
+  padding: 2.25rem var(--gutter) 5rem;
+}
+
+.page-narrow {
+  width: min(55.25rem, 100%);
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem 1.5rem;
+  margin-bottom: 1.75rem;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.page-head p {
+  max-width: 64ch;
+  margin-top: .375rem;
+  color: var(--ink-2);
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+}
+
+.section {
+  margin-bottom: 2.25rem;
+}
+
+.section > h2 {
+  margin-bottom: .5rem;
+}
+
+.section > .load-more {
+  margin-top: .75rem;
+}
+
+.section-head {
+  display: flex;
+  gap: .75rem;
+  margin-bottom: .5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* The way back to where a page came from, above its title. */
+.crumb {
+  display: inline-flex;
+  gap: .375rem;
+  min-height: 1.75rem;
+  margin-bottom: .5rem;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: var(--text-small);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.crumb:hover {
+  color: var(--ink-1);
+  text-decoration: underline;
+}
+
+/* ---- Lists ---- */
+
+/* One thing per line with a rule between, and what can be done at its end. */
+.rows > li {
+  display: flex;
+  gap: .875rem;
+  min-height: 3.25rem;
+  padding: .5rem 0;
+  border-top: 1px solid var(--line-1);
+  align-items: center;
+}
+
+/* What a row is about takes the room; long words wrap inside it. */
+.row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-title {
+  font-weight: 600;
+}
+
+.row-note {
+  color: var(--ink-2);
+  font-size: var(--text-small);
+  line-height: 1.45;
+}
+
+.row-end {
+  display: flex;
+  flex: none;
+  gap: .5rem;
+  align-items: center;
+  color: var(--ink-2);
+}
+
+/* A row that is one link; all of it can be pressed. */
+.rows > li:has(> .row-link) {
+  padding: 0;
+}
+
+.row-link {
+  display: flex;
+  flex: 1;
+  gap: .875rem;
+  min-width: 0;
+  min-height: 3.75rem;
+  align-items: center;
+  text-decoration: none;
+}
+
+.row-link:hover :is(b, .row-title) {
+  text-decoration: underline;
+}
+
+/* ---- Things with a date ---- */
+
+/* One day and what is on it: side by side, or the day above on a phone. */
+.day {
+  display: grid;
+  grid-template-columns: 5.75rem minmax(0, 1fr);
+  padding: .375rem 0;
+  border-top: 1px solid var(--line-1);
+}
+
+/* On one line with the first thing there, which is as tall as `.item`. */
+.day > h3 {
+  padding-top: calc((2.75rem - 1lh) / 2);
+  color: var(--ink-1);
+  font-size: var(--text-body);
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.day > h3 > small {
+  display: block;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+/* A tick or an icon, what it is and with whom, and when. */
+.item {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  gap: .875rem;
+  min-height: 2.75rem;
+  padding: .25rem 0;
+  align-items: center;
+}
+
+.item > .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--ink-3);
+}
+
+.item-title {
+  font-weight: 550;
+}
+
+.item-who {
+  color: var(--ink-2);
+}
+
+a.item-who:not(:hover) {
+  text-decoration: none;
+}
+
+.item-when {
+  color: var(--ink-2);
+  font-size: var(--text-small);
+}
+
+.item-when.late {
+  color: var(--danger);
+}
+
+/* Done, and still here until the page is opened again. */
+.item[data-done] .item-title {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+@media (max-width: 700px) {
+  .day {
+    grid-template-columns: minmax(0, 1fr);
+    padding: .5rem 0;
+  }
+
+  .day > h3 {
+    padding: .25rem 0 .125rem;
+  }
+
+  .day > h3 > small {
+    display: inline;
+    margin-left: .5rem;
+  }
+
+  .item-who {
+    display: block;
+    font-size: var(--text-small);
+  }
+}
+
+/* ---- Small controls ---- */
+
+/* A field that finds, with its icon inside it. */
+.search-field {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  color: var(--ink-3);
+}
+
+.search-field > .icon {
+  position: absolute;
+  left: .75rem;
+  pointer-events: none;
+}
+
+.search-field > input {
+  padding-left: 2.375rem;
+  color: var(--ink-1);
+}
+
+.search-field > kbd {
+  position: absolute;
+  right: .75rem;
+  font: 500 .75rem var(--font);
+  pointer-events: none;
+}
+
+/* A choice that narrows what a list shows; the pressed one is filled. */
+.chip {
+  display: inline-flex;
+  flex: none;
+  gap: .375rem;
+  min-height: 2rem;
+  padding: 0 .75rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-pill);
+  align-items: center;
+  color: var(--ink-1);
+  /* The colour alone: a select drawn as a chip keeps its arrow. */
+  background-color: var(--surface-1);
+  cursor: pointer;
+  font-size: .875rem;
+  font-weight: 550;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.chip:hover {
+  border-color: var(--ink-3);
+}
+
+.chip:is([aria-pressed="true"], [aria-current="true"], [data-on], :has(input:checked)) {
+  border-color: var(--ink-1);
+  color: var(--ink-inverse);
+  background-color: var(--ink-1);
+}
+
+.chip b {
+  font-weight: 700;
+}
+
+/* A chip around a checkbox shows where the focus is in its place. */
+.chip:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+select.chip {
+  width: auto;
+  padding-right: 2rem;
+}
+
+/* iOS zooms into a field whose text is smaller than 16px. */
+@media (max-width: 700px) {
+  select.chip {
+    font-size: 1rem;
+  }
+}
+
+/* A word a person or an entry carries. */
+.tag {
+  display: inline-flex;
+  gap: .25rem;
+  padding: .1875rem .625rem;
+  border-radius: var(--radius-pill);
+  align-items: center;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  font-size: var(--text-small);
+  font-weight: 550;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+a.tag:hover {
+  color: var(--ink-1);
+  background: var(--surface-3);
+}
+
+/* Words that act: a link inside a line of text. */
+.text-link {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+/* One of a few: the kinds of contact, the themes. */
+.segments {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.segments > label {
+  position: relative;
+  display: flex;
+  gap: .5rem;
+  min-height: 2.625rem;
+  padding: 0 .5rem;
+  border-left: 1px solid var(--line-1);
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.segments > label:first-child {
+  border-left: 0;
+}
+
+.segments > label:hover {
+  background: var(--surface-2);
+}
+
+.segments > label:has(:checked) {
+  color: var(--ink-inverse);
+  background: var(--ink-1);
+}
+
+.segments > label:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -4px;
+}
+
+.segments > label:has(:checked:focus-visible) {
+  outline-color: var(--ink-inverse);
+}
+
+/* A finger needs 44px; the space around a slim control answers it too. */
+@media (pointer: coarse) {
+  .segments > label {
+    min-height: 2.75rem;
+  }
+
+  .chip,
+  .add-more {
+    position: relative;
+  }
+
+  /* It is measured from inside the border. */
+  .chip::after,
+  .add-more::after {
+    position: absolute;
+    inset: calc(-.375rem - 1px) 0;
+    content: "";
+  }
+
+  /* A select draws no `::after`: a clear border answers the finger, and the
+     line around the chip is a shadow. */
+  select.chip {
+    min-height: 2.75rem;
+    margin-block: -.375rem;
+    border: solid transparent;
+    border-width: .375rem 0;
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px var(--line-2);
+  }
+
+  select.chip[data-on] {
+    box-shadow: none;
+  }
+}
+
+/* ---- Menus ---- */
+
+/* One longer than there is room for says that it goes on: the edge that hides
+   something is in shade, and the last item takes the shade away. */
+.menu {
+  min-width: 13rem;
+  max-width: calc(100vw - 1.5rem);
+  max-height: var(--available-height, none);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: .375rem;
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius-lg);
+  color: var(--ink-1);
+  background:
+    linear-gradient(var(--surface-1) 50%, transparent) top/100% 3.5rem local,
+    linear-gradient(transparent, var(--surface-1) 50%) bottom/100% 3.5rem local,
+    linear-gradient(var(--shade), transparent) top/100% 1.75rem,
+    linear-gradient(transparent, var(--shade)) bottom/100% 1.75rem,
+    var(--surface-1);
+  background-repeat: no-repeat;
+  box-shadow: var(--shadow);
+  outline: none;
+}
+
+.menu-item {
+  display: flex;
+  gap: .75rem;
+  width: 100%;
+  min-height: var(--control);
+  padding: .25rem .75rem;
+  border: 0;
+  border-radius: var(--radius);
+  align-items: center;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  font-weight: 550;
+  line-height: 1.3;
+  text-align: left;
+  text-decoration: none;
+}
+
+.menu-item > .icon {
+  color: var(--ink-3);
+}
+
+.menu-item:is(:hover, :focus-visible, [data-highlighted]) {
+  background: var(--surface-2);
+}
+
+.menu-item:is(:disabled, [data-disabled]) {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.menu-item[data-tone="danger"],
+.menu-item[data-tone="danger"] > .icon {
+  color: var(--danger);
+}
+
+.menu-line {
+  margin: .375rem .75rem;
+  border-top: 1px solid var(--line-1);
+}
+
+/* A menu that finds: as wide with one name as with twenty, so nothing moves
+   as they arrive. */
+.find-menu {
+  width: 20rem;
+}
+
+.find-menu > .search-field {
+  margin-bottom: .375rem;
+  border-bottom: 1px solid var(--line-1);
+}
+
+.find-menu > .search-field > input,
+.find-menu > .search-field > input:focus-visible {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+
+.find-menu-list {
+  max-height: min(18rem, calc(var(--available-height) - 4rem));
+  overflow-y: auto;
+}
+
+/* ---- Dialogs ---- */
+
+.dialog-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  isolation: isolate;
+  background: var(--veil);
+}
+
+.dialog {
+  --below: 1.25rem;
+
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 50;
+  width: min(35rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 1.375rem 1.5rem var(--below);
+  border-radius: var(--radius-lg);
+  overflow: auto;
+  scroll-padding-bottom: calc(var(--control) + var(--below) + 1.75rem);
+  color: var(--ink-1);
+  background: var(--surface-page);
+  box-shadow: var(--shadow);
+  outline: none;
+  transform: translate(-50%, -50%);
+}
+
+.dialog-head {
+  display: flex;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dialog-title {
+  font-size: var(--text-large);
+  font-variation-settings: var(--flare);
+  font-weight: 650;
+}
+
+/* However long a form is, Save and the reason it did not save stay in sight,
+   and the rest slides under them. */
+.dialog-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--below));
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin: 1.125rem 0 calc(-1 * var(--below));
+  padding-bottom: var(--below);
+  align-items: center;
+  justify-content: flex-end;
+  background: var(--surface-page);
+  box-shadow: 0 -.75rem .75rem var(--surface-page);
+}
+
+.dialog form > .problem {
+  position: sticky;
+  bottom: calc(var(--control) + 1.125rem);
+}
+
+/* What deletes stands apart, at the other end of the line. */
+.dialog-actions > .dialog-remove {
+  margin-right: auto;
+  color: var(--danger);
+}
+
+/* A phone opens a dialog from the bottom, where the thumb is. */
+@media (max-width: 700px) {
+  .dialog {
+    --below: calc(1rem + env(safe-area-inset-bottom));
+
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-height: 92dvh;
+    padding: 1.125rem 1rem var(--below);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    transform: none;
+  }
+}
+
+/* ---- Forms ---- */
+
+.form {
+  display: grid;
+  gap: 1rem;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+}
+
+/* Fields that belong on one line where there is room for it. */
+.form-line {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: .875rem;
+}
+
+/* A line whose answers are chips: what it asks, then what can be chosen. */
+.form-row {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  gap: .875rem;
+  align-items: baseline;
+}
+
+.form-row > :first-child {
+  color: var(--ink-2);
+  font-weight: 550;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem;
+  min-width: 0;
+  align-items: center;
+}
+
+/* A chosen person or word, in full; a press removes it. */
+.choices .chip {
+  max-width: 100%;
+}
+
+.choices .chip:has([data-slot="avatar"]) {
+  padding-left: .1875rem;
+}
+
+.choice-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.choice-remove {
+  width: .875rem;
+  height: .875rem;
+  color: var(--ink-3);
+}
+
+.choice-field {
+  width: 13rem;
+  min-height: 2rem;
+  padding-block: .1875rem;
+}
+
+.choice-field[type="datetime-local"] {
+  width: 15rem;
+}
+
+.choice-time {
+  width: 8.5rem;
+  min-height: 2rem;
+  padding-block: .1875rem;
+}
+
+/* Two lines of chips do not share the space a finger needs. */
+@media (pointer: coarse) {
+  .choices {
+    row-gap: .75rem;
+  }
+
+  .choice-field,
+  .choice-time {
+    min-height: 2.75rem;
+  }
+}
+
+.choice-list {
+  max-height: min(18rem, var(--available-height));
+  overflow-y: auto;
+}
+
+/* Offers one more thing without asking for it. */
+.add-more {
+  display: inline-flex;
+  gap: .25rem;
+  min-height: 2rem;
+  padding: 0 .375rem;
+  border: 0;
+  border-radius: var(--radius);
+  align-items: center;
+  color: var(--ink-2);
+  background: none;
+  cursor: pointer;
+  font-size: var(--text-small);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.add-more:hover {
+  color: var(--ink-1);
+  background: var(--surface-2);
+}
+
+.add-more:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.add-more > .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.hint {
+  color: var(--ink-2);
+  font-size: var(--text-small);
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+/* What went wrong, next to what to do about it. */
+.problem {
+  padding: .625rem .875rem;
+  border-radius: var(--radius);
+  color: var(--danger);
+  background: var(--danger-soft);
+  font-weight: 550;
+}
+
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* The list it is about can still be there, as it was. */
+.failed + .rows {
+  margin-top: .75rem;
+}
+
+.field-problem {
+  color: var(--danger);
+  font-size: var(--text-small);
+  font-weight: 550;
+}
+
+/* ---- People ---- */
+
+/*
+ * The ring around a portrait empties as the time until the next contact runs
+ * out (`--left`, 0 to 100), and is whole and red once that time has passed.
+ * The words beside it always say the same thing.
+ */
+.avatar-ring {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  margin: .25rem;
+  border-radius: 50%;
+}
+
+.avatar-ring::before {
+  position: absolute;
+  inset: -.3125rem;
+  padding: .15625rem;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--person) calc(var(--left, 0) * 1%),
+    var(--line-1) 0
+  );
+  content: "";
+  mask: linear-gradient(black 0 0) content-box exclude, linear-gradient(black 0
+    0);
+}
+
+.avatar-ring[data-late]::before {
+  background: var(--danger);
+}
+
+/* ---- Loading ---- */
+
+.skeleton-lines {
+  display: grid;
+  gap: .75rem;
+  width: 100%;
+}

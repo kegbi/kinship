@@ -36,8 +36,11 @@ CRM schema, application modules, and executable end-to-end tests.
 - [`user-flows.yaml`](user-flows.yaml) is the machine-readable workflow catalog.
 - [`release-slices.md`](release-slices.md) orders implementation as complete
   vertical slices.
-- [`redesign/README.md`](redesign/README.md) proposes a new look and simpler
-  screens, with mockups. It is not accepted yet and changes nothing above.
+- [`design-system.md`](design-system.md) says how every screen is drawn and how
+  it speaks: the rules for words, the parts, the measures, and where styles
+  live.
+- [`redesign/README.md`](redesign/README.md) records the redesign approved on
+  2026-12-21: what was wrong, what was proposed, and why, with mockups.
 - [`../planning/README.md`](../planning/README.md) is the subordinate execution
   index for the proposed MVP roadmap, dependency gates, quality/operations
   strategy, research, and delivery traceability.

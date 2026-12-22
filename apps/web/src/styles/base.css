@@ -1,59 +1,144 @@
-* {
-  box-sizing: border-box;
-}
-
 /*
- * REL-046: the document scrolls instantly. Smooth document scrolling turned every
- * focus reveal and scroll-into-view into a glide that moved controls under a
- * pending click; the one glide the app keeps (a section the reader picks on
- * the person workspace) asks for it from script.
+ * What every element starts from: the page's type, links, fields, and focus.
+ * All of it sits in the lowest layer, so a variant class or a screen's own
+ * rule always wins without fighting for specificity.
  */
+@layer defaults {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
 
-body {
-  min-width: 320px;
-  min-height: 100vh;
-  margin: 0;
-  background: var(--surface-page);
-}
+  body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+    background: var(--surface-page);
+    /* On `body`, not the root: a size there would shrink every rem. */
+    font: 400 var(--text-body) / 1.5 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
 
-input,
-select,
-textarea {
-  font: inherit;
-}
+  :where(h1, h2, h3, h4, p, ul, ol, dl, dd, figure, blockquote, fieldset) {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+  }
 
-/*
- * Defaults every button and link starts from. They sit beneath the Tailwind
- * utilities, so a variant from `components/ui/variants.ts` draws over them.
- */
-@layer legacy-defaults {
-  button {
-    font: inherit;
+  :where(ul, ol) {
+    list-style: none;
+  }
+
+  /* Names and sentences may be long and have no spaces; nothing overflows. */
+  :where(h1, h2, h3, p, li, dd, dt, td, a, b, strong) {
+    overflow-wrap: anywhere;
+  }
+
+  h1 {
+    font-size: var(--text-title);
+    font-variation-settings: var(--flare);
+    font-weight: 640;
+    letter-spacing: -.012em;
+    line-height: 1.12;
+    text-wrap: pretty;
+  }
+
+  h2 {
+    font-size: var(--text-lead);
+    font-weight: 650;
+    line-height: 1.3;
+  }
+
+  h3 {
+    color: var(--ink-2);
+    font-size: var(--text-small);
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  b,
+  strong {
+    font-weight: 620;
+  }
+
+  small {
+    font-size: var(--text-small);
+    line-height: 1.45;
   }
 
   a {
     color: inherit;
+    text-decoration-thickness: 1px;
+    text-underline-offset: .2em;
   }
 
-  /*
-   * The control baseline. A field, select, or button that no component
-   * stylesheet or variant draws still looks like part of the design system:
-   * fields are bordered boxes on the page surface, and an unclassed button
-   * is a compact bordered button (a submit button the primary one), so a
-   * field and a button are never mistaken for each other. Component rules
-   * are unlayered and variants sit in a later layer, so both still win.
-   */
-  :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="submit"], [type="button"]), textarea) {
+  code,
+  kbd,
+  pre {
+    font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+    font-size: .875em;
+  }
+
+  hr {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--line-1);
+  }
+
+  img,
+  svg {
+    display: block;
+    max-width: 100%;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  th {
+    color: var(--ink-3);
+    font-size: var(--text-small);
+    font-weight: 600;
+    text-align: left;
+  }
+
+  summary {
+    cursor: pointer;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+  }
+
+  /* A field is a box on paper, whoever draws it. */
+  :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="submit"], [type="button"]), select, textarea) {
+    width: 100%;
     max-width: 100%;
     min-width: 0;
-    min-height: 2.75rem;
-    padding: var(--space-2) var(--space-3);
+    min-height: var(--control);
+    padding: .4375rem var(--space-3);
     border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     color: var(--ink-1);
-    background: var(--surface-1);
-    font-weight: 400;
-    line-height: 1.4;
+    background-color: var(--surface-1);
+    line-height: 1.5;
+  }
+
+  /* The browser draws a time half a pixel taller than the other fields. */
+  input[type="time"] {
+    height: var(--control);
   }
 
   textarea {
@@ -61,88 +146,151 @@ textarea {
     resize: vertical;
   }
 
+  /* A native select keeps its own list; only its box and caret are drawn. The
+     caret is one grey that reads on both papers. */
+  select {
+    padding-right: 2.25rem;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23858277' stroke-linecap='round' stroke-linejoin='round' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right .7rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+    cursor: pointer;
+    text-overflow: ellipsis;
+  }
+
+  select[multiple] {
+    padding-right: var(--space-3);
+    background-image: none;
+  }
+
   :where(input, textarea)::placeholder {
     color: var(--ink-3);
     opacity: 1;
   }
 
-  :where(input, textarea, select):disabled {
+  :where(input, select, textarea):disabled {
     cursor: not-allowed;
-    opacity: .65;
+    opacity: .6;
   }
 
-  :where(input[type="checkbox"], input[type="radio"]) {
-    width: 1rem;
-    height: 1rem;
-    margin: 0;
-    accent-color: var(--accent);
+  :where(input, select, textarea)[aria-invalid="true"] {
+    border-color: var(--danger);
   }
 
-  :where(input[type="file"]) {
+  input[type="file"] {
     max-width: 100%;
+    color: var(--ink-2);
+    font-size: var(--text-small);
   }
 
-  :where(button:not([class])) {
-    display: inline-flex;
-    min-height: 2.75rem;
-    padding: 0 var(--space-4);
+  input[type="file"]::file-selector-button {
+    min-height: 2.25rem;
+    margin-right: .75rem;
+    padding: 0 .875rem;
     border: 1px solid var(--line-2);
-    border-radius: var(--radius-sm);
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-2);
+    border-radius: var(--radius);
     color: var(--ink-1);
     background: var(--surface-1);
     cursor: pointer;
+    font: 600 .875rem var(--font);
+  }
+
+  input[type="file"]::file-selector-button:hover {
+    background: var(--surface-2);
+  }
+
+  input[type="search"]::-webkit-search-cancel-button {
+    appearance: none;
+  }
+
+  /* A tick is a 20px box with a 44px place to press. */
+  input:is([type="checkbox"], [type="radio"]) {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+    border: 1.5px solid var(--line-strong);
+    border-radius: .375rem;
+    place-content: center;
+    appearance: none;
+    background: var(--surface-1);
+    cursor: pointer;
+  }
+
+  input[type="radio"] {
+    border-radius: 50%;
+  }
+
+  input:is([type="checkbox"], [type="radio"])::before {
+    width: .75rem;
+    height: .75rem;
+    background: var(--ink-inverse);
+    clip-path: polygon(12% 48%, 0 61%, 40% 98%, 100% 17%, 87% 5%, 39% 73%);
+    content: "";
+    transform: scale(0);
+  }
+
+  input[type="radio"]::before {
+    width: .5rem;
+    height: .5rem;
+    clip-path: circle(50%);
+  }
+
+  input:is([type="checkbox"], [type="radio"])::after {
+    position: absolute;
+    inset: -.8125rem;
+    content: "";
+  }
+
+  input:is([type="checkbox"], [type="radio"]):checked {
+    border-color: var(--positive);
+    background: var(--positive);
+  }
+
+  input:is([type="checkbox"], [type="radio"]):checked::before {
+    transform: none;
+  }
+
+  /* Some of them, not all. */
+  input[type="checkbox"]:indeterminate {
+    border-color: var(--positive);
+    background: var(--positive);
+  }
+
+  input[type="checkbox"]:indeterminate::before {
+    clip-path: inset(38% 4%);
+    transform: none;
+  }
+
+  /* A label names the field under it, or the tick beside it. */
+  :where(label) {
     font-weight: 600;
-    line-height: 1.2;
-    white-space: nowrap;
   }
 
-  :where(button:not([class])):hover {
-    background: var(--surface-3);
-  }
-
-  :where(button[type="submit"]:not([class])) {
-    border-color: var(--accent-solid);
-    color: var(--on-accent);
-    background: var(--accent-solid);
-  }
-
-  :where(button[type="submit"]:not([class])):hover {
-    background: var(--accent-solid-hover);
-  }
-
-  :where(button:not([class])):disabled {
-    cursor: not-allowed;
-    opacity: .55;
-  }
-
-  /* A label that wraps its field stacks its text above the field. */
   :where(label):has(> :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea)) {
     display: grid;
-    gap: var(--space-2);
+    gap: .375rem;
     align-content: start;
     min-width: 0;
-    font-weight: 600;
   }
 
-  /* A field inside its label fills the label, never its own content width. */
-  :where(label) > :where(select, textarea, input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="file"])) {
-    width: 100%;
+  :where(label) > :is(input, select, textarea) {
+    font-weight: 400;
   }
 
-  /* A label that wraps a checkbox or radio lines the box up with its text. */
   :where(label):has(> :is(input[type="checkbox"], input[type="radio"])) {
     display: inline-flex;
-    gap: var(--space-2);
+    gap: .625rem;
     align-items: center;
+    min-height: var(--control);
+    font-weight: 500;
+    cursor: pointer;
   }
 
   fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
     border: 0;
   }
 
@@ -150,63 +298,85 @@ textarea {
     padding: 0;
     font-weight: 600;
   }
+
+  /* A button nobody drew is still a button: outlined, or filled to submit. */
+  :where(button:not([class])) {
+    display: inline-flex;
+    min-height: var(--control);
+    padding: 0 var(--space-4);
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    background: var(--surface-1);
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  button[type="submit"]:not([class]) {
+    border-color: var(--ink-1);
+    color: var(--ink-inverse);
+    background: var(--ink-1);
+  }
+
+  :where(button):disabled {
+    cursor: not-allowed;
+  }
+
+  :where(button:not([class])):disabled {
+    opacity: .55;
+  }
 }
 
-select {
-  max-width: 100%;
-  min-height: 2.75rem;
-  padding: var(--space-2) 2.35rem /* caret clearance */ var(--space-2)
-    var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  color: inherit;
-  background-color: var(--surface-1);
-  cursor: pointer;
+/* iOS zooms into a field whose text is smaller than 16px. */
+@media (max-width: 700px) {
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+  }
 }
 
-select:disabled {
-  cursor: not-allowed;
-  opacity: .65;
-}
-
-:where(a[href], button, input, select, textarea, summary):focus-visible {
+/*
+ * Focus: a ring of ink around what the keyboard is on, be it a part that
+ * scrolls, which some browsers stop at. A field darkens its own edge instead,
+ * so clicking into one does not frame it twice; the transparent outline is
+ * what forced colours paint.
+ */
+:where(a[href], button, input, select, textarea, summary, :not([tabindex="-1"])):focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
-/*
- * Text fields show focus as an accent border with a soft halo instead of an
- * offset ring, so clicking into a field does not frame it. The transparent
- * outline is what forced-colors mode paints.
- */
 :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):focus-visible {
-  border-color: var(--accent);
+  border-color: var(--ink-1);
   outline: 2px solid transparent;
   outline-offset: 0;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 28%, transparent);
+  box-shadow: 0 0 0 3px var(--line-1);
 }
 
-/* Navigation and status destinations keep focus without framing a whole page. */
-:where(main, h1, h2, h3, [role="status"], [role="alert"], .section-state)[tabindex="-1"]:focus {
+/* Where a script moves the focus, the words are underlined, not boxed. */
+:where(main, h1, h2, h3, [role="status"], [role="alert"], [role="region"])[tabindex="-1"]:focus {
   outline: none;
 }
 
-:where(h1, h2, h3, [role="status"], [role="alert"], .section-state)[tabindex="-1"]:focus-visible,
+:where(h1, h2, h3)[tabindex="-1"]:focus-visible,
 main[tabindex="-1"]:focus-visible h1 {
   text-decoration: underline;
-  text-decoration-color: var(--focus-ring);
+  text-decoration-color: var(--line-strong);
   text-decoration-thickness: 2px;
   text-underline-offset: .2em;
 }
 
 @media (forced-colors: active) {
-  :where(a[href], button, input, select, textarea, summary):focus-visible {
-    outline-color: Highlight;
+  input:is([type="checkbox"], [type="radio"]) {
+    appearance: auto;
   }
 
-  :where(h1, h2, h3, [role="status"], [role="alert"], .section-state)[tabindex="-1"]:focus-visible,
-  main[tabindex="-1"]:focus-visible h1 {
-    text-decoration-color: Highlight;
+  select {
+    appearance: auto;
+    background-image: none;
   }
 }
 
@@ -220,14 +390,15 @@ main[tabindex="-1"]:focus-visible h1 {
   left: .75rem;
   z-index: 100;
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius);
   color: var(--ink-inverse);
   background: var(--ink-1);
+  font-weight: 600;
   transform: translateY(-180%);
 }
 
 .skip-link:focus {
-  transform: translateY(0);
+  transform: none;
 }
 
 .sr-only {
@@ -237,86 +408,18 @@ main[tabindex="-1"]:focus-visible h1 {
   padding: 0;
   margin: -1px;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.access-state {
-  display: grid;
-  width: min(42rem, calc(100% - 2rem));
-  min-height: 100vh;
-  margin: auto;
-  place-items: center;
-}
-
-/*
- * The pending access state: the shell's header frame and page skeletons. The
- * card beneath them is read by screen readers only until an answer (sign in,
- * unavailable, forbidden) replaces the whole state.
- */
-.access-state:has(> .access-skeleton) {
-  display: block;
-  width: 100%;
-  min-height: 100vh;
-}
-
-.access-state:has(> .access-skeleton) > .access-card {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
 }
 
-.access-skeleton {
-  width: 100%;
-}
-
-.access-skeleton-nav {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.access-skeleton-page {
-  display: grid;
-  gap: var(--space-5);
-  width: min(1040px, calc(100% - 2rem));
-  margin: 0 auto;
-  padding: var(--space-7) 0;
-}
-
-.access-skeleton-card {
-  padding: var(--pad-card);
-  border: 1px solid var(--line-hairline);
-  border-radius: var(--radius-lg);
-  background: var(--surface-1);
-}
-
-.access-card {
-  width: 100%;
-  padding: clamp(var(--space-5), 5vw, var(--space-7));
-  border: 1px solid color-mix(in srgb, var(--ink-1) 14%, transparent);
-  border-radius: 1.5rem;
-  background: var(--surface-1);
-  box-shadow: 0 2rem 6rem color-mix(
-    in srgb,
-    var(--ink-1) 12%,
-    transparent
-  );
-}
-
-.access-card h1,
-.page-heading h1,
-.settings-heading h1 {
-  margin: 0;
-  font-family: inherit;
-  font-size: 1.75rem;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -.01em;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
 }

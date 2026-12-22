@@ -1,20 +1,33 @@
 ---
-import PeopleDirectory from "../../../components/PeopleDirectory.astro";
 import ApplicationLayout from "../../../layouts/ApplicationLayout.astro";
-import "../../../styles/page-people.css";
+import "../../../styles/people.css";
+import Icon from "../../../components/Icon.astro";
+import Loading from "../../../components/Loading.astro";
+import { backIcon } from "../../../lib/icons.ts";
+
 export const prerender = true;
 ---
 
 <ApplicationLayout
   current="people"
-  description="Browse archived people in your active Kinship workspace."
+  description="People you put away, with everything about them kept."
   pageId="people.archived"
   title="Archived people — Kinship"
 >
-  <PeopleDirectory lifecycle="archived" />
+  <main id="main-content" class="page" tabindex="-1">
+    <div data-people="archived">
+      <header class="page-head">
+        <div>
+          <a class="crumb" href="/app/people"><Icon path={backIcon} />People</a>
+          <h1>Archived people</h1>
+        </div>
+      </header>
+      <Loading lines={9} />
+    </div>
+  </main>
 </ApplicationLayout>
 
 <script>
-  import { mountPeopleDirectory } from "../../../features/people/directory/people-directory.tsx";
-  void mountPeopleDirectory();
+  import { mountPeople } from "../../../features/people/directory/people-page.tsx";
+  void mountPeople();
 </script>

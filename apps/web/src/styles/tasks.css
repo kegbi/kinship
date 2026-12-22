@@ -1,0 +1,199 @@
+/* Tasks: the line that adds one, and one row per task under its group. */
+
+/* ---- The line that adds a task ---- */
+
+.page-head:has(+ .task-add) {
+  margin-bottom: 1.125rem;
+}
+
+/* One field to look at, with what else can be said at its end. */
+.task-add-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 .625rem;
+  min-height: 3rem;
+  padding: 0 .4375rem 0 .8125rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  align-items: center;
+  background: var(--surface-1);
+}
+
+.task-add-line > .icon {
+  color: var(--ink-3);
+}
+
+.task-add-line:has(> input:focus-visible) {
+  border-color: var(--ink-1);
+  box-shadow: 0 0 0 3px var(--line-1);
+}
+
+.task-add-line > input,
+.task-add-line > input:focus-visible {
+  flex: 1 1 8rem;
+  width: auto;
+  min-height: 2.875rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.task-add-more {
+  display: flex;
+  gap: .5rem;
+  min-width: 0;
+  min-height: 2.875rem;
+  margin-left: auto;
+  align-items: center;
+}
+
+.task-add-more > .add-more {
+  gap: .5rem;
+  min-width: 0;
+}
+
+.task-add-more > .add-more > span:last-child {
+  overflow: hidden;
+  max-width: 12rem;
+  text-overflow: ellipsis;
+}
+
+/* A name may be cut short, a day not. */
+.task-add-more > .add-more ~ .add-more {
+  flex: none;
+}
+
+.task-due-exact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .625rem .5rem;
+  max-width: 25rem;
+  padding: .375rem .75rem .5rem;
+  align-items: flex-end;
+}
+
+.task-due-exact > label {
+  flex: 1 1 8.5rem;
+}
+
+.task-filter > span {
+  overflow: hidden;
+  max-width: 14rem;
+  text-overflow: ellipsis;
+}
+
+/* ---- The groups ---- */
+
+.task-group {
+  padding-top: 1.25rem;
+}
+
+.task-group > h2 {
+  padding-bottom: .375rem;
+}
+
+/* The marker reaches out of the line, so the words stay under each other. */
+.task-group .mark {
+  margin-left: -.1875rem;
+}
+
+.task-empty {
+  padding-top: 1.25rem;
+}
+
+[data-tasks] .load-more {
+  margin-top: .75rem;
+}
+
+/* ---- One task ---- */
+
+.task-row {
+  grid-template-columns: 1.25rem minmax(0, 1fr) fit-content(14rem) 6rem;
+  min-height: 3.25rem;
+  border-top: 1px solid var(--line-1);
+}
+
+.task-what {
+  position: relative;
+}
+
+.task-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.task-open:hover {
+  text-decoration: underline;
+}
+
+/* The words are the button; all the room around them answers it too. */
+.task-open::after {
+  position: absolute;
+  inset: -.5rem 0;
+  content: "";
+}
+
+.task-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-who {
+  display: flex;
+  grid-column: 3;
+  gap: .5rem;
+  min-width: 0;
+  align-items: center;
+}
+
+.task-who > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-who:hover > span {
+  text-decoration: underline;
+}
+
+.task-row > .item-when {
+  grid-column: 4;
+  text-align: right;
+}
+
+.task-row > .item-when > small {
+  display: block;
+}
+
+/* A phone has the person under the words, and the date beside both. */
+@media (max-width: 700px) {
+  .task-row {
+    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+    row-gap: 0;
+    padding: .4375rem 0;
+    align-content: center;
+  }
+
+  .task-row > input,
+  .task-row > .item-when {
+    grid-row: 1 / span 2;
+  }
+
+  .task-row > .task-who {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .task-row .task-who > [data-slot="avatar"] {
+    display: none;
+  }
+
+  .task-row > .item-when {
+    grid-column: 3;
+  }
+}

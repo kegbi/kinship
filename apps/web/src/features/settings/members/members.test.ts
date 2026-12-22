@@ -1,107 +1,70 @@
 import { describe, expect, it } from "vitest";
-import type { WorkspaceMembers } from "../../../../../../packages/contracts/generated/auth-client.ts";
-import {
-  initialMembers,
-  INVITATION_SENT,
-  invitationRefusal,
-  invitationSender,
-  listWords,
-  type MembersAction,
-  membersReducer,
-  optionLabel,
-  SENDING,
-} from "./members.ts";
+import type { ManagedMember } from "../../../../../../packages/contracts/generated/auth-client.ts";
+import { memberActions, type Role } from "./members.ts";
 
-const reduce = (...actions: MembersAction[]) =>
-  actions.reduce(membersReducer, initialMembers);
-const lists = { invitations: [], members: [] } as unknown as WorkspaceMembers;
+const member = (
+  id: string,
+  role: Role,
+  status: ManagedMember["status"] = "active",
+): ManagedMember => ({
+  email: `${id}@example.test`,
+  id,
+  name: id,
+  role,
+  status,
+});
+const owner = member("owner", "owner");
+const second = member("second owner", "owner");
+const admin = member("admin", "admin");
+const plain = member("member", "member");
+const away = member("away", "member", "suspended");
+const nothing = { restore: false, roles: [], suspend: false };
 
-describe("AUTH-002 members state", () => {
-  it("words each phase of the lists", () => {
-    expect(listWords(initialMembers)).toEqual({
-      invitationCount: "Loading…",
-      memberCount: "Loading…",
-      members: "Loading active members securely…",
-      pending: "Loading pending invitations…",
+/** What `you` may do to `whom` among `all`. */
+const may = (
+  you: ManagedMember,
+  whom: ManagedMember,
+  all = [owner, admin, plain, away],
+) => memberActions(whom, you, all);
+
+describe("what one member may do to another", () => {
+  it("lets an owner do everything to the others", () => {
+    expect(may(owner, plain)).toEqual({
+      restore: false,
+      roles: ["owner", "admin"],
+      suspend: true,
     });
-    expect(listWords(reduce({ type: "no-session" })).members).toBe(
-      "Your session could not be confirmed.",
-    );
-    expect(listWords(reduce({ forbidden: true, type: "refused" })).pending)
-      .toBe("Pending invitations are restricted.");
-    expect(listWords(reduce({ forbidden: false, type: "refused" })).members)
-      .toBe("Members could not be loaded. Try again.");
-    expect(listWords(reduce({ lists, type: "loaded" }))).toEqual({
-      invitationCount: "0 pending",
-      memberCount: "0 active",
-      members: "No active members are available.",
-      pending: "No pending invitations.",
+    expect(may(owner, second, [owner, second])).toMatchObject({
+      roles: ["admin", "member"],
+      suspend: true,
     });
-    expect(listWords({ ...initialMembers, phase: "ready" }).memberCount).toBe(
-      "0 active",
-    );
-  });
-
-  it("tracks the invitation and each role save", () => {
-    const sending = reduce({ type: "sending" });
-    expect(sending).toMatchObject({ inviteStatus: SENDING, sending: true });
-    expect(membersReducer(sending, { message: INVITATION_SENT, type: "sent" }))
-      .toMatchObject({ inviteStatus: INVITATION_SENT, sending: false });
-    expect(membersReducer(sending, { type: "no-session" })).toMatchObject({
-      inviteStatus: "",
-      sending: false,
-    });
-    const saving = reduce({ id: "a", type: "saving" });
-    expect(saving.saving).toEqual(["a"]);
-    expect(membersReducer(saving, { id: "a", message: "Done.", type: "saved" }))
-      .toMatchObject({ managedStatus: "Done.", saving: [] });
-    expect(
-      reduce({ timePreferences: undefined, type: "context" }).timePreferences,
-    ).toBeUndefined();
-  });
-
-  it("shows the role controls, or why they are missing", () => {
-    expect(reduce({ members: [], type: "managed" }).managedStatus).toBe(
-      "No manageable members.",
-    );
-    const member = { id: "a" } as never;
-    expect(reduce({ members: [member], type: "managed" }).managedStatus)
-      .toBeUndefined();
-    expect(
-      reduce({ members: [member], message: "a updated.", type: "managed" })
-        .managedStatus,
-    ).toBe("a updated.");
-    expect(reduce({ message: "Down.", type: "managed" })).toMatchObject({
-      managed: undefined,
-      managedStatus: "Down.",
+    expect(may(owner, away)).toEqual({
+      restore: true,
+      roles: [],
+      suspend: false,
     });
   });
 
-  it("tracks each invitation revocation on its own", () => {
-    const revoking = reduce({ id: "a", type: "revoking" }, {
-      id: "b",
-      type: "revoking",
+  it("keeps owners out of an admin's hands", () => {
+    expect(may(admin, plain).roles).toEqual(["admin"]);
+    expect(may(admin, second, [owner, second, admin])).toEqual(nothing);
+    expect(may(admin, away).restore).toBe(true);
+  });
+
+  it("never takes a workspace's last active owner", () => {
+    expect(may(owner, owner)).toEqual(nothing);
+    const suspended = member("second owner", "owner", "suspended");
+    expect(may(owner, owner, [owner, suspended])).toEqual(nothing);
+    expect(may(owner, owner, [owner, second]).roles)
+      .toEqual(["admin", "member"]);
+  });
+
+  it("lets nobody suspend themself, or a plain member change anyone", () => {
+    expect(may(admin, admin)).toMatchObject({
+      roles: ["member"],
+      suspend: false,
     });
-    expect(revoking.revoking).toEqual(["a", "b"]);
-    expect(
-      membersReducer(revoking, { id: "a", message: "Gone.", type: "revoked" }),
-    ).toMatchObject({ pendingStatus: "Gone.", revoking: ["b"] });
-    expect(initialMembers.pendingStatus).toBe("");
-  });
-
-  it("names who sent an invitation", () => {
-    expect(invitationSender({ invitedBy: { id: "m", name: "Ada" } })).toBe(
-      "Invited by Ada",
-    );
-    expect(invitationSender({ invitedBy: null })).toBe(
-      "Invited by a former member",
-    );
-  });
-
-  it("words refusals and options", () => {
-    expect(invitationRefusal(undefined)).toBe(
-      "The invitation could not be sent. Try again.",
-    );
-    expect(optionLabel("suspended")).toBe("Suspended");
+    expect(may(plain, plain)).toEqual(nothing);
+    expect(may(plain, away)).toEqual(nothing);
   });
 });

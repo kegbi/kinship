@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
-import {
-  act,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type {
+  ManagedMember,
+  WorkspaceMembers,
+} from "../../../../../../packages/contracts/generated/auth-client.ts";
 import { expectNoAxeViolations } from "../../../testing/a11y.ts";
 import {
+  type ApiRoutes,
   deferred,
   jsonResponse,
   problemResponse,
@@ -16,451 +16,347 @@ import {
   unreachable,
 } from "../../../testing/api.ts";
 import { ids, workspaceSession } from "../../../testing/fixtures.ts";
-import {
-  drawShell,
-  element,
-  mountPending,
-  mountSettled,
-} from "../../../testing/render.tsx";
-import { MEMBERS_ISLAND, mountMembersPage } from "./members.tsx";
-import { clearSessionCache } from "../../../lib/workspace-context.ts";
+import { renderIsland } from "../../../testing/render.tsx";
+import { Members } from "./members.tsx";
+// Fetched on the first press; at hand here, however busy the machine is.
+import "../../../components/ui/action-menu.tsx";
+import "./invite-dialog.tsx";
+import "./member-question.tsx";
 
-const SESSION = "GET /api/v1/session";
-const MEMBERS = "GET /api/v1/workspace-members";
-const INVITE = "POST /api/v1/workspace-invitations";
-const MANAGED = "GET /api/v1/settings/members";
-const UPDATE = "PATCH /api/v1/settings/members/:id";
-const REVOKE = "DELETE /api/v1/workspace-invitations/:id";
+const MEMBERS = "/api/v1/settings/members";
+const INVITATIONS = "/api/v1/workspace-invitations";
+const DAY = 86_400_000;
 
-const owner = {
-  email: "owner@example.test",
+const you: ManagedMember = {
+  email: "john@example.test",
   id: ids.member,
-  name: "Owner Person",
+  name: "John Doe",
   role: "owner",
   status: "active",
 };
-const colleague = {
-  email: "colleague@example.test",
-  id: "00000000-0000-4000-8000-000000000012",
-  name: "",
+const jane: ManagedMember = {
+  email: "jane@example.test",
+  id: "jane",
+  name: "Jane Doe",
   role: "member",
   status: "active",
 };
-const pending = {
-  createdAt: "2026-08-15T12:00:00Z",
-  email: "pending@example.test",
-  expiresAt: "2026-08-22T12:00:00Z",
-  id: "invite",
-  invitedBy: { id: ids.member, name: "Owner Person" },
+const invitation: WorkspaceMembers["invitations"][number] = {
+  createdAt: new Date(Date.now() - DAY).toISOString(),
+  email: "joe@example.test",
+  expiresAt: new Date(Date.now() + 6 * DAY).toISOString(),
+  id: "joe",
+  invitedBy: { id: ids.member, name: "John Doe" },
   role: "member",
   status: "pending",
 };
-const lists = (members: object[] = [owner], invitations = [pending]) =>
-  jsonResponse({ invitations, members, status: "ready" });
-const managed = (...members: object[]) =>
-  jsonResponse({ members, status: "ready" });
-const base = {
-  [SESSION]: jsonResponse(workspaceSession()),
-};
 
-function shell(): void {
-  drawShell("<main><div data-settings-members></div></main>");
-}
+const user = userEvent.setup();
+const navigate = vi.fn();
 
-const mount = () => mountSettled(() => mountMembersPage());
-const invitationForm = () => element<HTMLFormElement>("#invitation-form");
-const status = () => element("#invitation-status");
-
-function invite(email: string, role = "member"): void {
-  act(() => {
-    fireEvent.input(screen.getByLabelText("Email address"), {
-      target: { value: email },
-    });
-    fireEvent.change(screen.getByLabelText("Role"), {
-      target: { value: role },
-    });
-    fireEvent.submit(invitationForm());
-  });
-}
-
-afterEach(() => sessionStorage.clear());
-
-describe("AUTH-002 members settings", () => {
-  it("does nothing without its region", async () => {
-    drawShell("<p>Other page</p>");
-    const api = stubApi();
-    await mount();
-    expect(api.calls()).toEqual([]);
-    expect(MEMBERS_ISLAND).toBe("settings-members");
-  });
-
-  it("renders lists and submits one generated-client invitation", async () => {
-    shell();
-    const selected = "00000000-0000-4000-8000-000000000033";
-    sessionStorage.setItem("kinship.active-workspace", selected);
-    const api = stubApi({
-      ...base,
-      [INVITE]: jsonResponse({ status: "invited" }, 201),
-      [MANAGED]: managed(owner),
-      [MEMBERS]: [lists(), lists([owner], [])],
-      [SESSION]: jsonResponse(
-        workspaceSession({ workspace: { id: selected, name: "Selected" } }),
-      ),
-    });
-    await mount();
-    const active = element("#member-list");
-    expect(active.hidden).toBe(false);
-    expect(within(active).getByRole("listitem").textContent).toBe(
-      "Owner Personowner@example.testowner",
-    );
-    expect(element("#members-state").hidden).toBe(true);
-    expect(element("#member-count").textContent).toBe("1 active");
-    expect(element("#invitation-count").textContent).toBe("1 pending");
-    expect(element("#pending-list").textContent).toBe(
-      "pending@example.testInvited by Owner Person · Expires Aug 22, 2026, 12:00 PMmemberRevoke",
-    );
-    await expectNoAxeViolations(document.body);
-    invite(" Invitee@Example.test ", "admin");
-    expect(status().textContent).toBe(
-      "Creating and delivering the invitation…",
-    );
-    await waitFor(() =>
-      expect(status().textContent).toBe(
-        "Invitation sent. The link can be used once within seven days.",
-      )
-    );
-    expect(api.bodies()).toEqual([
-      { email: "invitee@example.test", role: "admin" },
-    ]);
-    expect(
-      api.requests().every((request) =>
-        request.headers.get("x-workspace-id") === selected
-      ),
-    ).toBe(true);
-    expect(screen.getByLabelText<HTMLInputElement>("Email address").value)
-      .toBe("");
-    await waitFor(() =>
-      expect(element("#pending-state").textContent).toBe(
-        "No pending invitations.",
-      )
-    );
-    expect(element("#pending-state").hidden).toBe(false);
-    expect(element("#pending-list").hidden).toBe(true);
-  });
-
-  it("keeps an invitation sent before the page loaded off the URL and sends it once loaded", async () => {
-    shell();
-    const session = deferred<Response>();
-    const api = stubApi({
-      ...base,
-      [INVITE]: jsonResponse({ status: "invited" }, 201),
-      [MANAGED]: managed(owner),
-      [MEMBERS]: lists(),
-      [SESSION]: session.promise,
-    });
-    const settled = mountPending(() => mountMembersPage());
-    act(() => {
-      fireEvent.input(screen.getByLabelText("Email address"), {
-        target: { value: "early@example.test" },
-      });
-    });
-    const early = new Event("submit", { bubbles: true, cancelable: true });
-    act(() => {
-      invitationForm().dispatchEvent(early);
-    });
-    expect(early.defaultPrevented).toBe(true);
-    expect(status().textContent).toBe(
-      "Creating and delivering the invitation…",
-    );
-    expect(
-      screen.getByRole<HTMLButtonElement>("button", { name: "Send invitation" })
-        .disabled,
-    ).toBe(true);
-    act(() => {
-      invitationForm().dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true }),
+/** Opens the page; the server keeps who is in the workspace, and invited. */
+async function open(
+  first: readonly ManagedMember[],
+  invited: readonly (typeof invitation)[] = [],
+  routes: ApiRoutes = {},
+) {
+  let members = first;
+  let invitations = invited;
+  const api = stubApi({
+    "GET /api/v1/session": jsonResponse(workspaceSession()),
+    [`GET ${MEMBERS}`]: () => jsonResponse({ members, status: "ready" }),
+    "GET /api/v1/workspace-members": () =>
+      jsonResponse({ invitations, members: [], status: "ready" }),
+    [`PATCH ${MEMBERS}/:id`]: ({ body, params }) => {
+      members = members.map((each) =>
+        each.id === params.id ? { ...each, ...body as object } : each
       );
-    });
-    await act(async () => {
-      session.resolve(jsonResponse(workspaceSession()));
-      await settled;
-    });
-    await waitFor(() => expect(status().textContent).toMatch(/seven days/));
-    expect(api.bodies()).toEqual([
-      { email: "early@example.test", role: "member" },
-    ]);
+      return jsonResponse({ member: members[0], status: "ready" });
+    },
+    [`POST ${INVITATIONS}`]: ({ body }) => {
+      const made = { ...invitation, id: "new", ...body as object };
+      // A new link for the same address takes the place of the old one.
+      invitations = [
+        ...invitations.filter(({ email }) => email !== made.email),
+        made,
+      ];
+      return jsonResponse({ invitation: made, status: "sent" }, 201);
+    },
+    [`DELETE ${INVITATIONS}/:id`]: ({ params }) => {
+      invitations = invitations.filter(({ id }) => id !== params.id);
+      return jsonResponse({ status: "revoked" });
+    },
+    ...routes,
+  });
+  await renderIsland(<Members navigate={navigate} />);
+  await screen.findByRole("list", { name: "Members" });
+  return api;
+}
+const row = (name: string) =>
+  screen.getAllByRole("listitem").find((each) =>
+    each.textContent!.includes(name)
+  )!;
+async function choose(name: string, item: string): Promise<void> {
+  await user.click(screen.getByRole("button", { name: `More for ${name}` }));
+  await user.click(await screen.findByRole("menuitem", { name: item }));
+}
+/** Answers the question that is open. */
+async function answer(name: string): Promise<void> {
+  const dialog = within(await screen.findByRole("alertdialog"));
+  await user.click(dialog.getByRole("button", { name }));
+}
+
+afterEach(() => void navigate.mockClear());
+
+describe("members", () => {
+  it("changes what someone may do, and keeps their place", async () => {
+    const api = await open([you, jane]);
+    expect(row("John Doe").textContent).toContain("You");
+    await expectNoAxeViolations();
+    await choose("Jane Doe", "Make them an admin");
+    await waitFor(() => expect(row("Jane Doe").textContent).toContain("Admin"));
+    expect(api.bodies()).toEqual([{ role: "admin", status: "active" }]);
+    expect(document.activeElement)
+      .toBe(screen.getByRole("button", { name: "More for Jane Doe" }));
   });
 
-  it("shows role denial, unavailable lists, and an unconfirmed session honestly", async () => {
-    for (
-      const [routes, members, pendingState, badge, formHidden] of [
-        [
-          { ...base, [MEMBERS]: problemResponse(403) },
-          "Only workspace owners and admins can view members.",
-          "Pending invitations are restricted.",
-          "Unavailable",
-          true,
-        ],
-        [
-          { ...base, [MEMBERS]: unreachable },
-          "Members could not be loaded. Try again.",
-          "Pending invitations could not be loaded.",
-          "Unavailable",
-          false,
-        ],
-        [
-          { [SESSION]: unreachable },
-          "Your session could not be confirmed.",
-          "Pending invitations are unavailable.",
-          "Loading…",
-          true,
-        ],
-      ] as const
-    ) {
-      shell();
-      clearSessionCache();
-      stubApi(routes);
-      const unmount = await mount();
-      expect(element("#members-state").textContent).toBe(members);
-      expect(element("#pending-state").textContent).toBe(pendingState);
-      expect(element("#member-count").textContent).toBe(badge);
-      expect(invitationForm().hidden).toBe(formHidden);
-      unmount();
-    }
+  it("does not let someone back in whom another owner suspended meanwhile", async () => {
+    const api = await open([you, jane]);
+    api.route(
+      `GET ${MEMBERS}`,
+      jsonResponse({
+        members: [you, { ...jane, status: "suspended" }],
+        status: "ready",
+      }),
+    );
+    await choose("Jane Doe", "Make them an admin");
+    await screen.findByRole("alert");
+    await waitFor(() =>
+      expect(row("Jane Doe").textContent).toContain("Suspended")
+    );
+    expect(api.bodies()).toEqual([]);
   });
 
-  it("words invitation refusals and keeps the form usable", async () => {
-    shell();
-    stubApi({
-      ...base,
-      [INVITE]: [
-        problemResponse(409, { code: "already_member" }),
-        problemResponse(403, { code: "invitation_forbidden" }),
-        problemResponse(422, { detail: "That address cannot be invited." }),
-        unreachable,
-      ],
-      [MANAGED]: managed(),
-      [MEMBERS]: lists([], []),
-    });
-    await mount();
-    expect(element("#members-state").textContent).toBe(
-      "No active members are available.",
-    );
-    expect(element("#managed-state").textContent).toBe(
-      "No manageable members.",
-    );
-    for (
-      const expected of [
-        "That person is already an active member.",
-        "Only a workspace owner or admin can send invitations.",
-        "That address cannot be invited.",
-        "The invitation could not be sent. Try again.",
-      ]
-    ) {
-      invite("someone@example.test");
-      await waitFor(() => expect(status().textContent).toBe(expected));
-      expect(
-        screen.getByRole<HTMLButtonElement>("button", {
-          name: "Send invitation",
-        }).disabled,
-      ).toBe(false);
-    }
+  it("makes someone an owner only once that is confirmed", async () => {
+    const api = await open([you, jane]);
+    await choose("Jane Doe", "Make them an owner");
+    expect(api.bodies()).toEqual([]);
+    await answer("Make them an owner");
+    await waitFor(() => expect(row("Jane Doe").textContent).toContain("Owner"));
   });
 
-  it("keeps a member update announcement visible after refresh, and a refusal beside it", async () => {
-    shell();
-    const saved = deferred<Response>();
-    const api = stubApi({
-      ...base,
-      [MANAGED]: [
-        managed(owner, colleague),
-        managed(owner, { ...colleague, role: "admin" }),
-      ],
-      [MEMBERS]: lists([owner, colleague]),
-      [UPDATE]: [
-        saved.promise,
-        problemResponse(409, {
-          detail: "At least one active workspace owner must remain.",
-        }),
-        unreachable,
-      ],
-    });
-    await mount();
-    expect(element("#member-list").textContent).toContain(
-      "colleague@example.testcolleague@example.testmember",
-    );
-    const state = element("#managed-state");
-    expect(state.hidden).toBe(true);
-    const role = screen.getByLabelText<HTMLSelectElement>(
-      "Access level for colleague@example.test",
-    );
-    expect(role.value).toBe("member");
-    const row = role.closest("li")!;
-    expect(row.querySelector("strong")?.textContent).toBe(
-      "colleague@example.test",
-    );
-    act(() => {
-      fireEvent.change(role, { target: { value: "admin" } });
-    });
-    const save = within(row).getByRole<HTMLButtonElement>("button", {
-      name: "Save",
-    });
-    act(() => {
-      fireEvent.click(save);
-    });
-    expect(save.disabled).toBe(true);
-    act(() => {
-      fireEvent.click(save);
-    });
-    await act(async () => {
-      saved.resolve(jsonResponse({
-        member: { ...colleague, role: "admin" },
+  it("looks again when nobody knows whether they are an owner now", async () => {
+    let made = false;
+    const { route } = await open([you, jane]);
+    route(`GET ${MEMBERS}`, () =>
+      jsonResponse({
+        members: [you, made ? { ...jane, role: "owner" } : jane],
         status: "ready",
       }));
-      await saved.promise;
+    route(`PATCH ${MEMBERS}/:id`, () => {
+      made = true;
+      return Promise.reject(new TypeError("Failed to fetch"));
     });
-    await waitFor(() =>
-      expect(state.textContent).toBe("colleague@example.test updated.")
-    );
-    expect(state.hidden).toBe(false);
-    expect(api.bodies()).toEqual([{ role: "admin", status: "active" }]);
-    expect(
-      screen.getByLabelText<HTMLSelectElement>(
-        "Access level for colleague@example.test",
-      ).value,
-    ).toBe("admin");
-    const ownerRole = screen.getByLabelText<HTMLSelectElement>(
-      "Access level for owner@example.test",
-    );
-    act(() => {
-      fireEvent.change(ownerRole, { target: { value: "member" } });
-      fireEvent.click(
-        within(ownerRole.closest("li")!).getByRole("button", { name: "Save" }),
-      );
-    });
-    await waitFor(() =>
-      expect(state.textContent).toBe(
-        "At least one active workspace owner must remain.",
-      )
-    );
-    expect(ownerRole.value).toBe("member");
-    act(() => {
-      fireEvent.click(
-        within(ownerRole.closest("li")!).getByRole("button", { name: "Save" }),
-      );
-    });
-    await waitFor(() =>
-      expect(state.textContent).toBe("Member could not be updated.")
-    );
+    await choose("Jane Doe", "Make them an owner");
+    await answer("Make them an owner");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByRole("alert").textContent).toContain("may have");
+    await waitFor(() => expect(row("Jane Doe").textContent).toContain("Owner"));
+    // What was said about that is not said about the next question.
+    await choose("Jane Doe", "Suspend");
+    const next = within(await screen.findByRole("alertdialog"));
+    expect(next.queryByRole("alert")).toBeNull();
   });
 
-  it("SECT-04 names who invited each pending invitee and revokes one", async () => {
-    shell();
-    const revoked = deferred<Response>();
-    const orphan = {
-      ...pending,
-      email: "orphan@example.test",
-      id: "orphan",
-      invitedBy: null,
-      role: "admin",
-    };
-    const api = stubApi({
-      ...base,
-      [MANAGED]: managed(owner),
-      [MEMBERS]: [
-        lists([owner], [pending, orphan]),
-        lists([owner], [orphan]),
-        lists([owner], []),
-      ],
-      [REVOKE]: [
-        revoked.promise,
-        unreachable,
-        problemResponse(404, {
-          detail: "That invitation is not pending in this workspace.",
-        }),
-      ],
-    });
-    await mount();
-    const rows = within(element("#pending-list")).getAllByRole("listitem");
-    expect(rows.map((row) => row.querySelector("small")?.textContent)).toEqual([
-      "Invited by Owner Person · Expires Aug 22, 2026, 12:00 PM",
-      "Invited by a former member · Expires Aug 22, 2026, 12:00 PM",
+  it("suspends someone only once that is confirmed, and lets them back in", async () => {
+    const api = await open([you, jane]);
+    await choose("Jane Doe", "Suspend");
+    expect(api.bodies()).toEqual([]);
+    await answer("Suspend");
+    await waitFor(() =>
+      expect(row("Jane Doe").textContent).toContain("Suspended")
+    );
+    await choose("Jane Doe", "Let them back in");
+    await waitFor(() =>
+      expect(row("Jane Doe").textContent).not.toContain("Suspended")
+    );
+    expect(api.bodies()).toEqual([
+      { role: "member", status: "suspended" },
+      { role: "member", status: "active" },
     ]);
-    expect(rows[1]!.querySelector(".role-badge")?.textContent).toBe("admin");
-    await expectNoAxeViolations(document.body);
-    const revoke = screen.getByRole<HTMLButtonElement>("button", {
-      name: "Revoke invitation for pending@example.test",
-    });
-    act(() => {
-      fireEvent.click(revoke);
-    });
-    expect(revoke.disabled).toBe(true);
-    act(() => {
-      fireEvent.click(revoke);
-    });
-    await act(async () => {
-      revoked.resolve(jsonResponse({ status: "revoked" }));
-      await revoked.promise;
-    });
-    const state = element("#pending-status");
-    await waitFor(() =>
-      expect(state.textContent).toBe(
-        "Invitation for pending@example.test revoked.",
-      )
-    );
-    expect(
-      api.calls().filter((call) => call.startsWith("DELETE")),
-    ).toEqual(["DELETE /api/v1/workspace-invitations/invite"]);
-    expect(element("#invitation-count").textContent).toBe("1 pending");
-    expect(
-      screen.queryByRole("button", {
-        name: "Revoke invitation for pending@example.test",
-      }),
-    ).toBeNull();
-    const orphanRevoke = screen.getByRole<HTMLButtonElement>("button", {
-      name: "Revoke invitation for orphan@example.test",
-    });
-    act(() => {
-      fireEvent.click(orphanRevoke);
-    });
-    await waitFor(() =>
-      expect(state.textContent).toBe("The invitation could not be revoked.")
-    );
-    expect(orphanRevoke.disabled).toBe(false);
-    // Revoked or accepted elsewhere meanwhile: the stale row goes with a
-    // fresh list instead of offering a Revoke that can only fail again.
-    act(() => {
-      fireEvent.click(orphanRevoke);
-    });
-    await waitFor(() =>
-      expect(element("#invitation-count").textContent).toBe("0 pending")
-    );
-    expect(state.textContent).toBe(
-      "That invitation is not pending in this workspace.",
-    );
-    expect(
-      screen.queryByRole("button", {
-        name: "Revoke invitation for orphan@example.test",
-      }),
-    ).toBeNull();
-    expect(
-      api.calls().filter((call) => call.startsWith("DELETE")),
-    ).toHaveLength(3);
   });
 
-  it("says when member administration is unavailable", async () => {
-    for (
-      const [answer, message] of [
-        [problemResponse(403, { detail: "Admins only." }), "Admins only."],
-        [unreachable, "Member administration is unavailable."],
-      ] as const
-    ) {
-      shell();
-      stubApi({ ...base, [MANAGED]: answer, [MEMBERS]: lists() });
-      const unmount = await mount();
-      expect(element("#managed-state").textContent).toBe(message);
-      expect(element("#managed-list").hidden).toBe(true);
-      unmount();
-    }
+  it.each([
+    ["opens what is left to them", {}, "/app/settings"],
+    [
+      "shows how things stand when the answer was lost",
+      { [`PATCH ${MEMBERS}/:id`]: unreachable },
+      "/app/settings/members",
+    ],
+  ])(
+    "asks before someone gives up their own role, then %s",
+    async (_, routes, page) => {
+      await open([you, { ...jane, role: "owner" }], [], routes);
+      await choose("John Doe", "Make yourself a member");
+      await answer("Become a member");
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith(page));
+    },
+  );
+
+  it("says why a change was refused", async () => {
+    await open([you, jane], [], {
+      [`PATCH ${MEMBERS}/:id`]: problemResponse(409, { detail: "Not now." }),
+    });
+    await choose("Jane Doe", "Make them an admin");
+    expect((await screen.findByRole("alert")).textContent).toBe("Not now.");
+    expect(row("Jane Doe").textContent).toContain("Member");
+  });
+
+  it("invites someone, and keeps the address when that is refused", async () => {
+    const api = await open([you]);
+    api.route(`POST ${INVITATIONS}`, [
+      problemResponse(409, { code: "already_member" }),
+      jsonResponse({ invitation, status: "sent" }, 201),
+    ]);
+    await user.click(screen.getByRole("button", { name: "Invite someone" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const email = dialog.getByLabelText<HTMLInputElement>("Email");
+    await user.type(email, "Joe{Enter}");
+    await dialog.findByRole("alert");
+    expect(api.bodies()).toEqual([]);
+    await user.type(email, "@Example.test");
+    await user.click(dialog.getByRole("radio", { name: "Admin" }));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(api.bodies()).toHaveLength(1));
+    await dialog.findByRole("alert");
+    expect(email.value).toBe("Joe@Example.test");
+    await user.click(dialog.getByRole("button", { name: "Send invitation" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement)
+        .toBe(screen.getByRole("button", { name: "Invite someone" }))
+    );
+    expect(api.bodies().at(-1)).toEqual({
+      email: "joe@example.test",
+      role: "admin",
+    });
+  });
+
+  it("lists an invitation that may have gone out", async () => {
+    const { route } = await open([you], [invitation]);
+    route(`POST ${INVITATIONS}`, unreachable);
+    route(
+      "GET /api/v1/workspace-members",
+      jsonResponse({
+        invitations: [invitation, {
+          ...invitation,
+          email: "kim@example.test",
+          id: "kim",
+        }],
+        members: [],
+        status: "ready",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Invite someone" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByLabelText("Email"), "kim@example.test{Enter}");
+    await dialog.findByRole("alert");
+    expect(await screen.findByText("kim@example.test")).toBeTruthy();
+  });
+
+  it("sends an invited person a new link, or takes the invitation back", async () => {
+    const api = await open([you], [invitation]);
+    await choose("joe@example.test", "Send a new link");
+    await waitFor(() =>
+      expect(api.bodies()).toEqual([{
+        email: "joe@example.test",
+        role: "member",
+      }])
+    );
+    // The new invitation has a row of its own; the focus is on it.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "More for joe@example.test" }),
+      )
+    );
+    api.route(`DELETE ${INVITATIONS}/:id`, problemResponse(503));
+    await choose("joe@example.test", "Take the invitation back");
+    await answer("Take it back");
+    await within(screen.getByRole("alertdialog")).findByRole("alert");
+  });
+
+  it("leaves the focus with whoever went on to write an address", async () => {
+    const { route } = await open([you], [invitation]);
+    const held = deferred<Response>();
+    route("GET /api/v1/workspace-members", held.promise);
+    await choose("joe@example.test", "Send a new link");
+    await user.click(screen.getByRole("button", { name: "Invite someone" }));
+    const email = within(await screen.findByRole("dialog"))
+      .getByLabelText<HTMLInputElement>("Email");
+    await user.type(email, "jane@");
+    held.resolve(jsonResponse({
+      invitations: [{
+        ...invitation,
+        id: "new",
+        invitedBy: { id: jane.id, name: jane.name },
+      }],
+      members: [],
+      status: "ready",
+    }));
+    await screen.findByText(/by Jane Doe/);
+    await user.keyboard("example.test");
+    expect(email.value).toBe("jane@example.test");
+  });
+
+  it("leaves the focus in a question that was opened meanwhile", async () => {
+    const kim = { ...invitation, email: "kim@example.test", id: "kim" };
+    const { route } = await open([you], [invitation, kim]);
+    const held = deferred<Response>();
+    route("GET /api/v1/workspace-members", held.promise);
+    await choose("joe@example.test", "Send a new link");
+    await choose("kim@example.test", "Take the invitation back");
+    const question = await screen.findByRole("alertdialog");
+    held.resolve(jsonResponse({
+      invitations: [{
+        ...invitation,
+        id: "new",
+        invitedBy: { id: jane.id, name: jane.name },
+      }, kim],
+      members: [],
+      status: "ready",
+    }));
+    await screen.findByText(/by Jane Doe/);
+    expect(question.contains(document.activeElement)).toBe(true);
+  });
+
+  it("goes back to inviting once the last invitation is gone", async () => {
+    await open([you], [invitation]);
+    await choose("joe@example.test", "Take the invitation back");
+    await answer("Take it back");
+    await waitFor(() =>
+      expect(screen.queryByRole("list", { name: "Invited" })).toBeNull()
+    );
+    await waitFor(() =>
+      expect(document.activeElement)
+        .toBe(screen.getByRole("button", { name: "Invite someone" }))
+    );
+  });
+
+  it("reads the members again when they did not load", async () => {
+    stubApi({
+      "GET /api/v1/session": jsonResponse(workspaceSession()),
+      [`GET ${MEMBERS}`]: [
+        unreachable,
+        jsonResponse({ members: [you], status: "ready" }),
+      ],
+      "GET /api/v1/workspace-members": jsonResponse({
+        invitations: [],
+        members: [],
+        status: "ready",
+      }),
+    });
+    await renderIsland(<Members navigate={navigate} />);
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByRole("list", { name: "Members" });
   });
 });

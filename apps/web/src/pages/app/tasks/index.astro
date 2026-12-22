@@ -1,57 +1,49 @@
 ---
+import Icon from "../../../components/Icon.astro";
+import Loading from "../../../components/Loading.astro";
 import ApplicationLayout from "../../../layouts/ApplicationLayout.astro";
-import "../../../styles/page-general.css";
-import LoadMore from "../../../components/LoadMore.astro";
-export const prerender = true;
 import {
-  buttonVariants,
-  formActionsVariants,
-} from "../../../components/ui/variants.ts";
+  addIcon,
+  bellIcon,
+  chevronDownIcon,
+  peopleIcon,
+} from "../../../lib/icons.ts";
+import "../../../styles/tasks.css";
+
+export const prerender = true;
 ---
 
 <ApplicationLayout
   current="tasks"
-  description="Create, change, complete, and reopen workspace or person tasks."
+  description="What you promised people, and what you don’t want to forget."
   pageId="tasks.index"
   title="Tasks — Kinship"
 >
-  <main id="main-content" class="page-frame tasks-page" tabindex="-1">
-    <header class="page-heading">
-      <div><p class="eyebrow">Planning · <span data-workspace-name></span></p><h1>Tasks</h1></div>
-      <button data-task-add class={buttonVariants()} type="button" disabled>Add task</button>
-    </header>
-    <div class="contents" data-task-surface>
-    <section class="task-filters" aria-label="Task filters">
-      <label>State <select data-task-status-filter><option value="">All states</option><option value="open">Open</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>
-      <label>Person <select data-task-person-filter><option value="">All people and workspace tasks</option></select></label>
-      <button data-task-people-more class={buttonVariants({ variant: "outline" })} type="button" hidden>Load more people</button>
-    </section>
-    <p data-task-state class="section-state" role="status" aria-live="polite">Loading tasks…</p>
-    <button data-task-retry class={buttonVariants({ variant: "outline" })} type="button" hidden>Retry tasks</button>
-    <form method="post" data-task-form class="profile-fact-form task-form" hidden novalidate>
-      <h2>Task details</h2>
-      <label>Title <input name="title" maxlength="500" required /></label>
-      <label>Description (optional) <textarea name="description" maxlength="10000" rows="3"></textarea></label>
-      <label>Due time (optional) <input name="dueAt" type="datetime-local" /></label>
-      <label>Person (optional) <select name="personId"><option value="">Workspace task</option></select></label>
-      <label>State <select name="status"><option value="open">Open</option><option value="cancelled">Cancelled</option></select></label>
-      <p data-task-form-state class="section-state" role="status" aria-live="polite"></p>
-      <div class={formActionsVariants()}><button class={buttonVariants()} type="submit">Save task</button><button class={buttonVariants()} data-task-cancel type="button">Cancel</button></div>
-    </form>
-    <div class="task-columns">
-      <section aria-labelledby="open-tasks-heading"><h2 id="open-tasks-heading">Open</h2><ul data-task-open-list class="task-list" aria-label="Open tasks"></ul></section>
-      <section aria-labelledby="completed-tasks-heading"><h2 id="completed-tasks-heading">Completed</h2><ul data-task-completed-list class="task-list" aria-label="Completed tasks"></ul></section>
-      <section aria-labelledby="cancelled-tasks-heading"><h2 id="cancelled-tasks-heading">Cancelled</h2><ul data-task-cancelled-list class="task-list" aria-label="Cancelled tasks"></ul></section>
-      <LoadMore list="tasks" label="Load more tasks" />
-    </div>
+  <main id="main-content" class="page page-narrow" tabindex="-1">
+    <div data-tasks>
+      <header class="page-head">
+        <h1>Tasks</h1>
+        <div class="page-actions">
+          <button class="chip task-filter" type="button" disabled><span>Everyone</span><Icon path={chevronDownIcon} /></button>
+          <button class="chip" type="button" disabled>Show done</button>
+        </div>
+      </header>
+      <div class="task-add">
+        <div class="task-add-line">
+          <Icon path={addIcon} />
+          <input aria-label="Add a task" placeholder="Add a task" disabled />
+          <div class="task-add-more">
+            <button class="add-more" type="button" disabled><Icon path={peopleIcon} /><span>Person</span></button>
+            <button class="add-more" type="button" disabled><Icon path={bellIcon} /><span>Due</span></button>
+          </div>
+        </div>
+      </div>
+      <div class="task-group"><Loading lines={6} /></div>
     </div>
   </main>
 </ApplicationLayout>
 
 <script>
-  // The task surface island (`features/tasks/`, GAP-031) takes over the
-  // region above once it knows the workspace; until then Add task stays
-  // disabled, as drawn.
-  import { mountTasksPage } from "../../../features/tasks/task-surface.tsx";
+  import { mountTasksPage } from "../../../features/tasks/tasks-page.tsx";
   void mountTasksPage();
 </script>

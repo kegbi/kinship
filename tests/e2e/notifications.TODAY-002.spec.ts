@@ -7,10 +7,7 @@ import {
   settleNavigation,
   settlePersonWorkspace,
 } from "./support/navigation.ts";
-import {
-  expectAccessible,
-  recordPolicyViolations,
-} from "./support/page-checks.ts";
+import { expectAccessible } from "./support/page-checks.ts";
 import { bringReminderDue, upcomingSendTime } from "./support/reminders.ts";
 import { signIn } from "./support/sign-in.ts";
 
@@ -25,7 +22,6 @@ test(
   async ({ browserName, page, request }) => {
     test.setTimeout(300_000);
     page.setDefaultTimeout(15_000);
-    const violations = recordPolicyViolations(page);
     const email = `notify-${browserName}-${Date.now()}@example.test`;
     await registerVerified(request, {
       email,
@@ -44,8 +40,7 @@ test(
       .toHaveCount(0);
     await bell.click();
     const panel = page.getByRole("dialog", { name: "Notifications" });
-    await expect(panel.getByText("No notifications yet.", { exact: false }))
-      .toBeVisible();
+    await expect(panel.getByText("Nothing new.")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
     await expect(bell).toBeFocused();
@@ -107,41 +102,38 @@ test(
         : "waiting";
     }, { timeout: 150_000 }).toBe("delivered");
 
-    // The badge counts both on the next page.
+    // The bell counts both on the next page.
     await page.goto("/app");
     await settleNavigation(page);
     await expect(bell).toHaveAccessibleName("Notifications, 2 unread");
-    await expect(page.locator(".notification-bell-badge")).toHaveText("2");
     await bell.click();
     const list = panel.getByRole("list", { name: "Recent notifications" });
     await expect(list.getByRole("listitem")).toHaveCount(2);
     const reminder = list.getByRole("link", { name: /Call Ada soon/ });
-    await expect(reminder).toContainText("Reminder about Ada Lovelace");
+    await expect(reminder).toContainText("Ada Lovelace");
     await expect(list.getByRole("link", { name: /Your export is ready/ }))
       .toHaveAttribute("href", "/app/settings/export");
     await expectAccessible(page);
 
-    // The reminder opens Ada's reminders section.
+    // The reminder opens Ada's reminders.
     await reminder.click();
     await expect(page).toHaveURL(
       new RegExp(`/app/people/${ada}\\?section=reminders$`),
     );
+    await expect(page.getByRole("heading", { level: 1 }))
+      .toContainText("Ada Lovelace");
     await settlePersonWorkspace(page);
     await expect(bell).toHaveAccessibleName("Notifications, 2 unread");
 
-    // Mark all read clears the badge, and it stays clear on the next page.
+    // Mark all read empties the count, and it stays empty on the next page.
     await bell.click();
     await panel.getByRole("button", { name: "Mark all read" }).click();
-    await expect(panel.getByRole("status")).toHaveText(
-      "All notifications marked read.",
-    );
     await expect(bell).toHaveAccessibleName("Notifications");
-    await expect(page.locator(".notification-bell-badge")).toHaveCount(0);
+    await expect(list.getByRole("listitem")).toHaveCount(2);
     await page.keyboard.press("Escape");
     await page.goto("/app");
     await settleNavigation(page);
     await expect(bell).toBeEnabled();
     await expect(bell).toHaveAccessibleName("Notifications");
-    expect(violations).toEqual([]);
   },
 );

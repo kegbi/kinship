@@ -8,14 +8,10 @@
  */
 
 import type {
-  PersonDueInformation,
-  PersonGenderOption,
   PersonProfileIdentity,
-  PersonProfileSummary,
   ResolvedMemberPreferences,
   SessionContext,
 } from "../../../../packages/contracts/generated/auth-client.ts";
-import type { SectionProps } from "../features/person/section-mounts.ts";
 
 /** The ids the fixtures use unless a test names its own. */
 export const ids = {
@@ -49,54 +45,6 @@ export function personIdentity(
   };
 }
 
-/** What `GET /api/v1/people/:personId` answers. */
-export interface PersonProfileAnswer {
-  readonly dueInformation: PersonDueInformation;
-  readonly genderOptions?: readonly PersonGenderOption[];
-  readonly status: "ready" | "archived";
-  readonly person: PersonProfileIdentity;
-  readonly summary?: PersonProfileSummary;
-}
-
-/** An empty profile summary: no contact methods, relationships, or counts. */
-export function profileSummary(
-  overrides: Partial<PersonProfileSummary> = {},
-): PersonProfileSummary {
-  return {
-    primaryContactMethods: [],
-    recordCounts: { debts: 0, files: 0, gifts: 0 },
-    relationshipCounts: [],
-    sectionCounts: [],
-    ...overrides,
-  };
-}
-
-/** The profile a page loaded, overriding any part of it. */
-export function personProfile(
-  overrides: {
-    readonly person?: Partial<PersonProfileIdentity>;
-    readonly dueInformation?: Partial<PersonDueInformation>;
-    readonly genderOptions?: readonly PersonGenderOption[];
-    readonly status?: "ready" | "archived";
-    readonly summary?: PersonProfileSummary;
-  } = {},
-): PersonProfileAnswer {
-  return {
-    dueInformation: {
-      detail: "",
-      openTaskCount: 0,
-      status: "ready",
-      ...overrides.dueInformation,
-    },
-    ...(overrides.genderOptions
-      ? { genderOptions: overrides.genderOptions }
-      : {}),
-    person: personIdentity(overrides.person),
-    status: overrides.status ?? "ready",
-    ...(overrides.summary ? { summary: overrides.summary } : {}),
-  };
-}
-
 /** A member's resolved preferences: English, UTC, given name first. */
 export function preferences(
   overrides: Partial<ResolvedMemberPreferences> = {},
@@ -125,8 +73,7 @@ export function workspaceSession(
     preferences: preferences(),
     principal: { userId: ids.user },
     requiredLegalDocuments: [],
-    // Past the three-hour grace by default, so a sensitive form asks for the
-    // password up front; `recentlyAuthenticated()` is the fresh session.
+    // Past the three-hour grace, so a sensitive form asks for the password.
     session: {
       expiresAt: "2026-08-15T20:00:00.000Z",
       recentlyAuthenticatedUntil: "2026-08-15T11:00:00.000Z",
@@ -145,16 +92,4 @@ export function sessionWithoutPreferences(
 ): SessionContext {
   const { preferences: _unread, ...session } = workspaceSession(overrides);
   return session;
-}
-
-/** What a person section's owner receives on mount. */
-export function sectionProps(
-  overrides: Partial<SectionProps> = {},
-): SectionProps {
-  return {
-    archived: false,
-    personId: ids.person,
-    workspaceId: ids.workspace,
-    ...overrides,
-  };
 }

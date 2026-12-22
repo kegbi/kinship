@@ -1,11 +1,18 @@
 ---
 import { referencedSchemas } from "../../features/api-reference/reference.ts";
 import Code from "./Code.astro";
-interface Props { readonly value: object; readonly label: string; }
-const { value, label } = Astro.props;
+
+interface Props {
+  readonly label: string;
+  /** The media type it describes, for a body or an answer. */
+  readonly media?: string;
+  readonly value: object;
+}
+const { label, media, value } = Astro.props;
 const references = referencedSchemas(value);
+// One that only names another is that link; its JSON would say it twice.
+const isLink = Object.keys(value).join() === "$ref";
 ---
-{references.length > 0 && <ul class="schema-links" aria-label={`${label} referenced schemas`}>
-  {references.map((name) => <li><a href={`#schema-${name}`}><code>{name}</code></a></li>)}
-</ul>}
-<Code label={label} text={JSON.stringify(value, null, 2)} />
+
+{(media || references.length > 0) && <p class="schema-links">{media && <code>{media}</code>}{references.map((name) => <a href={`#schema-${name}`}><code>{name}</code></a>)}</p>}
+{!isLink && <Code label={label} text={JSON.stringify(value, null, 2)} />}

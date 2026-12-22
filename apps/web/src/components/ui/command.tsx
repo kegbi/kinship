@@ -1,5 +1,5 @@
 /**
- * shadcn/ui `command` (base-nova, cmdk), restyled over the Kinship tokens.
+ * shadcn/ui `command` (base-nova, cmdk), over the design system's tokens.
  *
  * Only the parts a surface renders are vendored: the root, the list, its
  * groups, and its items. `CommandInput` and `CommandDialog` are left out: the people palette owns its input (it moves
@@ -24,7 +24,7 @@ function Command({
   return (
     <CommandPrimitive
       data-slot="command"
-      className={cn("grid min-w-0 gap-(--space-3) outline-none", className)}
+      className={cn("grid min-w-0 outline-none", className)}
       {...props}
     />
   );
@@ -38,7 +38,7 @@ function CommandList({
     <CommandListPrimitive
       data-slot="command-list"
       className={cn(
-        "min-w-0 outline-none **:[[cmdk-list-sizer]]:grid **:[[cmdk-list-sizer]]:gap-(--space-1)",
+        "min-w-0 outline-none",
         className,
       )}
       {...props}
@@ -58,7 +58,7 @@ function CommandGroup({
     <CommandGroupPrimitive
       data-slot="command-group"
       className={cn(
-        "min-w-0 **:[[cmdk-group-heading]]:px-(--space-3) **:[[cmdk-group-heading]]:pt-(--space-2) **:[[cmdk-group-heading]]:pb-(--space-1) **:[[cmdk-group-heading]]:text-[.7rem] **:[[cmdk-group-heading]]:font-bold **:[[cmdk-group-heading]]:tracking-[.12em] **:[[cmdk-group-heading]]:text-muted-foreground **:[[cmdk-group-heading]]:uppercase **:[[cmdk-group-items]]:grid **:[[cmdk-group-items]]:gap-(--space-1)",
+        "min-w-0 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-3 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-[.8125rem] **:[[cmdk-group-heading]]:font-semibold **:[[cmdk-group-heading]]:text-muted-foreground",
         className,
       )}
       {...props}
@@ -74,7 +74,7 @@ function CommandItem({
     <CommandItemPrimitive
       data-slot="command-item"
       className={cn(
-        "grid min-h-13 min-w-0 cursor-pointer grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-(--space-3) rounded-(--radius-md) px-(--space-3) py-(--space-2) select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-55 data-[selected=true]:bg-muted",
+        "grid min-h-12 min-w-0 cursor-pointer grid-cols-[2.25rem_minmax(0,1fr)_auto] items-center gap-3 rounded-(--radius) px-3 py-1.5 select-none data-[selected=true]:bg-muted",
         className,
       )}
       {...props}

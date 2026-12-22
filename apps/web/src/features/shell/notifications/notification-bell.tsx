@@ -20,13 +20,13 @@
  */
 
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
-import { Bell } from "lucide-react";
 import {
   listNotifications,
   type NotificationsPage,
   saveMemberUiState,
 } from "../../../../../../packages/contracts/generated/auth-client.ts";
 import { Button } from "@/components/ui/button.tsx";
+import { Icon } from "@/components/ui/icon.tsx";
 import {
   Popover,
   PopoverContent,
@@ -38,11 +38,15 @@ import {
   settle,
   useLatestRequest,
 } from "../../../islands/core/index.ts";
+import { bellIcon } from "../../../lib/icons.ts";
+import { agoWords, dayOf, exactTime, sentence } from "../../../lib/when.ts";
+import type { TimePreferences } from "../../../lib/time-presentation.ts";
 import { resolveWorkspaceSession } from "../../../lib/workspace-context.ts";
 import {
   badgeText,
   bellLabel,
   initialNotifications,
+  MARKED,
   NOTIFICATION_REFRESH_MS,
   notificationsReducer,
   type NotificationsState,
@@ -51,15 +55,7 @@ import {
 
 export const NOTIFICATION_BELL_ISLAND = "notification-bell";
 
-const timeFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-/** The contract guarantees a valid instant, so it always formats. */
-function formatted(instant: string): string {
-  return timeFormat.format(new Date(instant));
-}
+const UTC: TimePreferences = { effectiveTimezone: "UTC", locale: "en-GB" };
 
 export interface NotificationBellProps {
   /** The page the static bell's count last read, shown until a new read. */
@@ -87,6 +83,7 @@ export function NotificationBell(props: NotificationBellProps) {
   const opensOnReady = useRef(props.openOnReady === true);
   // The workspace the session resolved to; every read and save names it.
   const workspaceId = useRef<string | undefined>(undefined);
+  const [preferences, setPreferences] = useState(UTC);
   const read = useLatestRequest();
   const title = useRef<HTMLHeadingElement>(null);
 
@@ -105,20 +102,21 @@ export function NotificationBell(props: NotificationBellProps) {
   };
 
   /** Resolves the workspace, then reads the first page. */
-  const begin = async (): Promise<void> => {
-    const session = await resolveWorkspaceSession();
-    if (session.status !== "ready") {
-      dispatch({
-        session: session.status === "access-lost" ? "gone" : "pending",
-        type: "session",
-      });
-      return;
-    }
-    const workspace = session.session.workspace.id;
-    workspaceId.current = workspace;
-    dispatch({ session: "ready", type: "session" });
-    await refresh();
-  };
+  const begin = () =>
+    resolveWorkspaceSession().then((session) => {
+      if (session.status !== "ready") {
+        dispatch({
+          session: session.status === "access-lost" ? "gone" : "pending",
+          type: "session",
+        });
+        return;
+      }
+      const workspace = session.session.workspace.id;
+      workspaceId.current = workspace;
+      setPreferences(session.session.preferences ?? UTC);
+      dispatch({ session: "ready", type: "session" });
+      return refresh();
+    });
   const first = useEffectEvent(() => begin());
   useEffect(() => {
     void first();
@@ -168,7 +166,7 @@ export function NotificationBell(props: NotificationBellProps) {
     if (answer.status !== "ready") {
       dispatch({
         detail: answer.problem?.detail ??
-          "Notifications could not be marked read. Try again.",
+          "They are still unread. Try again.",
         type: "mark-failed",
       });
       return;
@@ -180,76 +178,56 @@ export function NotificationBell(props: NotificationBellProps) {
 
   if (state.session === "gone") return null;
   const badge = badgeText(state.unreadCount);
+  const today = dayOf(new Date(), preferences.effectiveTimezone);
   return (
     <Popover onOpenChange={changeOpen} open={open}>
       <PopoverTrigger
         aria-label={bellLabel(state.unreadCount)}
-        className="notification-bell-button"
+        className="header-icon"
         disabled={state.session !== "ready"}
-        id="notification-bell-button"
         ref={trigger}
       >
-        <Bell aria-hidden="true" className="notification-bell-icon" />
-        <span className="desktop-action-label">Notifications</span>
+        <Icon path={bellIcon} />
         {badge
-          ? (
-            <span aria-hidden="true" className="notification-bell-badge">
-              {badge}
-            </span>
-          )
+          ? <span aria-hidden="true" className="unread-count">{badge}</span>
           : null}
       </PopoverTrigger>
-      <PopoverContent
-        className="notification-panel"
-        id="notification-panel"
-        initialFocus={title}
-      >
-        <div className="notification-panel-header">
-          <PopoverTitle
-            ref={title}
-            tabIndex={-1}
-          >
-            Notifications
-          </PopoverTitle>
-          <Button
-            disabled={state.marking || state.unreadCount === 0 ||
-              state.items.length === 0}
-            onClick={() => void markAllRead()}
-            type="button"
-            variant="outline"
-          >
-            Mark all read
-          </Button>
+      <PopoverContent className="notification-panel" initialFocus={title}>
+        <div className="section-head">
+          <PopoverTitle ref={title} tabIndex={-1}>Notifications</PopoverTitle>
+          {state.unreadCount > 0 && state.items.length > 0
+            ? (
+              <Button
+                disabled={state.marking}
+                onClick={() => void markAllRead()}
+                size="small"
+                variant="ghost"
+              >
+                Mark all read
+              </Button>
+            )
+            : null}
         </div>
         <p
-          aria-live="polite"
-          className="notification-panel-status"
+          className={state.notice === MARKED ? "sr-only" : "problem"}
+          hidden={!state.notice}
           role="status"
         >
-          {state.marking ? "Marking notifications read…" : state.notice}
+          {state.notice}
         </p>
         {state.status === "error"
           ? (
-            <div className="notification-panel-state" role="alert">
-              <p>Notifications could not be loaded.</p>
-              <Button
-                onClick={() => void refresh()}
-                type="button"
-                variant="outline"
-              >
+            <div className="form" role="alert">
+              <p className="quiet">Your notifications didn’t load.</p>
+              <Button onClick={() => void refresh()} variant="outline">
                 Try again
               </Button>
             </div>
           )
           : state.status !== "ready"
-          ? <p className="notification-panel-state">Loading notifications…</p>
+          ? <p className="quiet">Loading…</p>
           : state.items.length === 0
-          ? (
-            <p className="notification-panel-state">
-              No notifications yet. Delivered reminders and finished exports
-              appear here.
-            </p>
-          )
+          ? <p className="quiet">Nothing new.</p>
           : (
             <ul aria-label="Recent notifications" className="notification-list">
               {state.items.map((item) => {
@@ -263,10 +241,21 @@ export function NotificationBell(props: NotificationBellProps) {
                           : null}
                         {text.title}
                       </span>
-                      <span className="notification-detail">{text.detail}</span>
-                      <time dateTime={item.occurredAt}>
-                        {formatted(item.occurredAt)}
-                      </time>
+                      <span className="notification-detail">
+                        {text.detail} ·{" "}
+                        <time
+                          dateTime={item.occurredAt}
+                          title={exactTime(item.occurredAt, preferences)}
+                        >
+                          {sentence(agoWords(
+                            dayOf(
+                              item.occurredAt,
+                              preferences.effectiveTimezone,
+                            ),
+                            today,
+                          ))}
+                        </time>
+                      </span>
                     </a>
                   </li>
                 );

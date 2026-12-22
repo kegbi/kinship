@@ -5,6 +5,7 @@ import {
   jsonResponse,
   problemResponse,
   stubApi,
+  unreachable,
 } from "../../../testing/api.ts";
 import {
   deleteSelection,
@@ -32,31 +33,24 @@ describe("PEOPLE-009 selected deletion through canonical APIs", () => {
       "DELETE /api/v1/people/a": deleted("a"),
       "DELETE /api/v1/people/b": problemResponse(409),
     });
-    const progress: number[] = [];
     const pending = previewDeletionSelection(
       ["a", "b"],
       "workspace",
       new AbortController().signal,
-      (n) => progress.push(n),
     );
     expect(api.calls()).toEqual(["GET /api/v1/people/a/deletion-impact"]);
     held.resolve(snapshot("a"));
     const previews = await pending;
-    expect(progress).toEqual([1, 2]);
     expect(api.requests().every((request) => request.method === "GET")).toBe(
       true,
     );
     const answer = await deleteSelection(previews, "workspace");
-    expect(answer.summary).toEqual({
-      done: 1,
-      failed: 1,
-      skipped: 0,
-      unchanged: 0,
-    });
-    expect(answer.results[1]).toEqual({
-      personId: "b",
-      outcome: "failed",
-      code: "stale",
+    expect(answer).toEqual({
+      results: [
+        { personId: "a", outcome: "done" },
+        { personId: "b", outcome: "failed", code: "stale" },
+      ],
+      unsure: [],
     });
     expect(api.bodies().slice(-2)).toEqual(
       ["a", "b"].map((id) => ({
@@ -82,13 +76,27 @@ describe("PEOPLE-009 selected deletion through canonical APIs", () => {
       ["a", "b", "c"],
       "workspace",
       new AbortController().signal,
-      () => {},
     );
     expect((await deleteSelection(previews, "workspace")).results).toEqual([
       { personId: "a", outcome: "failed", code: "not_found" },
       { personId: "b", outcome: "failed", code: "unavailable" },
       { personId: "c", outcome: "done" },
     ]);
+  });
+
+  it("does not say that somebody stayed when no answer came", async () => {
+    stubApi({
+      "DELETE /api/v1/people/a": unreachable,
+      "DELETE /api/v1/people/b": deleted("b"),
+    });
+    const previews = ["a", "b"].map((id) => ({
+      impact: impact(id),
+      personId: id,
+    }));
+    expect(await deleteSelection(previews, "workspace")).toEqual({
+      results: [{ personId: "b", outcome: "done" }],
+      unsure: ["a"],
+    });
   });
 
   it("stops reading and writing after access is revoked", async () => {
@@ -101,24 +109,20 @@ describe("PEOPLE-009 selected deletion through canonical APIs", () => {
         ["a", "b", "c"],
         "workspace",
         new AbortController().signal,
-        () => {},
       );
-      expect((await deleteSelection(previews, "workspace")).summary).toEqual({
-        done: 0,
-        failed: 1,
-        skipped: 2,
-        unchanged: 0,
-      });
-      const answer = await deleteSelection(
-        ["d", "e"].map((id) => ({ personId: id, impact: impact(id) })),
-        "workspace",
-      );
-      expect(answer.summary).toEqual({
-        done: 0,
-        failed: 1,
-        skipped: 1,
-        unchanged: 0,
-      });
+      const outcomes = async (of: typeof previews) =>
+        (await deleteSelection(of, "workspace")).results
+          .map(({ outcome }) => outcome);
+      expect(await outcomes(previews)).toEqual([
+        "failed",
+        "skipped",
+        "skipped",
+      ]);
+      expect(
+        await outcomes(
+          ["d", "e"].map((id) => ({ personId: id, impact: impact(id) })),
+        ),
+      ).toEqual(["failed", "skipped"]);
       expect(api.requests()).toHaveLength(2);
     }
   });
@@ -131,7 +135,6 @@ describe("PEOPLE-009 selected deletion through canonical APIs", () => {
         ["a"],
         "workspace",
         abort.signal,
-        () => {},
       ),
     ).toEqual([]);
     const held = deferred<Response>();
@@ -143,9 +146,6 @@ describe("PEOPLE-009 selected deletion through canonical APIs", () => {
       ["a", "b"],
       "workspace",
       active.signal,
-      () => {
-        throw new Error("No stale progress");
-      },
     );
     active.abort();
     held.resolve(snapshot("a"));

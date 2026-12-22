@@ -1,181 +1,172 @@
 /**
- * The required legal review (GAP-033): the exact document version a member
- * must accept before entering the workspace, as one island over the page
- * `pages/app/compliance.astro` drew.
+ * The legal review (GAP-033): the document a member must accept before they go
+ * on, as one island over the page `pages/app/compliance.astro` drew.
  *
- * One read slot checks the requirements. Accept stays disabled until the
- * reader confirms reviewing this exact version; once accepted, or when an
- * acceptance is refused, the requirements are read again, and the review
- * continues to the protected path it was asked for once none remain.
- * Declining signs out and follows only the destination the server names.
+ * Accept waits for the tick. After an acceptance, and when the server says
+ * the document is no longer the current one, what is required is read again;
+ * once nothing is, the review goes on to the path it was asked for. "Not now"
+ * signs out and follows only the destination the server names.
  */
 
-import { useEffect, useEffectEvent, useReducer, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   acceptLegalDocument,
   getLegalRequirements,
+  type LegalDocument,
   signOut,
 } from "../../../../../packages/contracts/generated/auth-client.ts";
-import {
-  buttonVariants,
-  formActionsVariants,
-} from "@/components/ui/variants.ts";
-import {
-  mountIsland,
-  settle,
-  useLatestRequest,
-} from "../../islands/core/index.ts";
+import { Button } from "@/components/ui/button.tsx";
+import { Failed, Loading } from "@/components/ui/states.tsx";
+import { mountIsland, settle, useApi } from "../../islands/core/index.ts";
 import {
   clearSessionCache,
   readActiveWorkspace,
 } from "../../lib/workspace-context.ts";
 import { browserNavigate, type Navigate } from "../settings/shared/context.ts";
-import {
-  complianceReducer,
-  documentTitle,
-  initialCompliance,
-  safeNext,
-} from "./compliance.ts";
+import { useSettled } from "../settings/shared/hooks.ts";
+import { documentTitle, safeNext } from "./compliance.ts";
 
 export const COMPLIANCE_ISLAND = "compliance-review";
+
+/** Why a document is shown, when it follows one that was just answered. */
+interface Follows {
+  readonly why?: string;
+}
+
+function Review(
+  props: {
+    readonly document: LegalDocument;
+    readonly follows: Follows | undefined;
+    readonly navigate: Navigate;
+    readonly onAnswered: (follows: Follows) => void;
+  },
+) {
+  const { document, follows, navigate, onAnswered } = props;
+  const [ticked, setTicked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(follows?.why);
+  const title = useRef<HTMLHeadingElement>(null);
+
+  const takeFocus = useEffectEvent(() => {
+    if (follows) title.current?.focus();
+  });
+  useEffect(() => takeFocus(), []);
+
+  const accept = async () => {
+    setBusy(true);
+    setProblem(undefined);
+    const answer = await settle(() =>
+      acceptLegalDocument(document.id, readActiveWorkspace())
+    );
+    if (answer.status === "ready") return onAnswered({});
+    if (answer.problem?.status === 409) {
+      return onAnswered({
+        why: "There is a newer version. Please read this one.",
+      });
+    }
+    setBusy(false);
+    setProblem("That wasn’t saved. Try again.");
+  };
+
+  const leave = async () => {
+    setBusy(true);
+    setProblem(undefined);
+    const answer = await settle(() => signOut());
+    setBusy(false);
+    if (!answer.data) {
+      setProblem("That didn’t work, so you are still signed in. Try again.");
+      return;
+    }
+    clearSessionCache();
+    navigate(answer.data.next);
+  };
+
+  return (
+    <section className="legal-review">
+      {problem ? <p className="problem" role="alert">{problem}</p> : null}
+      <h2 ref={title} tabIndex={-1}>{documentTitle(document)}</h2>
+      <p className="quiet small">Version {document.version}</p>
+      <article className="legal-text" data-compliance-content="">
+        {document.content}
+      </article>
+      <label>
+        <input
+          checked={ticked}
+          onChange={(event) => setTicked(event.currentTarget.checked)}
+          type="checkbox"
+        />
+        I have read this and accept it
+      </label>
+      <div className="form-actions">
+        <Button disabled={!ticked || busy} onClick={() => void accept()}>
+          Accept and continue
+        </Button>
+        <Button disabled={busy} onClick={() => void leave()} variant="ghost">
+          Not now
+        </Button>
+      </div>
+      <p className="hint">“Not now” signs you out. Nothing is deleted.</p>
+    </section>
+  );
+}
 
 export function ComplianceReview(
   props: { readonly navigate: Navigate; readonly onSettled?: () => void },
 ) {
-  const [state, dispatch] = useReducer(complianceReducer, initialCompliance);
-  const request = useLatestRequest();
-  const accepting = useRef(false);
-  const settled = useRef(props.onSettled);
   const { navigate } = props;
+  const [read] = useState(() => () =>
+    getLegalRequirements(readActiveWorkspace())
+  );
+  const { data, reload, status } = useApi(read);
+  const [follows, setFollows] = useState<Follows>();
+  const document = data?.documents[0];
+  const done = data !== undefined && !document;
 
-  const refresh = async () => {
-    dispatch({ type: "checking" });
-    const answer = await request(() =>
-      getLegalRequirements(readActiveWorkspace())
-    );
-    if (!answer) return;
-    if (answer.status !== "ready" || !answer.data) {
-      dispatch({
-        message: "Required legal documents cannot be confirmed. Try again.",
-        type: "status",
-      });
-      return;
-    }
-    const next = answer.data.documents[0];
-    if (!next) {
-      navigate(safeNext(globalThis.location.search));
-      return;
-    }
-    dispatch({ document: next, type: "review" });
-  };
-
-  const first = useEffectEvent(refresh);
-  useEffect(() => {
-    void first().finally(() => {
-      settled.current?.();
-      settled.current = undefined;
-    });
-  }, []);
-
-  const accept = async () => {
-    const document = state.document;
-    if (accepting.current || !state.confirmed || !document) return;
-    accepting.current = true;
-    dispatch({ accepting: true, type: "accepting" });
-    const result = await settle(() =>
-      acceptLegalDocument(document.id, readActiveWorkspace())
-    );
-    if (result.status !== "ready") {
-      dispatch({
-        message: result.problem?.status === 409
-          ? "A newer version is required. Loading it now…"
-          : result.problem?.detail ??
-            "Acceptance could not be recorded. Try again.",
-        type: "status",
-      });
-    }
-    accepting.current = false;
-    dispatch({ accepting: false, type: "accepting" });
-    await refresh();
-  };
-
-  const decline = async () => {
-    if (state.declining) return;
-    dispatch({ declining: true, type: "declining" });
-    const result = await settle(() => signOut());
-    if (result.status !== "ready" || !result.data) {
-      dispatch({ type: "decline-failed" });
-      return;
-    }
-    dispatch({ declining: false, type: "declining" });
+  useSettled(status !== "loading", props.onSettled);
+  const goOn = useEffectEvent(() => {
+    // The session as the browser remembers it still asks for the review, and
+    // the next page would send the member back here.
     clearSessionCache();
-    navigate(result.data.next);
-  };
+    navigate(safeNext(globalThis.location.search));
+  });
+  useEffect(() => {
+    if (done) goOn();
+  }, [done]);
 
-  const { document } = state;
   return (
     <>
-      <p
-        aria-live="polite"
-        className="section-state"
-        data-compliance-state=""
-        role="status"
-      >
-        {state.status}
-      </p>
-      <section data-compliance-review="" hidden={!document}>
-        <p className="eyebrow" data-compliance-kind="">
-          {document ? "Required legal review" : ""}
-        </p>
-        <h1 data-compliance-title="">
-          {document ? documentTitle(document) : "Required legal review"}
-        </h1>
-        <p data-compliance-version="">
-          {document ? `Version ${document.version}` : ""}
-        </p>
-        <article className="legal-document" data-compliance-content="">
-          {document?.content}
-        </article>
-        <label className="checkbox-row">
-          <input
-            checked={state.confirmed}
-            data-compliance-confirm=""
-            onChange={(event) =>
-              dispatch({
-                confirmed: event.currentTarget.checked,
-                type: "confirm",
-              })}
-            type="checkbox"
-          />{" "}
-          I have reviewed and accept this exact version.
-        </label>
-        <div className={formActionsVariants()}>
-          <button
-            className={buttonVariants()}
-            data-compliance-accept=""
-            disabled={!state.confirmed || state.accepting}
-            onClick={() => void accept()}
-            type="button"
-          >
-            Accept and continue
-          </button>
-          <button
-            data-compliance-decline=""
-            disabled={state.declining}
-            onClick={() => void decline()}
-            type="button"
-          >
-            Not now
-          </button>
+      <header className="page-head">
+        <div>
+          <h1>Before you go on</h1>
+          {document ? <p>Please read this and accept it.</p> : null}
         </div>
-      </section>
+      </header>
+      {document
+        ? (
+          <Review
+            document={document}
+            follows={follows}
+            navigate={navigate}
+            onAnswered={(answered) => {
+              setFollows(answered);
+              reload();
+            }}
+          />
+        )
+        : status === "loading" || done
+        ? <Loading lines={6} />
+        : (
+          <Failed onRetry={reload}>
+            What you need to accept couldn’t be loaded.
+          </Failed>
+        )}
     </>
   );
 }
 
 /**
- * Mounts the review over the page `compliance.astro` drew and resolves,
- * once its first read has settled, with the function that unmounts it.
+ * Mounts the review over the page `compliance.astro` drew and resolves, once
+ * its first read has settled, with the function that unmounts it.
  */
 export function mountCompliance(
   root: ParentNode = document,

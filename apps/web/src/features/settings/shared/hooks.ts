@@ -1,26 +1,14 @@
 /**
- * Hooks every settings island shares (GAP-033).
+ * Hooks the settings islands share.
  *
  * `useUnsavedGuard` keeps a draft from being lost silently: while `dirty()`
  * answers true, leaving the page asks the browser's own question, and a
  * workspace switch asks `confirmMessage` first; a reader who accepts has the
  * draft discarded through `onDiscard` once the switch actually proceeds.
- *
- * `useHeldSubmit` is REL-041's early submission for an island: the form is
- * wired from its first render, so a native submission never falls through
- * to the browser, but its work waits until the surface is `ready`. A
- * submission made before then is replayed once, when the surface becomes
- * ready, unless `replay` is false, for a surface whose submission needs a
- * review the reader has not seen yet.
  */
 
-import {
-  type SyntheticEvent,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-} from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ApiCall, useApi } from "../../../islands/core/index.ts";
 import {
   WORKSPACE_CHANGE_REQUEST_EVENT,
   type WorkspaceChangeRequestDetail,
@@ -67,26 +55,65 @@ export function useUnsavedGuard(
   }, [confirmMessage]);
 }
 
-export function useHeldSubmit(
-  ready: boolean,
-  handler: (form: HTMLFormElement) => void,
-  options: { readonly replay?: boolean } = {},
-): (event: SyntheticEvent<HTMLFormElement>) => void {
-  const held = useRef<HTMLFormElement | undefined>(undefined);
-  const latest = useRef(handler);
-  useLayoutEffect(() => {
-    latest.current = handler;
-  });
-  const replay = options.replay !== false;
+/** Tells whoever mounted the island, once, that its first answer is in. */
+export function useSettled(
+  settled: boolean,
+  onSettled: (() => void) | undefined,
+): void {
+  const tell = useRef(onSettled);
   useEffect(() => {
-    const form = held.current;
-    if (!ready || !form) return;
-    held.current = undefined;
-    latest.current(form);
-  }, [ready]);
-  return (event) => {
-    event.preventDefault();
-    if (ready) latest.current(event.currentTarget);
-    else held.current = replay ? event.currentTarget : undefined;
-  };
+    if (!settled) return;
+    tell.current?.();
+    tell.current = undefined;
+  }, [settled]);
+}
+
+/**
+ * Goes to the control the address names (`#time-zone`): an island draws it
+ * too late for the browser to find it by itself.
+ */
+export function useAddressedControl(drawn: boolean): void {
+  useEffect(() => {
+    const id = globalThis.location.hash.slice(1);
+    const found = drawn && id ? document.getElementById(id) : null;
+    const control = found?.matches("fieldset")
+      ? found.querySelector<HTMLElement>("input:checked, input")
+      : found;
+    control?.focus();
+  }, [drawn]);
+}
+
+/**
+ * `useApi` for a list that is changed on the page: it goes on showing the last
+ * answer while it asks again.
+ */
+export function useKeptApi<T>(call: ApiCall<T>): ReturnType<typeof useApi<T>> {
+  const state = useApi(call);
+  const [kept, setKept] = useState<T | undefined>();
+  if (state.data !== undefined && state.data !== kept) setKept(state.data);
+  const data = state.data ?? kept;
+  return { ...state, ...(data === undefined ? {} : { data }) };
+}
+
+/**
+ * Keeps the focus in a list when the row that had it is gone, or has nothing
+ * to press any more: on the next row that has, or the last one before it.
+ * `otherwise` takes it when no row does. Whoever went on to something else
+ * while the answer was on its way is left there.
+ */
+export function focusRow(
+  list: HTMLElement | null | undefined,
+  index: number,
+  otherwise?: HTMLElement | null,
+): void {
+  const at = document.activeElement;
+  // On nothing, in the list, or still in the question that was answered.
+  const free = !at || at === document.body || list?.contains(at) ||
+    at.closest('[role="alertdialog"]');
+  if (!free) return;
+  const rows = [...list?.children ?? []];
+  const button = [...rows.slice(index), ...rows.slice(0, index).reverse()]
+    .map((row) => row.querySelector<HTMLElement>("button"))
+    .find((found) => found !== null);
+  (button ?? otherwise)?.focus();
 }

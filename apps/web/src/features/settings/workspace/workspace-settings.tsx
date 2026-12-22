@@ -1,132 +1,155 @@
 /**
- * The workspace's general settings form (GAP-033): its identity and the
- * defaults every member starts from, for the active workspace only. The
- * default currency is a choice among the supported codes; new debts and gifts
- * start in it unless the member chose their own (GIFTS-001).
+ * The workspace's name and what it starts its members with. New debts and
+ * gifts take its currency unless the member chose their own; reminders without
+ * a time of their own come at its time.
  */
 
 import {
   getWorkspaceSettings,
   updateWorkspaceSettings,
-  type WorkspaceSettings,
+  type WorkspaceSettings as Workspace,
 } from "../../../../../../packages/contracts/generated/auth-client.ts";
+import { TimezoneSelect } from "@/components/ui/timezone-select.tsx";
+import { mountIsland } from "../../../islands/core/index.ts";
+import { clearSessionCache } from "../../../lib/workspace-context.ts";
+import { CurrencyOptions } from "../form/currency-select.tsx";
+import { LanguageField } from "../form/language-field.tsx";
 import {
-  FieldError,
-  mountSettingsSurface,
+  Field,
+  type FieldsProps,
+  NO_SUCH_ZONE,
+  noted,
   SettingsForm,
 } from "../form/settings-form.tsx";
-import { CurrencyOptions } from "../form/currency-select.tsx";
-import { TimezoneSelect } from "@/components/ui/timezone-select.tsx";
-import { clearSessionCache } from "../../../lib/workspace-context.ts";
 
 export const WORKSPACE_SETTINGS_ISLAND = "settings-workspace";
 
-/** The settings as loaded, with the currencies the picker offers. */
-type Workspace = WorkspaceSettings & {
+const TAKEN = "Another workspace has this short name. Choose another one.";
+
+/** The settings as loaded, with the currencies on offer. */
+type WorkspaceValues = Workspace & {
   readonly currencyChoices: readonly string[];
 };
 
-/** What the form asks the server to save, as the fields hold it. */
-export function workspaceInput(
+function workspaceInput(
   form: HTMLFormElement,
 ): Parameters<typeof updateWorkspaceSettings>[0] {
   const data = new FormData(form);
   const text = (name: string) => (data.get(name) as string).trim();
   const slug = text("slug");
   const defaultTimezone = text("defaultTimezone");
-  const defaultCurrencyCode = text("defaultCurrencyCode").toUpperCase();
+  const defaultCurrencyCode = text("defaultCurrencyCode");
   return {
     name: text("name"),
     ...(slug ? { slug } : {}),
     defaultLocale: text("defaultLocale"),
     ...(defaultTimezone ? { defaultTimezone } : {}),
     ...(defaultCurrencyCode ? { defaultCurrencyCode } : {}),
-    defaultReminderTime: data.get("defaultReminderTime") as string,
+    defaultReminderTime: text("defaultReminderTime").slice(0, 5),
   };
 }
 
-export function WorkspaceSettingsForm(
-  props: { readonly onSettled?: () => void },
-) {
+function Fields({ errors, values }: FieldsProps<WorkspaceValues>) {
   return (
-    <SettingsForm<Workspace>
-      fieldErrors
-      fields={({ disabled, errors, values }) => (
-        <>
-          <label>
-            Workspace name<input
-              defaultValue={values?.name ?? ""}
-              disabled={disabled}
-              maxLength={200}
-              name="name"
-              required
-            />
-          </label>
-          <label>
-            Workspace slug<input
-              defaultValue={values?.slug ?? ""}
-              disabled={disabled}
-              maxLength={100}
-              name="slug"
-              pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
-            />
-          </label>
-          <label>
-            Default locale<input
-              defaultValue={values?.defaultLocale ?? ""}
-              disabled={disabled}
-              maxLength={35}
-              name="defaultLocale"
-              pattern="[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*"
-              required
-            />
-          </label>
-          <div className="grid content-start gap-(--space-1)">
-            <label htmlFor="workspace-timezone">Default time zone</label>
+    <>
+      <div className="form-line">
+        <Field error={errors.name} id="workspace-name" label="Name">
+          <input
+            autoComplete="off"
+            defaultValue={values.name}
+            maxLength={200}
+            name="name"
+            required
+            {...noted("workspace-name")}
+          />
+        </Field>
+        <Field
+          error={errors.slug}
+          hint="Small letters, numbers, and dashes."
+          id="short-name"
+          label="Short name"
+        >
+          <input
+            autoComplete="off"
+            defaultValue={values.slug ?? ""}
+            maxLength={100}
+            name="slug"
+            pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
+            title="Small letters, numbers, and dashes"
+            {...noted("short-name")}
+          />
+        </Field>
+      </div>
+      <section aria-labelledby="defaults" className="settings-group">
+        <h2 id="defaults">Defaults</h2>
+        <p className="hint">Members can choose their own in Preferences.</p>
+        <div className="form-line">
+          <LanguageField
+            error={errors.defaultLocale}
+            id="default-language"
+            name="defaultLocale"
+            value={values.defaultLocale}
+          />
+          <Field
+            error={errors.defaultTimezone}
+            hint="Leave it empty for UTC."
+            id="default-time-zone"
+            label="Time zone"
+          >
             <TimezoneSelect
-              id="workspace-timezone"
-              aria-describedby="default-timezone-error"
-              defaultValue={values?.defaultTimezone ?? ""}
-              disabled={disabled}
+              defaultValue={values.defaultTimezone ?? ""}
               name="defaultTimezone"
+              {...noted("default-time-zone")}
             />
-            <FieldError
-              errors={errors}
-              id="default-timezone-error"
-              name="defaultTimezone"
-            />
-          </div>
-          <label>
-            Default currency<select
-              aria-describedby="default-currency-error"
-              defaultValue={values?.defaultCurrencyCode ?? ""}
-              disabled={disabled}
+          </Field>
+        </div>
+        <div className="form-line">
+          <Field
+            error={errors.defaultCurrencyCode}
+            id="default-currency"
+            label="Currency"
+          >
+            <select
+              defaultValue={values.defaultCurrencyCode ?? ""}
               name="defaultCurrencyCode"
+              {...noted("default-currency")}
             >
               <CurrencyOptions
-                choices={values?.currencyChoices ?? []}
+                choices={values.currencyChoices}
                 empty="None (US dollars)"
-                value={values?.defaultCurrencyCode}
+                value={values.defaultCurrencyCode}
               />
             </select>
-            <FieldError
-              errors={errors}
-              id="default-currency-error"
-              name="defaultCurrencyCode"
-            />
-          </label>
-          <label>
-            Default reminder time<input
-              defaultValue={values?.defaultReminderTime ?? ""}
-              disabled={disabled}
+          </Field>
+          <Field
+            error={errors.defaultReminderTime}
+            hint="For every reminder without a time of its own."
+            id="default-reminder-time"
+            label="Reminder time"
+          >
+            <input
+              defaultValue={values.defaultReminderTime}
               name="defaultReminderTime"
               required
               type="time"
+              {...noted("default-reminder-time")}
             />
-          </label>
-        </>
-      )}
-      id="workspace-form"
+          </Field>
+        </div>
+      </section>
+    </>
+  );
+}
+
+export function WorkspaceSettings() {
+  return (
+    <SettingsForm<WorkspaceValues>
+      explain={({ code, errors }) => ({
+        ...(code === "workspace_slug_conflict" ? { slug: TAKEN } : {}),
+        ...(errors?.defaultTimezone ? { defaultTimezone: NO_SUCH_ZONE } : {}),
+      })}
+      fields={(fields) => <Fields {...fields} />}
+      lines={6}
       load={async (workspaceId) => {
         const loaded = await getWorkspaceSettings(workspaceId);
         return loaded.ok
@@ -139,31 +162,28 @@ export function WorkspaceSettingsForm(
           }
           : loaded;
       }}
-      loadFailed={(problem) =>
-        problem?.detail ?? "Workspace settings could not be loaded."}
-      loading="Loading workspace settings…"
-      // The session carries the workspace's name and, for a member without
-      // a time zone of their own, its default time zone (AUD-F3); the next
-      // page reads it again rather than patching who keeps which zone.
-      onSaved={() => clearSessionCache()}
-      onSettled={props.onSettled}
+      loadFailed="The workspace’s settings could not be loaded."
+      // The session carries the workspace's name and, for a member without a
+      // time zone of their own, its time zone; the next page reads it again.
+      onSaved={clearSessionCache}
       save={(form, workspaceId) =>
         updateWorkspaceSettings(workspaceInput(form), workspaceId)}
-      saveFailed="Workspace settings could not be saved."
-      saved="Workspace settings saved."
-      saving="Saving workspace settings…"
+      saveFailed="The workspace’s settings were not saved. Check your connection and try again."
     />
   );
 }
 
-/** Mounts the general settings form over the one `workspace.astro` drew. */
+/** Mounts the settings over the lines `workspace.astro` drew. */
 export function mountWorkspaceSettings(
   root: ParentNode = document,
-): Promise<() => void> {
-  return mountSettingsSurface(
-    root,
+): () => void {
+  const container = root.querySelector<HTMLElement>(
     "[data-settings-workspace]",
+  );
+  if (!container) return () => undefined;
+  return mountIsland(
+    container,
     WORKSPACE_SETTINGS_ISLAND,
-    (onSettled) => <WorkspaceSettingsForm onSettled={onSettled} />,
+    <WorkspaceSettings />,
   );
 }

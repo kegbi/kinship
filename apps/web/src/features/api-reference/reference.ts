@@ -1,10 +1,15 @@
 /** Build-time presentation of the generated bearer contract; never hydrated. */
 import external from "../../../../../packages/contracts/openapi/external.json";
+import {
+  type JsonSchema,
+  type SchemaField,
+  schemaFields,
+} from "./schema-fields.ts";
 
 export interface ReferenceOperation {
   readonly operationId: string;
   readonly description: string;
-  /** The grant the route admits a token with; absent when any token will do. */
+  /** What a token must allow; absent when any valid token will do. */
   readonly "x-kinship-token-scope"?: string;
   readonly parameters?: readonly {
     readonly name: string;
@@ -47,6 +52,42 @@ export const referenceOperations = Object.entries(paths).flatMap((
 );
 
 export const referenceSchemas = Object.entries(external.components.schemas);
+
+/** An operation's parameters in words, each with the place it is sent in. */
+export function parameterFields(
+  parameters: NonNullable<ReferenceOperation["parameters"]>,
+): readonly SchemaField[] {
+  return parameters.flatMap((
+    { description, in: place, name, required, schema },
+  ) =>
+    schemaFields({
+      $defs: external.components.schemas as unknown as Record<
+        string,
+        JsonSchema
+      >,
+      properties: {
+        [name]: { ...schema, ...(description ? { description } : {}) },
+      },
+      required: required ? [name] : [],
+    }).map((field) => ({ ...field, type: `${field.type} in the ${place}` }))
+  );
+}
+
+type Answer = ReferenceOperation["responses"][string];
+
+/** An operation's answers; statuses that are answered alike are one. */
+export function answerGroups(
+  responses: ReferenceOperation["responses"],
+): readonly { readonly answer: Answer; readonly statuses: string }[] {
+  const alike = new Map<string, { answer: Answer; statuses: string }>();
+  for (const [status, answer] of Object.entries(responses)) {
+    const key = JSON.stringify(answer);
+    const group = alike.get(key);
+    if (group) group.statuses += `, ${status}`;
+    else alike.set(key, { answer, statuses: status });
+  }
+  return [...alike.values()];
+}
 
 /** Links alongside exact JSON keep union refinements and parent fields intact. */
 export function referencedSchemas(value: object): readonly string[] {

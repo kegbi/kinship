@@ -1,17 +1,17 @@
 /**
- * A person's avatar (GAP-045): the one primitive the hero, the directory, the
- * people palette, and Quick capture draw a person with.
+ * A person's portrait (GAP-045): the one way every screen draws a person.
  *
- * It is Base UI's avatar: the image is loaded first and shown only once it
- * has loaded, so an image that is missing, quarantined, or otherwise refused
- * leaves the initials in place instead of a broken picture. The initials are
- * the caller's — they follow the name the member reads — and the colour is
- * the server's descriptor, with ink chosen for contrast. The avatar is
- * decoration beside a visible name, so it is hidden from assistive
- * technology and its image carries an empty `alt`.
+ * It is Base UI's avatar: the picture is loaded first and shown only once it
+ * has loaded, so one that is missing, quarantined, or otherwise refused
+ * leaves the initials in place instead of a broken picture. The initials
+ * follow the name the member reads, and the colour is the person's own. With
+ * a `ring` it also shows how much of the time until the next contact is left.
+ * A portrait is decoration beside a name and beside words that say the same as
+ * its ring, so it is hidden from assistive technology.
  */
 
 import { Avatar as AvatarPrimitive } from "@base-ui/react/avatar";
+import type { CSSProperties } from "react";
 import {
   avatarImageVariants,
   type AvatarVariantProps,
@@ -24,54 +24,32 @@ export interface AvatarDescriptor {
   readonly imageUrl?: string | undefined;
 }
 
-const DARK_INK = "#111111";
-const LIGHT_INK = "#ffffff";
-
-function channel(value: number): number {
-  const scaled = value / 255;
-  return scaled <= 0.03928 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
-}
-
-/** The ink, dark or light, that reads best on a `#rrggbb` colour. */
-export function readableInk(color: string): string {
-  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
-  if (!match) return LIGHT_INK;
-  const [red, green, blue] = match.slice(1).map((hex) => parseInt(hex, 16));
-  const luminance = 0.2126 * channel(red!) + 0.7152 * channel(green!) +
-    0.0722 * channel(blue!);
-  const onLight = 1.05 / (luminance + 0.05);
-  const onDark = (luminance + 0.05) / (0.0056 + 0.05);
-  return onDark > onLight ? DARK_INK : LIGHT_INK;
+/** The time until the next contact: `left` percent of it, or `late`. */
+export interface AvatarRing {
+  readonly late: boolean;
+  readonly left: number;
 }
 
 export interface AvatarProps extends AvatarVariantProps {
   readonly avatar?: AvatarDescriptor | undefined;
   readonly className?: string;
-  readonly id?: string;
-  /** What the avatar shows until, or instead of, the image. */
+  /** What the portrait shows until, or instead of, the picture. */
   readonly initials: string;
+  readonly ring?: AvatarRing | undefined;
 }
 
 export function Avatar(
-  { avatar, className, id, initials, size }: AvatarProps,
+  { avatar, className, initials, ring, size }: AvatarProps,
 ) {
-  return (
+  const colour = avatar
+    ? { "--person": avatar.color } as CSSProperties
+    : undefined;
+  const portrait = (
     <AvatarPrimitive.Root
       aria-hidden="true"
-      className={avatarVariants({
-        size,
-        ...(className ? { className } : {}),
-      })}
+      className={avatarVariants({ size, ...(className ? { className } : {}) })}
       data-slot="avatar"
-      {...(id ? { id } : {})}
-      {...(avatar
-        ? {
-          style: {
-            backgroundColor: avatar.color,
-            color: readableInk(avatar.color),
-          },
-        }
-        : {})}
+      {...(colour && !ring ? { style: colour } : {})}
     >
       {avatar?.imageUrl
         ? (
@@ -84,5 +62,16 @@ export function Avatar(
         : null}
       <AvatarPrimitive.Fallback>{initials}</AvatarPrimitive.Fallback>
     </AvatarPrimitive.Root>
+  );
+  if (!ring) return portrait;
+  return (
+    <span
+      aria-hidden="true"
+      className="avatar-ring"
+      style={{ ...colour, "--left": ring.left } as CSSProperties}
+      {...(ring.late ? { "data-late": "" } : {})}
+    >
+      {portrait}
+    </span>
   );
 }

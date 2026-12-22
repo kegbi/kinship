@@ -1,0 +1,19 @@
+---
+import type { SchemaField } from "../../features/api-reference/schema-fields.ts";
+
+interface Props {
+  readonly caption: string;
+  readonly fields: readonly SchemaField[];
+}
+const { caption, fields } = Astro.props;
+---
+
+<table>
+  <caption>{caption}</caption>
+  <tbody>
+    {fields.map(({ constraints, description, name, required, type, values }) => <tr>
+      <th scope="row"><code>{name}</code><small>{type}, {required ? "required" : "optional"}</small></th>
+      <td>{description && <p>{description}</p>}{values && <p>One of {values.map((value, index) => <>{index > 0 && ", "}<code>{value}</code></>)}</p>}{constraints.length > 0 && <small>{constraints.join("; ")}</small>}</td>
+    </tr>)}
+  </tbody>
+</table>

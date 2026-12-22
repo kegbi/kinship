@@ -1,33 +1,17 @@
 ---
+import Loading from "../../components/Loading.astro";
 import ApplicationLayout from "../../layouts/ApplicationLayout.astro";
-import "../../styles/page-general.css";
-import {
-  buttonVariants,
-  formActionsVariants,
-} from "../../components/ui/variants.ts";
+import "../../styles/legal.css";
 ---
 
-<ApplicationLayout current="today" description="Review and accept required legal document versions." pageId="compliance.accept" title="Required legal review — Kinship">
-  <main id="main-content" class="page-frame compliance-page" tabindex="-1" data-compliance-page>
-    <p data-compliance-state class="section-state" role="status" aria-live="polite">Checking required legal documents…</p>
-    <section data-compliance-review hidden>
-      <p data-compliance-kind class="eyebrow"></p>
-      <h1 data-compliance-title>Required legal review</h1>
-      <p data-compliance-version></p>
-      <article data-compliance-content class="legal-document"></article>
-      <label class="checkbox-row"><input data-compliance-confirm type="checkbox" /> I have reviewed and accept this exact version.</label>
-      <div class={formActionsVariants()}>
-        <button data-compliance-accept class={buttonVariants()} type="button" disabled>Accept and continue</button>
-        <button data-compliance-decline type="button">Not now</button>
-      </div>
-    </section>
+<ApplicationLayout description="What to read and accept before you go on." pageId="compliance.accept" title="Before you go on — Kinship">
+  <main id="main-content" class="page page-narrow" tabindex="-1" data-compliance-page>
+    <header class="page-head"><h1>Before you go on</h1></header>
+    <Loading lines={6} />
   </main>
 </ApplicationLayout>
 
 <script>
-  // The review is an island (`features/compliance/`, GAP-033) that takes
-  // over the page drawn above; Accept stays disabled until the reader
-  // confirms this exact version.
   import { mountCompliance } from "../../features/compliance/compliance.tsx";
   void mountCompliance();
 </script>

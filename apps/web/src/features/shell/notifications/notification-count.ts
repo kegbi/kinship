@@ -52,7 +52,7 @@ export function mountNotificationCount(
     "[data-notification-bell] button",
   );
   if (!button) return () => undefined;
-  const badge = button.querySelector<HTMLElement>(".notification-bell-badge");
+  const badge = button.querySelector<HTMLElement>(".unread-count");
   let page: NotificationsPage | undefined;
   let latest = 0;
   let handedOver = false;
@@ -95,8 +95,7 @@ export function mountNotificationCount(
       handedOver = false;
       poll();
       showToastOnce({
-        message:
-          "Notifications could not load. Check your connection and try again.",
+        message: "That didn’t load. Check your connection and try again.",
         tone: "error",
       });
     }

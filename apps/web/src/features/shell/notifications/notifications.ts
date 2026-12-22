@@ -19,6 +19,9 @@ export const NOTIFICATION_REFRESH_MS = 60_000;
 /** The unread count's bound: the server counts no further than 100. */
 const UNREAD_CAP = 100;
 
+/** What a saved mark says to a screen reader; the emptied bell says it to the eye. */
+export const MARKED = "All read.";
+
 /** The badge: nothing at zero, and 99+ once the count reaches its bound. */
 export function badgeText(unread: number): string {
   if (unread <= 0) return "";
@@ -47,11 +50,11 @@ export function notificationText(
     case "reminder-email-failed":
       return {
         detail: [item.title ?? "Reminder", person].filter(Boolean).join(" · "),
-        title: "A reminder email could not be delivered",
+        title: "A reminder email didn’t arrive",
       };
     case "export-ready":
       return {
-        detail: "Download it from Export before it expires.",
+        detail: "Download it before it expires.",
         title: "Your export is ready",
       };
     case "import-finished":
@@ -61,8 +64,8 @@ export function notificationText(
       };
     case "invitation-accepted":
       return {
-        detail: "A new member joined this workspace.",
-        title: "An invitation you sent was accepted",
+        detail: "They can use this workspace now.",
+        title: "Someone accepted your invitation",
       };
   }
 }
@@ -133,7 +136,7 @@ export function notificationsReducer(
           item.unread ? { ...item, unread: false } : item
         ),
         marking: false,
-        notice: "All notifications marked read.",
+        notice: MARKED,
         unreadCount: 0,
       };
     case "mark-failed":

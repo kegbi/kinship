@@ -1,55 +1,64 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { settlePersonWorkspace } from "./navigation.ts";
 
-/* Page object for the canonical person workspace, `/app/people/:personId`. */
+/* Page object for the page of one person, `/app/people/:personId`. */
 
-/** Opens the person menu with a click unless it is already open. */
-export async function openPersonMenu(page: Page): Promise<void> {
-  const toggle = page.getByRole("button", { name: "Open person menu" });
-  if (await toggle.getAttribute("aria-expanded") !== "true") {
-    await toggle.click();
-  }
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-}
-
-/** One person read with its rail, as the person page receives it (AUD-Q3). */
-export interface PersonRailAnswer {
-  readonly rail: Record<string, unknown>;
-  readonly summary?: { sectionCounts: { readonly id: string }[] };
-  readonly [field: string]: unknown;
-}
-
-/** The person read that carries each rail section's first page (AUD-Q3). */
-export function personRailRead(personId = "*"): string {
-  return `**/api/v1/people/${personId}?include=rail`;
-}
-
-/**
- * Rewrites the person page's composed read, which serves every rail
- * section's first page, so a spec can fail or fake one section where the page
- * now reads it. `rewrite` returns the body to answer, or `undefined` to pass
- * the upstream answer through. Returns the route's pattern for `unroute`.
- */
-export async function routePersonRail(
+/** Opens a person's page, at `section` if given, and waits for all of it. */
+export async function openPerson(
   page: Page,
-  rewrite: (answer: PersonRailAnswer) => PersonRailAnswer | undefined,
-  personId = "*",
-): Promise<string> {
-  const pattern = personRailRead(personId);
-  await page.route(pattern, async (route) => {
-    const upstream = await route.fetch();
-    if (!upstream.ok()) return route.fulfill({ response: upstream });
-    const answer = rewrite(await upstream.json() as PersonRailAnswer);
-    if (!answer) return route.fulfill({ response: upstream });
-    // The rewritten body differs from the upstream one, whose length and
-    // encoding headers would no longer describe it; a browser that honours a
-    // stale Content-Length (Linux WebKit, REL-039) would cut it short.
-    // Playwright sets the right length when those headers are left out.
-    const {
-      "content-encoding": _encoding,
-      "content-length": _length,
-      ...headers
-    } = upstream.headers();
-    await route.fulfill({ headers, json: answer, status: upstream.status() });
-  });
-  return pattern;
+  personId: string,
+  section?: string,
+): Promise<void> {
+  await page.goto(
+    `/app/people/${personId}${section ? `?section=${section}` : ""}`,
+  );
+  await settlePersonWorkspace(page);
+}
+
+/** Opens "More", the person's menu, unless it is open already. */
+export async function openPersonMenu(page: Page): Promise<Locator> {
+  const menu = page.getByRole("menu", { name: "More", exact: true });
+  if (!await menu.isVisible()) await page.locator("#person-more").click();
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** Opens "More" and chooses `item` in it. */
+export async function choosePersonAction(
+  page: Page,
+  item: string | RegExp,
+): Promise<void> {
+  const menu = await openPersonMenu(page);
+  await menu.getByRole("menuitem", { name: item }).click();
+}
+
+/** Opens "Add a detail", chooses `item`, and answers the dialog it opens. */
+export async function addPersonDetail(
+  page: Page,
+  item: string | RegExp,
+): Promise<Locator> {
+  // Held as long as people do: the menu is open before the button is let go.
+  await page.getByRole("button", { name: "Add a detail" })
+    .click({ delay: 120 });
+  await page.getByRole("menuitem", { name: item }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Opens the menu of one row, "More for …", and chooses `item` in it. */
+export async function chooseFor(
+  page: Page,
+  row: string,
+  item: string | RegExp,
+): Promise<void> {
+  await page.getByRole("button", { exact: true, name: `More for ${row}` })
+    .click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
+
+/** Saves an open dialog; it closes once the page shows what was saved. */
+export async function saveDialog(dialog: Locator): Promise<void> {
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toBeHidden();
 }

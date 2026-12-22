@@ -1,0 +1,18 @@
+---
+import { skeletonVariants } from "./ui/variants.ts";
+
+/**
+ * What stands where an island will draw, until it has something to show: the
+ * lines `components/ui/states.tsx` draws, so nothing moves when it takes over.
+ */
+interface Props {
+  readonly lines?: number;
+}
+
+const { lines = 3 } = Astro.props;
+const shapes = ["line", "line-80", "line-60"] as const;
+---
+
+<div class="skeleton-lines" role="status" aria-label="Loading">
+  {Array.from({ length: lines }, (_, index) => <span class={skeletonVariants({ shape: shapes[index % 3]! })} data-slot="skeleton"></span>)}
+</div>

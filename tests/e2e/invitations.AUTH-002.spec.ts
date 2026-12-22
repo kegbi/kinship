@@ -1,10 +1,12 @@
-import type { APIRequestContext, BrowserContext } from "@playwright/test";
+import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 import { expect, test } from "./support/test.ts";
 import { register } from "./support/api.ts";
 import { database, databaseSql, sqlLiteral } from "./support/database.ts";
 import { origin, password, sessionCookieName } from "./support/env.ts";
 import { mailText, mailToken } from "./support/mail.ts";
 import { expectAccessible } from "./support/page-checks.ts";
+import { answerQuestion } from "./support/questions.ts";
+import { openMemberPopover } from "./support/shell.ts";
 import { signIn } from "./support/sign-in.ts";
 
 async function registerAccount(
@@ -57,6 +59,20 @@ async function replacementInvitationLink(
   });
 }
 
+/** Invites `email` from the open members page; the dialog goes once sent. */
+async function invite(
+  page: Page,
+  email: string,
+  role: "Admin" | "Member" = "Member",
+): Promise<void> {
+  await page.getByRole("button", { name: "Invite someone" }).click();
+  const dialog = page.getByRole("dialog", { name: "Invite someone" });
+  await dialog.getByLabel("Email").fill(email);
+  await dialog.getByText(role, { exact: true }).click();
+  await dialog.getByRole("button", { name: "Send invitation" }).click();
+  await expect(dialog).toBeHidden();
+}
+
 async function cookieHeader(context: BrowserContext): Promise<string> {
   const cookie = (await context.cookies()).find((candidate) =>
     candidate.name === sessionCookieName
@@ -71,6 +87,7 @@ test(
   { annotation: { type: "flow", description: "AUTH-002" } },
   async ({ browser, browserName, context, page, request }) => {
     test.setTimeout(180_000);
+    page.setDefaultTimeout(15_000);
     const suffix = `${browserName}-${Date.now()}`;
     const ownerEmail = `owner-${suffix}@example.test`;
     const inviteeEmail = `invitee-${suffix}@example.test`;
@@ -87,31 +104,25 @@ test(
       "data-page-id",
       "settings.members",
     );
-    await expect(page.getByRole("heading", { level: 1, name: "Members" }))
-      .toBeVisible();
-    await expect(page.getByText(ownerEmail)).toBeVisible();
-    await expect(page.getByText("No pending invitations.")).toBeVisible();
+    await expect(page.getByRole("list", { name: "Members" }))
+      .toContainText(ownerEmail);
     await expectAccessible(page);
 
-    const email = page.getByLabel("Email address");
-    await email.click();
-    await email.fill(inviteeEmail);
-    await page.keyboard.press("Tab");
-    await expect(page.getByLabel("Role")).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "Send invitation" }))
-      .toBeFocused();
+    // By keyboard: the dialog opens on the address, and Enter sends it.
+    await page.getByRole("button", { name: "Invite someone" }).press("Enter");
+    await expect(page.getByLabel("Email")).toBeFocused();
+    await page.keyboard.type(inviteeEmail);
     await page.keyboard.press("Enter");
-    await expect(
-      page.getByRole("status").filter({ hasText: "Invitation sent" }),
-    ).toBeVisible();
-    await expect(page.getByText(inviteeEmail)).toBeVisible();
+    const invited = page.getByRole("list", { name: "Invited" })
+      .getByRole("listitem");
+    await expect(invited.filter({ hasText: inviteeEmail })).toBeVisible();
     const link = await invitationLink(request, inviteeEmail);
 
     await page.goto(link);
     await page.getByRole("button", { name: "Accept invitation" }).click();
-    await expect(page.getByRole("heading", { name: "Invitation unavailable" }))
-      .toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "This invitation can’t be used" }),
+    ).toBeVisible();
     await expect(page.getByText(/different email address/i)).toBeVisible();
 
     const inviteeContext = await browser.newContext({
@@ -121,12 +132,13 @@ test(
     try {
       const inviteePage = await inviteeContext.newPage();
       const invitationResponse = await inviteePage.goto(link);
-      expect(invitationResponse?.headers()["cache-control"]).toBe(
-        "private, no-store",
-      );
-      expect(invitationResponse?.headers()["referrer-policy"]).toBe(
-        "no-referrer",
-      );
+      // The gateway's headers; the development site has none.
+      if (process.env.E2E_DEV_SHELL !== "1") {
+        expect(invitationResponse?.headers()).toMatchObject({
+          "cache-control": "private, no-store",
+          "referrer-policy": "no-referrer",
+        });
+      }
       const rawToken = decodeURIComponent(
         new URL(link).pathname.split("/").at(-1)!,
       );
@@ -135,7 +147,7 @@ test(
         rawToken,
       );
       const signUpLink = inviteePage.getByRole("link", {
-        name: "Create an account, then return to this link",
+        name: "Create an account",
       });
       await expect(signUpLink).toHaveAttribute("href", "/auth/sign-up");
       await expectAccessible(inviteePage);
@@ -149,11 +161,10 @@ test(
       await expect(inviteePage.getByLabel("Workspace name")).toHaveCount(0);
       await inviteePage.getByLabel("First name").fill("New");
       await inviteePage.getByLabel(/Last name/).fill("Invitee");
-      await inviteePage.getByLabel("Email address").fill(inviteeEmail);
+      await inviteePage.getByLabel("Email").fill(inviteeEmail);
       await inviteePage.getByLabel("Password").fill(password);
-      await inviteePage.getByRole("button", {
-        name: "Create account and join",
-      }).click();
+      await inviteePage.getByRole("button", { name: "Create account" })
+        .click();
       await expect(inviteePage.getByText(/check your email/i)).toBeVisible();
       const verificationText = await mailText(
         request,
@@ -173,14 +184,13 @@ test(
       ).toBeVisible();
 
       await page.goto("/app/settings/members");
-      await expect(page.getByRole("heading", { level: 1, name: "Members" }))
-        .toBeVisible();
       const replacementResponse = page.waitForResponse((response) =>
         response.url().endsWith("/api/v1/workspace-invitations") &&
         response.request().method() === "POST"
       );
-      await page.getByLabel("Email address").fill(inviteeEmail);
-      await page.getByRole("button", { name: "Send invitation" }).click();
+      await page.getByRole("button", { name: `More for ${inviteeEmail}` })
+        .click();
+      await page.getByRole("menuitem", { name: "Send a new link" }).click();
       expect((await replacementResponse).status()).toBe(201);
       const replacementLink = await replacementInvitationLink(
         request,
@@ -196,11 +206,9 @@ test(
 
       await inviteeContext.clearCookies();
       await inviteePage.goto(replacementLink);
-      await inviteePage.getByRole("link", {
-        name: "Sign in as the invited person",
-      }).click();
+      await inviteePage.getByRole("link", { name: "Sign in" }).click();
       await expect(inviteePage).toHaveURL(/\/auth\/sign-in$/);
-      await inviteePage.getByLabel("Email address").fill(inviteeEmail);
+      await inviteePage.getByLabel("Email").fill(inviteeEmail);
       await inviteePage.getByLabel("Password").fill(password);
       await inviteePage.getByRole("button", { name: "Sign in" }).click();
       await expect(inviteePage).toHaveURL(/\/invite\/continue$/);
@@ -216,15 +224,13 @@ test(
           name: new RegExp(`Welcome to Owner ${browserName}`),
         }),
       ).toBeVisible();
-      await expect(inviteePage.getByText(/cannot be used again/i))
-        .toBeVisible();
       const ownerWorkspaceId = databaseWorkspaceId(ownerEmail);
       expect(
         await inviteePage.evaluate(() =>
           sessionStorage.getItem("kinship.active-workspace")
         ),
       ).toBe(ownerWorkspaceId);
-      await inviteePage.getByRole("link", { name: "Open workspace" }).click();
+      await inviteePage.getByRole("link", { name: "Open Kinship" }).click();
       await expect(inviteePage).toHaveURL(/\/app$/);
       await expect(inviteePage.locator("body")).toHaveAttribute(
         "data-page-id",
@@ -233,20 +239,17 @@ test(
       await expect(inviteePage.locator("[data-workspace-name]").first())
         .toContainText(`Owner ${suffix}`);
       await inviteePage.goto("/app/settings");
-      await expect(inviteePage.getByRole("heading", { name: "Settings" }))
+      const settings = inviteePage.getByRole("main");
+      await expect(settings.getByRole("link", { name: /^Profile/ }).first())
         .toBeVisible();
-      await expect(inviteePage.getByRole("heading", { name: "Members" }))
+      await expect(settings.getByRole("link", { name: /^Members/ }))
         .toHaveCount(0);
       await inviteePage.goto("/app/settings/members");
-      await expect(
-        inviteePage.getByRole("heading", {
-          name: "You don’t have access to Members",
-        }),
-      ).toBeVisible();
-      await expect(inviteePage.getByText("Invite a member")).toHaveCount(0);
-      await expect(inviteePage.getByText("Pending invitations")).toHaveCount(
-        0,
-      );
+      const denied = inviteePage.getByRole("heading", {
+        name: "You can’t open this page",
+      });
+      await expect(denied).toBeVisible();
+      await expect(inviteePage.getByText(ownerEmail)).toHaveCount(0);
       await inviteePage.goto(replacementLink);
       await expect(inviteePage.getByText(/already been used/i)).toBeVisible();
 
@@ -268,12 +271,7 @@ test(
       expect(alreadyMember.status()).toBe(409);
 
       await page.goto("/app/settings/members");
-      await page.getByLabel("Email address").fill(adminEmail);
-      await page.getByLabel("Role").selectOption("admin");
-      await page.getByRole("button", { name: "Send invitation" }).click();
-      await expect(
-        page.getByRole("status").filter({ hasText: "Invitation sent" }),
-      ).toBeVisible();
+      await invite(page, adminEmail, "Admin");
       const adminLink = await invitationLink(request, adminEmail);
       const adminContext = await browser.newContext({
         baseURL: origin,
@@ -301,7 +299,7 @@ test(
             sessionStorage.getItem("kinship.active-workspace")
           ),
         ).toBe(ownerWorkspaceId);
-        await adminPage.getByRole("link", { name: "Open workspace" }).click();
+        await adminPage.getByRole("link", { name: "Open Kinship" }).click();
         await expect(adminPage).toHaveURL(/\/app$/);
         await expect(adminPage.locator("[data-workspace-name]").first())
           .toContainText(`Owner ${suffix}`);
@@ -314,39 +312,30 @@ test(
         );
         await adminPage.goto("/app/settings/members");
         await expect(adminPage.getByText(ownerEmail)).toBeVisible();
-        const memberMenuToggle = adminPage.getByRole("button", {
-          name: "Open member menu",
-        });
-        await memberMenuToggle.click();
-        await expect(memberMenuToggle).toHaveAttribute("aria-expanded", "true");
-        await adminPage.getByLabel("Active workspace").selectOption(
+        await openMemberPopover(adminPage);
+        await adminPage.getByLabel("Switch workspace").selectOption(
           adminWorkspaceId,
         );
         await expect(
-          adminPage.getByRole("heading", {
-            name: "You don’t have access to Members",
-          }),
+          adminPage.getByRole("heading", { name: "You can’t open this page" }),
         ).toBeVisible();
         await expect(adminPage.getByText(ownerEmail)).toHaveCount(0);
-        await expect(adminPage.getByText("Invite a member")).toHaveCount(0);
       } finally {
         await adminContext.close();
       }
 
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/app/settings/members");
-      const send = page.getByRole("button", { name: "Send invitation" });
-      const box = await send.boundingBox();
+      await expect(page.getByRole("list", { name: "Members" }))
+        .toContainText(adminEmail);
+      const box = await page.getByRole("button", { name: "Invite someone" })
+        .boundingBox();
       expect(box?.width).toBeGreaterThanOrEqual(44);
       expect(box?.height).toBeGreaterThanOrEqual(44);
       await expectAccessible(page);
       await page.setViewportSize({ width: 1280, height: 900 });
 
-      await page.getByLabel("Email address").fill(raceEmail);
-      await page.getByRole("button", { name: "Send invitation" }).click();
-      await expect(
-        page.getByRole("status").filter({ hasText: "Invitation sent" }),
-      ).toBeVisible();
+      await invite(page, raceEmail);
       const raceLink = await invitationLink(request, raceEmail);
       const raceToken = decodeURIComponent(
         new URL(raceLink).pathname.split("/").at(-1)!,
@@ -389,11 +378,7 @@ test(
 
       for (const terminal of ["expired", "revoked"] as const) {
         const terminalEmail = `${terminal}-${suffix}@example.test`;
-        await page.getByLabel("Email address").fill(terminalEmail);
-        await page.getByRole("button", { name: "Send invitation" }).click();
-        await expect(
-          page.getByRole("status").filter({ hasText: "Invitation sent" }),
-        ).toBeVisible();
+        await invite(page, terminalEmail);
         const terminalLink = await invitationLink(request, terminalEmail);
         if (terminal === "expired") {
           databaseSql(
@@ -404,19 +389,14 @@ test(
         } else {
           // SECT-04: the pending row names who sent it and the role, and the
           // owner revokes it from the list.
-          const row = page.locator("#pending-list li").filter({
-            hasText: terminalEmail,
-          });
-          await expect(row).toContainText("Invited by Test Invitee");
-          await expect(row.locator(".role-badge")).toHaveText("member");
-          await row.getByRole("button", {
-            name: `Revoke invitation for ${terminalEmail}`,
-          }).click();
-          await expect(
-            page.getByRole("status").filter({
-              hasText: `Invitation for ${terminalEmail} revoked.`,
-            }),
-          ).toBeVisible();
+          const row = invited.filter({ hasText: terminalEmail });
+          await expect(row).toContainText("by Test Invitee");
+          await expect(row).toContainText("Member");
+          await row.getByRole("button", { name: `More for ${terminalEmail}` })
+            .click();
+          await page.getByRole("menuitem", { name: "Take the invitation back" })
+            .click();
+          await answerQuestion(page, "Take it back");
           await expect(row).toHaveCount(0);
         }
         const terminalContext = await browser.newContext({
@@ -426,8 +406,11 @@ test(
         try {
           const terminalPage = await terminalContext.newPage();
           await terminalPage.goto(terminalLink);
-          await expect(terminalPage.getByText(new RegExp(terminal)))
-            .toBeVisible();
+          await expect(
+            terminalPage.getByText(
+              terminal === "expired" ? /has expired/ : /was taken back/,
+            ),
+          ).toBeVisible();
         } finally {
           await terminalContext.close();
         }

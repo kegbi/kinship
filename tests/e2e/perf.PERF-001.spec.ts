@@ -407,10 +407,9 @@ test(
         "people.index",
         { timeout: profile.functionalCeilingsMs.interactivePage },
       );
-      await expect(page.locator("#people-directory-list > li")).toHaveCount(
-        20,
-        { timeout: profile.functionalCeilingsMs.interactivePage },
-      );
+      await expect(
+        page.getByRole("table").getByRole("cell").getByRole("link").first(),
+      ).toBeVisible({ timeout: profile.functionalCeilingsMs.interactivePage });
       expect(performance.now() - pageStartedAt).toBeLessThanOrEqual(
         profile.functionalCeilingsMs.interactivePage,
       );

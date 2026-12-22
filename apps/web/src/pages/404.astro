@@ -1,23 +1,16 @@
 ---
+import { buttonVariants } from "../components/ui/variants.ts";
 import PublicLayout from "../layouts/PublicLayout.astro";
 export const prerender = true;
 ---
 
 <PublicLayout
-  description="The requested page could not be found in Kinship."
+  description="There is no page at this address."
   noIndex={true}
-  title="Page not found — Kinship"
+  title="No page here — Kinship"
 >
-  <main id="main-content" class="not-found" tabindex="-1">
-    <p class="eyebrow">404 · Page not found</p>
-    <h1>This path doesn’t lead anywhere yet.</h1>
-    <p class="lede">
-      The page may have moved, or the address may be incomplete. You can return
-      to Kinship’s public home or read about what we are building.
-    </p>
-    <div class="not-found-actions">
-      <a class="button-link button-link-primary" href="/">Go home</a>
-      <a class="button-link" href="/features">Explore features</a>
-    </div>
+  <main id="main-content" class="page" tabindex="-1">
+    <header class="page-head"><h1>There is no page at this address.</h1></header>
+    <a class={buttonVariants()} href="/" tabindex="0">Back to the start</a>
   </main>
 </PublicLayout>

@@ -1,11 +1,14 @@
 /**
- * shadcn/ui `dialog` (base-nova, Base UI), restyled over the Kinship tokens.
- * The popup carries no built-in close icon: a Kinship dialog names its close
- * action in words through `DialogClose`. `DialogContent` can keep its portal
- * mounted, which upstream does not offer.
+ * shadcn/ui `dialog` (base-nova, Base UI), drawn with `.dialog` of parts.css:
+ * a card in the middle of a desktop, a sheet from the bottom of a phone. Base
+ * UI keeps the focus inside, closes on Escape or a press outside, and hands
+ * the focus back. A dialog closes in words or with the cross beside its title.
  */
 
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { closeIcon } from "../../lib/icons.ts";
+import { Icon } from "./icon.tsx";
+import { buttonVariants } from "./variants.ts";
 import { cn } from "@/lib/utils";
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
@@ -26,11 +29,8 @@ function DialogOverlay({
 }: DialogPrimitive.Backdrop.Props & { className?: string }) {
   return (
     <DialogPrimitive.Backdrop
+      className={cn("dialog-veil", className)}
       data-slot="dialog-overlay"
-      className={cn(
-        "fixed inset-0 isolate z-50 bg-[color-mix(in_srgb,var(--ink-1)_55%,transparent)]",
-        className,
-      )}
       {...props}
     />
   );
@@ -51,11 +51,8 @@ function DialogContent({
     <DialogPortal keepMounted={keepMounted}>
       <DialogOverlay />
       <DialogPrimitive.Popup
+        className={cn("dialog", className)}
         data-slot="dialog-content"
-        className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-[min(42rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 gap-(--space-3) overflow-auto rounded-(--radius-lg) border border-solid border-(--line-1) bg-popover p-(--space-5) text-popover-foreground shadow-(--shadow-2) outline-none",
-          className,
-        )}
         {...props}
       >
         {children}
@@ -70,10 +67,27 @@ function DialogTitle({
 }: DialogPrimitive.Title.Props & { className?: string }) {
   return (
     <DialogPrimitive.Title
+      className={cn("dialog-title", className)}
       data-slot="dialog-title"
-      className={cn("m-0 text-[1.15rem] leading-[1.3] font-bold", className)}
       {...props}
     />
+  );
+}
+
+/** The first line of a dialog: what it is for, and a cross that closes it. */
+function DialogHead(
+  props: { readonly closeLabel?: string; readonly title: React.ReactNode },
+) {
+  return (
+    <header className="dialog-head">
+      <DialogTitle>{props.title}</DialogTitle>
+      <DialogClose
+        aria-label={props.closeLabel ?? "Close"}
+        className={buttonVariants({ size: "icon", variant: "ghost" })}
+      >
+        <Icon path={closeIcon} />
+      </DialogClose>
+    </header>
   );
 }
 
@@ -83,8 +97,8 @@ function DialogDescription({
 }: DialogPrimitive.Description.Props & { className?: string }) {
   return (
     <DialogPrimitive.Description
+      className={cn("quiet", className)}
       data-slot="dialog-description"
-      className={cn("m-0", className)}
       {...props}
     />
   );
@@ -95,6 +109,7 @@ export {
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogHead,
   DialogOverlay,
   DialogPortal,
   DialogTitle,

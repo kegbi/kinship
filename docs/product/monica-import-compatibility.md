@@ -60,7 +60,7 @@ active workspace option, an available source catalog option, a newly named
 option, or explicit Unspecified. Names never imply gender. No destination
 options are required to choose Unspecified or create an option.
 
-Every Monica import also requires **Your timezone**. This saves only the
+Every Monica import also requires **Your time zone**. This saves only the
 importing member's personal timezone and schedules their imported reminders,
 including future replenishment. Other members keep their preferences. All
 currency, gender, timezone and contact-type selections are validated by the

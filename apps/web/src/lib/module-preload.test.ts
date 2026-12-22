@@ -5,7 +5,6 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   chunkGraph,
-  facadeChunk,
   modulePreload,
   type OutputEntry,
   pageScripts,
@@ -19,20 +18,17 @@ const bundle: Record<string, OutputEntry> = {
     type: "chunk",
     fileName: "_astro/page.A1.js",
     imports: ["_astro/shared.B2.js"],
-    facadeModuleId: "D:/repo/apps/web/src/pages/index.astro?astro&type=script",
   },
   "_astro/shared.B2.js": {
     type: "chunk",
     fileName: "_astro/shared.B2.js",
     imports: ["_astro/leaf.C3.js"],
-    facadeModuleId: null,
   },
   "_astro/leaf.C3.js": { type: "chunk", fileName: "_astro/leaf.C3.js" },
-  "_astro/hero.D4.js": {
+  "_astro/person.D4.js": {
     type: "chunk",
-    fileName: "_astro/hero.D4.js",
+    fileName: "_astro/person.D4.js",
     imports: ["_astro/react.E5.js", "_astro/leaf.C3.js"],
-    facadeModuleId: "D:\\repo\\apps\\web\\src\\islands\\person-hero\\mount.tsx",
   },
   "_astro/react.E5.js": { type: "chunk", fileName: "_astro/react.E5.js" },
   "_astro/site.F6.css": { type: "asset", fileName: "_astro/site.F6.css" },
@@ -50,21 +46,6 @@ const links = (...chunks: string[]) =>
   );
 
 describe("module preload graph (FER-02)", () => {
-  it("records each chunk's static imports and its facade module", () => {
-    const graph = chunkGraph(bundle);
-    expect([...graph.imports.keys()].sort()).toEqual([
-      "_astro/hero.D4.js",
-      "_astro/leaf.C3.js",
-      "_astro/page.A1.js",
-      "_astro/react.E5.js",
-      "_astro/shared.B2.js",
-    ]);
-    expect(graph.imports.get("_astro/leaf.C3.js")).toEqual([]);
-    expect(
-      graph.facades.get("D:/repo/apps/web/src/islands/person-hero/mount.tsx"),
-    ).toBe("_astro/hero.D4.js");
-  });
-
   it("reads a page's module scripts, once each, and nothing else", () => {
     const html = page(
       '<script>inline()</script><script src="/_astro/classic.Z9.js"></script>',
@@ -83,10 +64,10 @@ describe("module preload graph (FER-02)", () => {
 
   it("follows static imports transitively, entries first, each once", () => {
     const graph = chunkGraph(bundle);
-    expect(staticClosure(["_astro/page.A1.js", "_astro/hero.D4.js"], graph))
+    expect(staticClosure(["_astro/page.A1.js", "_astro/person.D4.js"], graph))
       .toEqual([
         "_astro/page.A1.js",
-        "_astro/hero.D4.js",
+        "_astro/person.D4.js",
         "_astro/shared.B2.js",
         "_astro/react.E5.js",
         "_astro/leaf.C3.js",
@@ -97,19 +78,6 @@ describe("module preload graph (FER-02)", () => {
   it("refuses a chunk the client bundle does not hold", () => {
     expect(() => staticClosure(["_astro/gone.X0.js"], chunkGraph(bundle)))
       .toThrow("_astro/gone.X0.js is not in the client bundle");
-  });
-
-  it("finds a dynamic entry by its source module", () => {
-    const graph = chunkGraph(bundle);
-    expect(facadeChunk(graph, "src/islands/person-hero/mount.tsx")).toBe(
-      "_astro/hero.D4.js",
-    );
-    expect(facadeChunk(graph, "./src/pages/index.astro")).toBe(
-      "_astro/page.A1.js",
-    );
-    expect(() => facadeChunk(graph, "src/islands/missing/mount.tsx")).toThrow(
-      "src/islands/missing/mount.tsx is the entry of 0 chunks, not one",
-    );
   });
 
   it("writes one link per missing chunk at the end of the head", () => {
@@ -147,17 +115,14 @@ describe("module preload pages (FER-02)", () => {
     return await readFile(new URL(path, root), "utf8");
   }
 
-  it("preloads every page's closure and a page's extra entries", async () => {
+  it("preloads the closure of every page's scripts, once", async () => {
     const root = await site({
       "index.html": page("", script("_astro/page.A1.js")),
       "features/index.html": page(""),
-      "internal/person/index.html": page("", script("_astro/page.A1.js")),
+      "internal/person/index.html": page("", script("_astro/person.D4.js")),
       "_astro/notes.txt": "not a page",
     });
-    const rewritten = await preloadPages(root, chunkGraph(bundle), {
-      "internal/person/index.html": ["src/islands/person-hero/mount.tsx"],
-    });
-    expect(rewritten).toBe(2);
+    expect(await preloadPages(root, chunkGraph(bundle))).toBe(2);
     expect(await built(root, "index.html")).toBe(
       page(
         links("_astro/page.A1.js", "_astro/shared.B2.js", "_astro/leaf.C3.js"),
@@ -167,26 +132,11 @@ describe("module preload pages (FER-02)", () => {
     expect(await built(root, "features/index.html")).toBe(page(""));
     expect(await built(root, "internal/person/index.html")).toBe(
       page(
-        links(
-          "_astro/page.A1.js",
-          "_astro/hero.D4.js",
-          "_astro/shared.B2.js",
-          "_astro/react.E5.js",
-          "_astro/leaf.C3.js",
-        ),
-        script("_astro/page.A1.js"),
+        links("_astro/person.D4.js", "_astro/react.E5.js", "_astro/leaf.C3.js"),
+        script("_astro/person.D4.js"),
       ),
     );
     expect(await preloadPages(root, chunkGraph(bundle))).toBe(0);
-  });
-
-  it("refuses extra entries for a page the build did not write", async () => {
-    const root = await site({ "index.html": page("") });
-    await expect(
-      preloadPages(root, chunkGraph(bundle), {
-        "internal/gone/index.html": ["src/islands/person-hero/mount.tsx"],
-      }),
-    ).rejects.toThrow("the build wrote no internal/gone/index.html");
   });
 });
 

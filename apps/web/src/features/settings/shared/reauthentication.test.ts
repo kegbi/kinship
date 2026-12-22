@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  confirmationRefusal,
   isReauthenticationRequired,
   REAUTHENTICATION_REQUIRED,
   sessionNeedsPassword,
@@ -44,5 +45,21 @@ describe("REL-137 step-up password", () => {
         undefined,
       ]
     ) expect(isReauthenticationRequired(problem)).toBe(false);
+  });
+
+  it("tells a wrong password from a missing one, and each refusal from the next", () => {
+    const code = REAUTHENTICATION_REQUIRED;
+    const said = [
+      confirmationRefusal({ code }, {}),
+      confirmationRefusal({ code }, { password: "wrong" }),
+      confirmationRefusal({ code: "confirmation_invalid" }, {}),
+      confirmationRefusal({ code: "stale_impact_preview" }, {}),
+      confirmationRefusal({ code: "authentication_rate_limited" }, {}),
+      confirmationRefusal(undefined, {}),
+    ];
+    expect(new Set(said).size).toBe(said.length);
+    const detail = "The last owner can’t leave.";
+    expect(confirmationRefusal({ code: "unheard_of", detail }, {}))
+      .toBe(detail);
   });
 });

@@ -4,10 +4,15 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { expectNoAxeViolations } from "../../../testing/a11y.ts";
 import {
+  type ApiRequest,
+  type ApiRoutes,
+  deferred,
   jsonResponse,
   problemResponse,
   stubApi,
+  unreachable,
 } from "../../../testing/api.ts";
 import { ids } from "../../../testing/fixtures.ts";
 import { renderIsland } from "../../../testing/render.tsx";
@@ -15,347 +20,265 @@ import { MergeDialog } from "./merge-dialog.tsx";
 import type { MergePerson } from "./merge-state.ts";
 
 const PEOPLE = "GET /api/v1/people";
-const MERGE = "POST /api/v1/people/:primaryId/merge";
 const PREVIEW = "GET /api/v1/people/:primaryId/merge-preview";
-/** A distinct revision per person, from the last digits of its identifier. */
-const revisionOf = (id: string) =>
-  `2026-09-27T10:${id.slice(-3, -1)}:0${id.slice(-1)}.000000Z`;
+const MERGE = "POST /api/v1/people/:primaryId/merge";
 
-/** The server's preview for whichever primary the request names. */
-function previewAnswer(
-  conflicts: readonly Record<string, string>[] = [],
-  conflictsDigest = "ab".repeat(32),
-) {
-  return (
-    request: {
-      readonly params: Readonly<Record<string, string>>;
-      readonly url: URL;
-    },
-  ) => {
-    const identity = (id: string, updatedAt: string) => ({
-      givenName: "Grace",
-      id,
-      isDeceased: false,
-      isPartial: false,
-      lifecycle: "active",
-      updatedAt,
-    });
-    const primary = request.params.primaryId!;
-    const duplicate = request.url.searchParams.get("duplicateId")!;
-    return jsonResponse({
-      conflicts,
-      conflictsDigest,
-      duplicate: identity(duplicate, revisionOf(duplicate)),
-      moves: 2,
-      primary: identity(primary, revisionOf(primary)),
-      status: "ready",
-    });
-  };
-}
-const anchor: MergePerson = {
-  familyName: "Hopper",
-  givenName: "Grace",
+const john: MergePerson = {
+  familyName: "Doe",
+  givenName: "John",
   id: ids.person,
-  middleName: "Brewster",
-  nickname: "Amazing",
+  nickname: "Johnny",
 };
-const other = (id: string, givenName = "Grace") => ({
-  familyName: "Hopper",
-  givenName,
-  id,
-  isPartial: false,
-  isStarred: false,
-  lifecycle: "active",
-  tagCount: 0,
-  tags: [],
-});
-const directory = (people: readonly unknown[]) =>
-  jsonResponse({ lifecycle: "active", people, status: "ready" });
+const twin: MergePerson = {
+  familyName: "Doe",
+  givenName: "John",
+  id: "00000000-0000-4000-8000-000000000201",
+};
+const birthday = {
+  discarded: "12 March",
+  fact: "birthday",
+  kept: "10 December",
+};
 
-async function open(
-  overrides: Partial<Parameters<typeof MergeDialog>[0]> = {},
-) {
+/** One revision per person, so a request shows whose it carries. */
+const revisionOf = (id: string, second = 0) =>
+  `2026-12-01T10:0${second}:${id.slice(-2)}.000000Z`;
+const identity = (id: string, second: number) => ({
+  givenName: "John",
+  id,
+  isDeceased: false,
+  isPartial: false,
+  lifecycle: "active",
+  updatedAt: revisionOf(id, second),
+});
+/** What the server says the merge that was asked about would do. */
+const preview = (
+  { conflicts = [], digest = "ab", second = 0 }: {
+    readonly conflicts?: readonly unknown[];
+    readonly digest?: string;
+    readonly second?: number;
+  } = {},
+) =>
+({ params, url }: ApiRequest) =>
+  jsonResponse({
+    conflicts,
+    conflictsDigest: digest.repeat(32),
+    duplicate: identity(url.searchParams.get("duplicateId")!, second),
+    moves: 12,
+    primary: identity(params.primaryId!, second),
+    status: "ready",
+  });
+const merged = jsonResponse({
+  duplicateId: twin.id,
+  moved: 12,
+  next: `/app/people/${ids.person}`,
+  person: identity(ids.person, 5),
+  status: "merged",
+});
+const people = (...found: readonly MergePerson[]) =>
+  jsonResponse({
+    lifecycle: "active",
+    people: found.map((person) => ({
+      ...person,
+      isPartial: false,
+      isStarred: false,
+      lifecycle: "active",
+      tagCount: 0,
+      tags: [],
+    })),
+    status: "ready",
+  });
+
+async function open(routes: ApiRoutes, other?: MergePerson) {
+  const api = stubApi(routes);
   const onCancel = vi.fn();
   const onMerged = vi.fn();
   await renderIsland(
     <MergeDialog
-      anchor={anchor}
+      anchor={john}
       finalFocus={createRef()}
-      nameOrder="family_given_nickname"
+      nameOrder="given_family_nickname"
       onCancel={onCancel}
       onMerged={onMerged}
+      other={other}
       roles={{ anchor: "this person", other: "chosen person" }}
       workspaceId={ids.workspace}
-      {...overrides}
     />,
   );
-  const dialog = within(
-    await screen.findByRole("dialog", { name: "Merge two people?" }),
-  );
-  return { dialog, onCancel, onMerged, user: userEvent.setup() };
+  const dialog = within(await screen.findByRole("dialog"));
+  const mergeButton = () =>
+    dialog.getByRole<HTMLButtonElement>("button", { name: "Merge" });
+  return {
+    api,
+    dialog,
+    mergeButton,
+    onCancel,
+    onMerged,
+    sent: () => api.requests().filter(({ method }) => method === "POST"),
+    user: userEvent.setup(),
+  };
 }
 
-describe("PEOPLE-008 merge dialog", () => {
-  it("searches for everyone else, says how many it found, and lets the member choose again", async () => {
-    const api = stubApi({
-      [PEOPLE]: [
-        problemResponse(503),
-        directory([
-          other("00000000-0000-4000-8000-000000000201"),
-          other("00000000-0000-4000-8000-000000000202", "Gracie"),
-        ]),
-      ],
-      [PREVIEW]: previewAnswer(),
+describe("PEOPLE-008 merging two people", () => {
+  it("offers whoever shares the first name, finds others as the name is typed, and lets the member choose again", async () => {
+    const { api, dialog, user } = await open({
+      [PEOPLE]: people(twin),
+      [PREVIEW]: preview(),
     });
-    const { dialog, user } = await open();
-    expect(dialog.getByText("Who else is Hopper Grace Brewster “Amazing”?"))
-      .toBeTruthy();
-    const search = dialog.getByLabelText("Find the person to merge with");
-    await user.type(search, "x");
-    await user.click(dialog.getByRole("button", { name: "Search" }));
-    await waitFor(() =>
-      expect(dialog.getByText("People could not be searched. Try again."))
-        .toBeTruthy()
-    );
+    const search = dialog.getByRole<HTMLInputElement>("searchbox", {
+      name: /^Who else is John Doe/,
+    });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    await dialog.findByRole("button", { name: "John Doe" });
     await user.clear(search);
-    await user.type(search, "{Enter}");
+    await user.type(search, "Joe");
+    const searched = () =>
+      api.requests().map(({ url }) => Object.fromEntries(url.searchParams));
     await waitFor(() =>
-      expect(dialog.getByText("2 people found.")).toBeTruthy()
+      expect(searched().at(-1)).toEqual(
+        { excludePersonId: ids.person, limit: "10", search: "Joe" },
+      )
     );
-    const searches = api.requests();
-    expect(searches[0]?.url.searchParams.get("search")).toBe("x");
-    expect(searches[1]?.url.searchParams.has("search")).toBe(false);
-    expect(searches[1]?.url.searchParams.get("limit")).toBe("10");
-    await user.click(
-      dialog.getByRole("button", { name: "Merge with Hopper Gracie" }),
+    expect(searched()[0]).toEqual(
+      { excludePersonId: ids.person, limit: "10", search: "John" },
     );
-    expect(
-      dialog.getByRole("radio", { name: "Keep Hopper Gracie (chosen person)" }),
-    )
-      .toHaveProperty("checked", false);
+    await expectNoAxeViolations();
+
+    await user.click(await dialog.findByRole("button", { name: "John Doe" }));
+    const stays = dialog.getByRole("radio", { name: /this person/ });
+    expect(stays).toHaveProperty("checked", true);
+    expect(document.activeElement).toBe(stays);
     await user.click(
       dialog.getByRole("button", { name: "Choose someone else" }),
     );
-    expect(dialog.getByLabelText("Find the person to merge with")).toBeTruthy();
-    expect(dialog.getByRole("button", { name: "Merge people" }))
-      .toHaveProperty("disabled", true);
+    expect(document.activeElement).toBe(dialog.getByRole("searchbox"));
   });
 
-  it("shows only the latest search and never submits before the other person is chosen", async () => {
-    let first!: (response: Response) => void;
-    const api = stubApi({
-      [PEOPLE]: [
-        () => new Promise<Response>((resolve) => (first = resolve)),
-        directory([other("00000000-0000-4000-8000-000000000205")]),
-      ],
+  it("says when nobody else has the name, and looks again when people did not load", async () => {
+    const { dialog, user } = await open({
+      [PEOPLE]: [unreachable, people()],
     });
-    const { dialog, user } = await open();
-    const search = dialog.getByLabelText("Find the person to merge with");
-    await user.type(search, "Gr{Enter}");
-    await user.type(search, "ace{Enter}");
-    await waitFor(() =>
-      expect(dialog.getByText("1 person found.")).toBeTruthy()
-    );
-    await act(async () => {
-      first(directory([]));
-      await Promise.resolve();
-    });
-    expect(dialog.getByText("1 person found.")).toBeTruthy();
-    const form = document.querySelector<HTMLFormElement>("#person-merge-form")!;
-    await act(async () => {
-      form.requestSubmit();
-      await Promise.resolve();
-    });
-    expect(api.requests().filter((entry) => entry.method === "POST"))
-      .toHaveLength(0);
+    await user.click(await dialog.findByRole("button", { name: "Try again" }));
+    expect((await dialog.findByText(/^Nobody else/)).role).toBe("status");
   });
 
-  it("previews the chosen primary, lists what is kept and discarded, and confirms against the preview's revisions", async () => {
-    const other = "00000000-0000-4000-8000-000000000203";
-    const api = stubApi({
-      [MERGE]: [
-        () => Promise.reject(new Error("offline")),
-        jsonResponse({
-          duplicateId: ids.person,
-          moved: 1,
-          next: `/app/people/${other}`,
-          person: {
-            givenName: "Grace",
-            id: other,
-            isDeceased: false,
-            isPartial: false,
-            lifecycle: "active",
-            updatedAt: "2026-09-27T12:00:00.000000Z",
-          },
-          status: "merged",
-        }),
-      ],
-      [PREVIEW]: previewAnswer([
-        { discarded: "12 March", fact: "birthday", kept: "10 December" },
-      ]),
-    });
-    const { dialog, onMerged, user } = await open({
-      other: { givenName: "Grace", id: other },
-      roles: { anchor: "added first", other: "added later" },
-    });
+  it("shows where the two differ and merges into whoever is chosen to stay, against what was shown", async () => {
+    const { api, dialog, mergeButton, onMerged, sent, user } = await open({
+      [MERGE]: merged,
+      [PREVIEW]: preview({ conflicts: [birthday] }),
+    }, twin);
     expect(dialog.queryByRole("button", { name: "Choose someone else" }))
       .toBeNull();
-    await waitFor(() =>
-      expect(
-        dialog.getByRole("list", { name: "What is kept and discarded" })
-          .textContent,
-      ).toBe("Birthday — Kept: 10 December, discarded: 12 March")
-    );
-    await user.click(
-      dialog.getByRole("radio", { name: "Keep Grace (added later)" }),
-    );
-    await waitFor(() =>
-      expect(dialog.getByText(/^2 records that name Hopper Grace/))
-        .toBeTruthy()
-    );
-    await user.click(dialog.getByRole("button", { name: "Merge people" }));
-    await waitFor(() =>
-      expect(dialog.getByText("Nothing was merged. Try again.")).toBeTruthy()
-    );
-    await user.click(dialog.getByRole("button", { name: "Merge people" }));
+    const row = await dialog.findByRole("listitem");
+    expect(row.textContent).toMatch(/Birthday.*10 December.*12 March/);
+    await expectNoAxeViolations();
+
+    await user.click(dialog.getByRole("radio", { name: /chosen person/ }));
+    await waitFor(() => expect(mergeButton().disabled).toBe(false));
+    await user.click(mergeButton());
     await waitFor(() => expect(onMerged).toHaveBeenCalledTimes(1));
-    const previews = api.requests().filter((entry) => entry.method === "GET");
-    expect(previews.map((entry) => entry.params.primaryId)).toEqual([
-      ids.person,
-      other,
-    ]);
-    const confirmed = {
-      confirmed: true,
-      conflictsDigest: "ab".repeat(32),
-      duplicateId: ids.person,
-      duplicateRevision: revisionOf(ids.person),
-      primaryRevision: revisionOf(other),
-    };
-    expect(api.bodies().filter(Boolean)).toEqual([confirmed, confirmed]);
+    expect(
+      api.requests().filter(({ method }) => method === "GET")
+        .map(({ params }) => params.primaryId),
+    ).toEqual([john.id, twin.id]);
+    expect(sent().map(({ body, params }) => ({ body, params }))).toEqual([{
+      body: {
+        confirmed: true,
+        conflictsDigest: "ab".repeat(32),
+        duplicateId: john.id,
+        duplicateRevision: revisionOf(john.id),
+        primaryRevision: revisionOf(twin.id),
+      },
+      params: { primaryId: twin.id },
+    }]);
   });
 
-  it("reads the preview again when the merge was out of date, shows the new conflicts, and confirms against them", async () => {
-    const other = "00000000-0000-4000-8000-000000000205";
-    const api = stubApi({
+  it("ignores an answer about the choice before", async () => {
+    const late = deferred<Response>();
+    const { dialog, mergeButton, sent, user } = await open({
+      [PREVIEW]: [late.promise, () => new Promise<Response>(() => undefined)],
+    }, twin);
+    await user.click(dialog.getByRole("radio", { name: /chosen person/ }));
+    await act(async () => {
+      late.resolve(jsonResponse({
+        conflicts: [birthday],
+        conflictsDigest: "ab".repeat(32),
+        duplicate: identity(twin.id, 0),
+        moves: 1,
+        primary: identity(john.id, 0),
+        status: "ready",
+      }));
+      await late.promise;
+    });
+    expect(dialog.queryByRole("listitem")).toBeNull();
+    expect(mergeButton().disabled).toBe(true);
+    await user.click(mergeButton());
+    expect(sent()).toEqual([]);
+  });
+
+  it("merges nothing when one of them changed, shows how they are now, and confirms against that", async () => {
+    const { dialog, mergeButton, onMerged, sent, user } = await open({
       [MERGE]: [
-        problemResponse(409, {
-          code: "merge_conflicts_changed",
-          detail:
-            "What this merge would discard changed since it was reviewed. Review it again before merging.",
-        }),
-        jsonResponse({
-          duplicateId: other,
-          moved: 2,
-          next: `/app/people/${ids.person}`,
-          person: {
-            givenName: "Grace",
-            id: ids.person,
-            isDeceased: false,
-            isPartial: false,
-            lifecycle: "active",
-            updatedAt: "2026-09-27T12:00:00.000000Z",
-          },
-          status: "merged",
-        }),
+        problemResponse(409, { code: "merge_conflicts_changed" }),
+        merged,
       ],
       [PREVIEW]: [
-        previewAnswer(),
-        previewAnswer(
-          [{ discarded: "12 March", fact: "birthday", kept: "10 December" }],
-          "cd".repeat(32),
-        ),
+        preview(),
+        preview({ conflicts: [birthday], digest: "cd", second: 7 }),
       ],
-    });
-    const { dialog, onMerged, user } = await open({
-      other: { givenName: "Grace", id: other },
-    });
-    await dialog.findByText(/^2 records that name/);
-    expect(dialog.queryByRole("list", { name: "What is kept and discarded" }))
-      .toBeNull();
-    await user.click(dialog.getByRole("button", { name: "Merge people" }));
-    await waitFor(() =>
-      expect(
-        dialog.getByRole("list", { name: "What is kept and discarded" })
-          .textContent,
-      ).toBe("Birthday — Kept: 10 December, discarded: 12 March")
-    );
-    expect(
-      dialog.getByText(
-        "What this merge would discard changed since it was reviewed. Review it again before merging.",
-      ),
-    ).toBeTruthy();
+    }, twin);
+    await waitFor(() => expect(mergeButton().disabled).toBe(false));
+    await user.click(mergeButton());
+    expect(await dialog.findByRole("alert")).toBeTruthy();
+    expect((await dialog.findByRole("listitem")).textContent)
+      .toContain("Birthday");
     expect(onMerged).not.toHaveBeenCalled();
-    await user.click(dialog.getByRole("button", { name: "Merge people" }));
+    await user.click(mergeButton());
     await waitFor(() => expect(onMerged).toHaveBeenCalledTimes(1));
-    expect(
-      api.bodies().filter(Boolean).map((body) =>
-        (body as { conflictsDigest: string }).conflictsDigest
-      ),
-    ).toEqual(["ab".repeat(32), "cd".repeat(32)]);
-    expect(api.requests().filter((entry) => entry.method === "GET"))
-      .toHaveLength(2);
+    expect(sent()[1]?.body).toMatchObject({
+      conflictsDigest: "cd".repeat(32),
+      duplicateRevision: revisionOf(twin.id, 7),
+      primaryRevision: revisionOf(john.id, 7),
+    });
   });
 
-  it("says why a preview was refused and offers no confirmation", async () => {
-    stubApi({
-      [PREVIEW]: problemResponse(409, {
-        code: "merge_both_members",
-        detail: "Both people are workspace members' own records.",
-      }),
-    });
-    const { dialog } = await open({
-      other: { givenName: "Grace", id: "00000000-0000-4000-8000-000000000206" },
-    });
-    await waitFor(() =>
-      expect(
-        dialog.getByText("Both people are workspace members' own records."),
-      )
-        .toBeTruthy()
-    );
-    expect(dialog.getByRole("button", { name: "Merge people" }))
-      .toHaveProperty("disabled", true);
+  it("says why two people cannot be merged", async () => {
+    const { dialog, mergeButton } = await open({
+      [PREVIEW]: problemResponse(409, { code: "merge_both_members" }),
+    }, twin);
+    expect(await dialog.findByRole("alert")).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(mergeButton().disabled).toBe(true);
   });
 
-  it("falls back to its own words when a preview could not be read at all", async () => {
-    stubApi({ [PREVIEW]: () => Promise.reject(new Error("offline")) });
-    const { dialog } = await open({
-      other: { givenName: "Grace", id: "00000000-0000-4000-8000-000000000207" },
-    });
-    await waitFor(() =>
-      expect(
-        dialog.getByText(
-          "What this merge would change could not be read. Try again.",
-        ),
-      ).toBeTruthy()
-    );
+  it("reads again what a merge would change when that did not load", async () => {
+    const { dialog, mergeButton, user } = await open({
+      [PREVIEW]: [problemResponse(503), preview()],
+    }, twin);
+    await user.click(await dialog.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(mergeButton().disabled).toBe(false));
   });
 
-  it("closes on Escape or Cancel merge, but not while the merge is in flight", async () => {
-    let release!: (response: Response) => void;
-    stubApi({
-      [MERGE]: () => new Promise<Response>((resolve) => (release = resolve)),
-      [PREVIEW]: previewAnswer(),
-    });
-    const { dialog, onCancel, user } = await open({
-      other: { givenName: "Grace", id: "00000000-0000-4000-8000-000000000204" },
-    });
-    await waitFor(() =>
-      expect(dialog.getByText(/^2 records that name/)).toBeTruthy()
-    );
+  it("closes on Escape and Cancel, but not while it is merging", async () => {
+    const answer = deferred<Response>();
+    const { dialog, mergeButton, onCancel, user } = await open({
+      [MERGE]: answer.promise,
+      [PREVIEW]: preview(),
+    }, twin);
+    await waitFor(() => expect(mergeButton().disabled).toBe(false));
     await user.keyboard("{Escape}");
     expect(onCancel).toHaveBeenCalledTimes(1);
-    await user.click(dialog.getByRole("button", { name: "Merge people" }));
-    expect(dialog.getByText("Merging…")).toBeTruthy();
+    await user.click(mergeButton());
     await user.keyboard("{Escape}");
+    await user.click(dialog.getByRole("button", { name: "Close" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
     await act(async () => {
-      release(problemResponse(409, { detail: "One of these people changed." }));
-      await Promise.resolve();
+      answer.resolve(problemResponse(409, { detail: "They are archived." }));
+      await answer.promise;
     });
-    await waitFor(() =>
-      expect(dialog.getByText("One of these people changed.")).toBeTruthy()
-    );
-    await user.click(dialog.getByRole("button", { name: "Cancel merge" }));
+    expect((await dialog.findByRole("alert")).textContent)
+      .toBe("They are archived.");
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(onCancel).toHaveBeenCalledTimes(2);
   });
 });

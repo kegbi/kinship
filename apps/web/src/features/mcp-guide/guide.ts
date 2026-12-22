@@ -1,42 +1,23 @@
 /**
  * Build-time presentation of the generated agent tool catalog (MCP-C3) for
- * the public MCP guide; never hydrated. Everything the guide says about a
- * tool — its grant, annotations, route, and input — is read from
+ * the public assistant guide; never hydrated. Everything the guide says about a
+ * tool — its permission, annotations, route, and input — is read from
  * `packages/contracts/mcp/tools.json`, so the page cannot drift from the
  * catalog the endpoint serves.
  */
 import catalog from "../../../../../packages/contracts/mcp/tools.json";
 import { referenceOperations } from "../api-reference/reference.ts";
 import {
+  type JsonSchema,
+  type SchemaField,
+  schemaFields,
+} from "../api-reference/schema-fields.ts";
+import {
   API_TOKEN_SCOPE_CHOICES,
   API_TOKEN_SCOPE_GROUPS,
-  type ScopeAccess,
   type ScopeCaution,
   scopeLabel,
 } from "../settings/api-access/api-access.ts";
-
-/** The subset of JSON Schema the catalog's input schemas use. */
-export interface JsonSchema {
-  readonly type?: string;
-  readonly description?: string;
-  readonly format?: string;
-  readonly pattern?: string;
-  readonly enum?: readonly unknown[];
-  readonly const?: unknown;
-  readonly default?: unknown;
-  readonly minLength?: number;
-  readonly maxLength?: number;
-  readonly minimum?: number;
-  readonly maximum?: number;
-  readonly minItems?: number;
-  readonly maxItems?: number;
-  readonly $ref?: string;
-  readonly $defs?: Readonly<Record<string, JsonSchema>>;
-  readonly anyOf?: readonly JsonSchema[];
-  readonly items?: JsonSchema;
-  readonly properties?: Readonly<Record<string, JsonSchema>>;
-  readonly required?: readonly string[];
-}
 
 export interface McpToolRoute {
   readonly operationId: string;
@@ -49,7 +30,7 @@ export interface McpTool {
   readonly area: string;
   readonly title: string;
   readonly description: string;
-  /** The grant a token needs to see and call the tool; `null` is any token. */
+  /** What a token must allow to see and call the tool; `null` is any token. */
   readonly scope: string | null;
   readonly annotations: {
     readonly readOnlyHint: boolean;
@@ -76,7 +57,7 @@ export interface McpCatalog {
 // `contracts:check`; its schemas are wider than this reader needs.
 export const mcpCatalog = catalog as unknown as McpCatalog;
 
-/** An annotation set in words, so nothing depends on colour. */
+/** What a tool does to the data, in words. */
 export interface ToolTraits {
   readonly destructive: boolean;
   readonly words: readonly string[];
@@ -109,116 +90,6 @@ export function operationLink(
     : undefined;
 }
 
-/** One input field as the reference table shows it. */
-export interface SchemaField {
-  readonly name: string;
-  readonly type: string;
-  readonly required: boolean;
-  readonly description?: string;
-  readonly values?: readonly string[];
-  readonly constraints: readonly string[];
-}
-
-type Definitions = Readonly<Record<string, JsonSchema>>;
-
-function resolved(node: JsonSchema, defs: Definitions): JsonSchema {
-  if (node.$ref === undefined) return node;
-  const { $ref, ...rest } = node;
-  return { ...defs[$ref.replace(/^#\/\$defs\//, "")], ...rest };
-}
-
-function typeOf(node: JsonSchema, defs: Definitions): string {
-  const schema = resolved(node, defs);
-  if (schema.const !== undefined) return JSON.stringify(schema.const);
-  if (schema.anyOf) {
-    return schema.anyOf.map((member) => typeOf(member, defs)).join(" or ");
-  }
-  if (schema.type === "array") {
-    return `array of ${typeOf(schema.items ?? {}, defs)}`;
-  }
-  if (schema.type === undefined) return "any";
-  return schema.format ? `${schema.type} (${schema.format})` : schema.type;
-}
-
-function range(
-  low: number | undefined,
-  high: number | undefined,
-  unit: string,
-): string | undefined {
-  const suffix = unit ? ` ${unit}` : "";
-  if (low !== undefined && high !== undefined) {
-    return unit ? `${low}–${high}${suffix}` : `from ${low} to ${high}`;
-  }
-  if (low !== undefined) return `at least ${low}${suffix}`;
-  if (high !== undefined) return `at most ${high}${suffix}`;
-  return undefined;
-}
-
-function constraintsOf(node: JsonSchema, defs: Definitions): string[] {
-  const schema = resolved(node, defs);
-  const constraints = [
-    range(
-      schema.minLength,
-      schema.maxLength,
-      schema.minLength === 1 && schema.maxLength === undefined
-        ? "character"
-        : "characters",
-    ),
-    range(schema.minimum, schema.maximum, ""),
-    range(schema.minItems, schema.maxItems, "items"),
-    schema.pattern !== undefined && schema.format === undefined
-      ? `matches ${schema.pattern}`
-      : undefined,
-    schema.default !== undefined
-      ? `default ${JSON.stringify(schema.default)}`
-      : undefined,
-  ].filter((constraint) => constraint !== undefined);
-  for (const member of schema.anyOf ?? []) {
-    constraints.push(...constraintsOf(member, defs));
-  }
-  return constraints;
-}
-
-function valuesOf(node: JsonSchema, defs: Definitions): string[] {
-  const schema = resolved(node, defs);
-  return [
-    ...(schema.enum ?? []).map(String),
-    ...(schema.anyOf ?? []).flatMap((member) => valuesOf(member, defs)),
-    ...(schema.items ? valuesOf(schema.items, defs) : []),
-  ];
-}
-
-function fieldsOf(
-  object: JsonSchema,
-  defs: Definitions,
-  prefix: string,
-): SchemaField[] {
-  const required = new Set(object.required ?? []);
-  return Object.entries(object.properties ?? {}).flatMap(([key, node]) => {
-    const schema = resolved(node, defs);
-    const values = valuesOf(schema, defs);
-    const field: SchemaField = {
-      constraints: constraintsOf(schema, defs),
-      name: `${prefix}${key}`,
-      required: required.has(key),
-      type: typeOf(schema, defs),
-      ...(schema.description === undefined
-        ? {}
-        : { description: schema.description }),
-      ...(values.length === 0 ? {} : { values }),
-    };
-    const items = schema.items && resolved(schema.items, defs);
-    return items?.type === "object"
-      ? [field, ...fieldsOf(items, defs, `${prefix}${key}[].`)]
-      : [field];
-  });
-}
-
-/** A tool's input fields, nested object members spelled `parent[].member`. */
-export function schemaFields(schema: JsonSchema): readonly SchemaField[] {
-  return fieldsOf(schema, schema.$defs ?? {}, "");
-}
-
 /** One tool as the reference renders it. */
 export interface GuideTool {
   readonly tool: McpTool;
@@ -233,6 +104,11 @@ export interface GuideArea {
   readonly tools: readonly GuideTool[];
 }
 
+/** An area is called what the settings call it, where a token is made. */
+const SETTINGS_TITLES = new Map<string, string>(
+  API_TOKEN_SCOPE_GROUPS.map(({ id, title }) => [id, title]),
+);
+
 /**
  * The catalog's tools by area, in the catalog's area order. A tool whose area
  * the catalog does not list still appears, under its area's id.
@@ -240,7 +116,10 @@ export interface GuideArea {
 export function guideAreas(
   source: McpCatalog = mcpCatalog,
 ): readonly GuideArea[] {
-  const known = source.areas.map(({ id, title }) => ({ id, title }));
+  const known = source.areas.map(({ id, title }) => ({
+    id,
+    title: SETTINGS_TITLES.get(id) ?? title,
+  }));
   const extra = [...new Set(source.tools.map(({ area }) => area))]
     .filter((id) => !known.some((area) => area.id === id))
     .map((id) => ({ id, title: id }));
@@ -272,11 +151,10 @@ export function retryKeyTools(
   ).map(({ tool }) => tool.name);
 }
 
-/** A grant and the tools it unlocks, grouped by catalog area. */
+/** A permission and the tools it unlocks, grouped by catalog area. */
 export interface GrantRow {
   readonly scope: string | null;
   readonly label: string;
-  readonly access: ScopeAccess | "any";
   readonly caution?: ScopeCaution;
   readonly areas: readonly {
     readonly id: string;
@@ -295,9 +173,9 @@ export interface GrantSection {
 }
 
 /**
- * Every grant the token form offers, by the form's areas, with the tools each
- * one unlocks; first the tools any token may call, and last any grant a tool
- * needs that the form does not describe.
+ * Every permission a token can have, by the settings' areas, with the tools
+ * each one unlocks; first the tools any token may call, and last whatever a
+ * tool needs that the settings do not describe.
  */
 export function grantSections(
   source: McpCatalog = mcpCatalog,
@@ -331,25 +209,23 @@ export function grantSections(
     { id, title },
   ) => ({
     grants: API_TOKEN_SCOPE_CHOICES.filter(({ group }) => group === id).map((
-      { scope, label, access, caution },
-    ) => row(scope, { access, label, ...(caution ? { caution } : {}) })),
+      { scope, label, caution },
+    ) => row(scope, { label, ...(caution ? { caution } : {}) })),
     id,
     title,
   }));
   if (source.tools.some(({ scope }) => scope === null)) {
     sections.unshift({
-      grants: [row(null, { access: "any", label: "Any valid token" })],
+      grants: [row(null, { label: "Any valid token" })],
       id: "any",
-      title: "No grant needed",
+      title: "No permission needed",
     });
   }
   if (unknown.length > 0) {
     sections.push({
-      grants: unknown.map((scope) =>
-        row(scope, { access: "unknown", label: scopeLabel(scope) })
-      ),
+      grants: unknown.map((scope) => row(scope, { label: scopeLabel(scope) })),
       id: "other",
-      title: "Other grants",
+      title: "Others",
     });
   }
   return sections;

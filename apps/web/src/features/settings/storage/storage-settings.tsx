@@ -1,252 +1,200 @@
 /**
- * The storage settings page (GAP-033): workspace file usage, limits, object
- * state, provider health, and a bounded metadata lookup.
- *
- * One read slot owns the diagnostics, so a lookup replaces an earlier read
- * and only the latest answer lands. The lookup form is wired from its first
- * render; a lookup submitted before the first read has landed is held, never
- * submitted natively (REL-041), and run once it has, so the first read does
- * not supersede it.
+ * Storage: how many files there are and how much room they take, what is
+ * wrong with some of them when something is, and a field that finds one by its
+ * name or by the person it belongs to.
  */
 
-import { useEffect, useEffectEvent, useReducer, useRef } from "react";
-import { getStorageSettings } from "../../../../../../packages/contracts/generated/auth-client.ts";
-import { buttonVariants } from "@/components/ui/variants.ts";
-import { useLatestRequest } from "../../../islands/core/index.ts";
-import { mountSettingsSurface } from "../form/settings-form.tsx";
-import { managesWorkspace, resolveSettingsContext } from "../shared/context.ts";
-import { useHeldSubmit } from "../shared/hooks.ts";
+import { useCallback, useEffect, useId, useState } from "react";
 import {
-  fileDetails,
+  getStorageSettings,
+  type StorageFileLookupItem,
+} from "../../../../../../packages/contracts/generated/auth-client.ts";
+import { Icon } from "@/components/ui/icon.tsx";
+import { Failed, Loading } from "@/components/ui/states.tsx";
+import {
+  mountIsland,
+  useApi,
+  useLatestRequest,
+  useMember,
+} from "../../../islands/core/index.ts";
+import { searchIcon } from "../../../lib/icons.ts";
+import type { Member } from "../../../lib/member.ts";
+import { Ago } from "../ago.tsx";
+import {
+  FILE_STATE,
+  fileCount,
   formatBytes,
-  initialStorage,
-  providerHealth,
-  storageReducer,
+  storageProblems,
 } from "./storage-settings.ts";
 
 export const STORAGE_SETTINGS_ISLAND = "settings-storage";
+const TYPING_MS = 200;
+/** The most files one search answers with. */
+const FOUND_AT_MOST = 20;
 
-export function StorageSettingsPage(
-  props: { readonly onSettled?: () => void },
-) {
-  const [state, dispatch] = useReducer(storageReducer, initialStorage);
-  const request = useLatestRequest();
-  const workspace = useRef<string | undefined>(undefined);
-  const settled = useRef(props.onSettled);
+export function StorageSettingsPage() {
+  const member = useMember();
+  if (member === "failed") return <Failed>This page didn’t load.</Failed>;
+  return member ? <Storage member={member} /> : <Loading />;
+}
 
-  const load = async (query?: string) => {
-    const workspaceId = workspace.current!;
-    dispatch({ query, type: "loading" });
-    const answer = await request(() => getStorageSettings(query, workspaceId));
-    if (!answer) return;
-    if (answer.status === "ready" && answer.data) {
-      dispatch({ settings: answer.data, type: "loaded" });
-    } else if (answer.problem?.status === 403) {
-      dispatch({ type: "forbidden" });
-    } else dispatch({ type: "failed" });
-  };
-
-  const start = async () => {
-    const context = await resolveSettingsContext();
-    if (!context) {
-      dispatch({ type: "no-session" });
-      return;
-    }
-    if (!managesWorkspace(context.role)) {
-      dispatch({ type: "forbidden" });
-      return;
-    }
-    workspace.current = context.workspaceId;
-    await load();
-  };
-  const first = useEffectEvent(start);
-  useEffect(() => {
-    void first().finally(() => {
-      settled.current?.();
-      settled.current = undefined;
-    });
-  }, []);
-
-  const search = (form: HTMLFormElement) => {
-    const query = new FormData(form).get("query")?.toString().trim();
-    if (!query) {
-      dispatch({
-        message: "Enter a file ID, filename, title, or person name.",
-        type: "search-status",
-      });
-      return;
-    }
-    void load(query);
-  };
-  const submit = useHeldSubmit(state.phase === "ready", search);
-
-  const retry = () => {
-    if (state.phase === "no-session") void start();
-    else void load(state.query);
-  };
-
-  const { settings } = state;
-  const usage = settings?.usage;
+function Storage({ member }: { readonly member: Member }) {
+  const { locale, workspaceId } = member;
+  const read = useApi(
+    useCallback(() => getStorageSettings(undefined, workspaceId), [
+      workspaceId,
+    ]),
+  );
+  if (read.status === "loading" || read.status === "idle") return <Loading />;
+  if (!read.data) {
+    return (
+      <Failed onRetry={read.reload}>
+        How much is stored didn’t load.
+      </Failed>
+    );
+  }
+  const { maximumUploadBytes, usage } = read.data;
+  const problems = storageProblems(read.data);
   return (
     <>
-      <p
-        aria-live="polite"
-        className="storage-page-state"
-        data-storage-state=""
-        role="status"
-      >
-        {state.status}
-      </p>
-      <button
-        className={buttonVariants({ variant: "outline" })}
-        data-storage-retry=""
-        hidden={!state.retry}
-        onClick={retry}
-        type="button"
-      >
-        Retry
-      </button>
-
-      <div className="storage-settings-sections">
-        <section
-          aria-labelledby="storage-usage-heading"
-          className="storage-settings-section"
-          id="usage-and-limits"
-        >
-          <header>
-            <p className="scope-label">Usage and limits</p>
-            <h2 id="storage-usage-heading">Workspace usage</h2>
-          </header>
-          <dl className="storage-metrics">
-            <Metric hook="data-storage-total-files" term="Files">
-              {usage ? String(usage.totalFiles) : ""}
-            </Metric>
-            <Metric hook="data-storage-total-bytes" term="Stored bytes">
-              {usage ? formatBytes(usage.totalBytes) : ""}
-            </Metric>
-            <Metric hook="data-storage-limit" term="Maximum upload">
-              {settings ? formatBytes(settings.maximumUploadBytes) : ""}
-            </Metric>
-          </dl>
-        </section>
-
-        <section
-          aria-labelledby="object-state-heading"
-          className="storage-settings-section"
-          id="object-state"
-        >
-          <header>
-            <p className="scope-label">Object state</p>
-            <h2 id="object-state-heading">Provider and metadata</h2>
-          </header>
-          <dl className="storage-object-state">
-            <Metric hook="data-storage-available" term="Available">
-              {usage ? String(usage.available) : ""}
-            </Metric>
-            <Metric hook="data-storage-missing" term="Missing">
-              {usage ? String(usage.missing) : ""}
-            </Metric>
-            <Metric hook="data-storage-processing" term="Processing">
-              {usage ? String(usage.processing) : ""}
-            </Metric>
-            <Metric hook="data-storage-quarantined" term="Quarantined">
-              {usage ? String(usage.quarantined) : ""}
-            </Metric>
-            <Metric hook="data-storage-provider" term="Provider">
-              {settings?.provider.name ?? ""}
-            </Metric>
-            <Metric hook="data-storage-bucket" term="Bucket">
-              {settings?.provider.bucket ?? ""}
-            </Metric>
-            <Metric hook="data-storage-health" term="Provider health">
-              {settings ? providerHealth(settings.provider.health) : ""}
-            </Metric>
-          </dl>
-        </section>
-
-        <section
-          aria-labelledby="file-lookup-heading"
-          className="storage-settings-section"
-          id="file-lookup"
-        >
-          <header>
-            <p className="scope-label">File lookup</p>
-            <h2 id="file-lookup-heading">Metadata lookup</h2>
-          </header>
-          {state.phase === "forbidden" ? null : (
-            <form
-              className="storage-search-form"
-              data-storage-search=""
-              method="post"
-              onSubmit={submit}
-            >
-              <label htmlFor="storage-query">
-                File ID, filename, title, or person
-              </label>
-              <div>
-                <input
-                  autoComplete="off"
-                  id="storage-query"
-                  maxLength={100}
-                  name="query"
-                  required
-                  type="search"
-                />
-                <button type="submit">Search</button>
-              </div>
-            </form>
+      <section className="section" id="usage-and-limits">
+        {usage.totalFiles === 0
+          ? (
+            <p>
+              No photos or files yet. You add them on someone’s page, up to{" "}
+              {formatBytes(maximumUploadBytes, locale)} each.
+            </p>
+          )
+          : (
+            <p>
+              <b>
+                {fileCount(usage.totalFiles)},{" "}
+                {formatBytes(usage.totalBytes, locale)} in all
+              </b>
+              . Each can be up to {formatBytes(maximumUploadBytes, locale)}.
+            </p>
           )}
-          <p
-            aria-live="polite"
-            className="section-state"
-            data-storage-search-state=""
-            role="status"
-          >
-            {state.searchStatus}
-          </p>
-          <ul
-            aria-label="File metadata results"
-            className="storage-results"
-            data-storage-results=""
-          >
-            {settings?.files.map((file) => (
-              <li key={file.fileId}>
-                <strong>{file.title}</strong>
-                <span>{file.filename}</span>
-                <small>{fileDetails(file)}</small>
-                <code>{file.fileId}</code>
+      </section>
+      {problems.length === 0
+        ? null
+        : (
+          <ul className="rows section" id="object-state">
+            {problems.map((problem) => (
+              <li key={problem.title}>
+                <div className="row-main">
+                  <p className="row-title">{problem.title}</p>
+                  <p className="row-note">{problem.note}</p>
+                </div>
               </li>
             ))}
           </ul>
-        </section>
-      </div>
+        )}
+      {usage.totalFiles === 0 ? null : <FindFile member={member} />}
     </>
   );
 }
 
-function Metric(
+function FindFile({ member }: { readonly member: Member }) {
+  const { workspaceId } = member;
+  const id = useId();
+  const request = useLatestRequest();
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<
+    readonly StorageFileLookupItem[] | "failed" | undefined
+  >(undefined);
+  const wanted = query.trim();
+
+  const search = useCallback(async (text: string) => {
+    const answer = await request(() => getStorageSettings(text, workspaceId));
+    if (answer) setFound(answer.data?.files ?? "failed");
+  }, [request, workspaceId]);
+  useEffect(() => {
+    if (!wanted) return;
+    const timer = setTimeout(() => void search(wanted), TYPING_MS);
+    return () => clearTimeout(timer);
+  }, [search, wanted]);
+
+  return (
+    <section aria-labelledby={id} className="section" id="file-lookup">
+      <h2 id={id}>Find a file</h2>
+      <div className="search-field">
+        <Icon path={searchIcon} />
+        <input
+          aria-labelledby={id}
+          autoComplete="off"
+          maxLength={100}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+          placeholder="Its name, or whose it is"
+          type="search"
+          value={query}
+        />
+      </div>
+      <div aria-live="polite" className="mt-3">
+        {!wanted || !found
+          ? null
+          : found === "failed"
+          ? (
+            <Failed onRetry={() => void search(wanted)}>
+              The search didn’t work.
+            </Failed>
+          )
+          : found.length === 0
+          ? <p className="quiet">No file by that name.</p>
+          : <FoundFiles files={found} member={member} />}
+      </div>
+    </section>
+  );
+}
+
+function FoundFiles(
   props: {
-    readonly term: string;
-    readonly hook: string;
-    readonly children: string;
+    readonly files: readonly StorageFileLookupItem[];
+    readonly member: Member;
   },
 ) {
+  const { files, member } = props;
   return (
-    <div>
-      <dt>{props.term}</dt>
-      <dd {...{ [props.hook]: "" }}>{props.children}</dd>
-    </div>
+    <>
+      <ul className="rows">
+        {files.map((file) => (
+          <li key={file.fileId}>
+            <div className="row-main">
+              <p className="row-title">{file.title}</p>
+              <p className="row-note">
+                {file.filename === file.title ? null : `${file.filename} · `}
+                {formatBytes(file.byteSize, member.locale)} ·{" "}
+                <Ago instant={file.createdAt} member={member} />
+              </p>
+            </div>
+            <div className="row-end">
+              {FILE_STATE[file.status]
+                ? <span className="tag">{FILE_STATE[file.status]}</span>
+                : null}
+              {file.personId && file.personName
+                ? <a href={`/app/people/${file.personId}`}>{file.personName}</a>
+                : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {files.length < FOUND_AT_MOST ? null : (
+        <p className="hint">
+          These are the newest 20. Type more to narrow them down.
+        </p>
+      )}
+    </>
   );
 }
 
 /** Mounts the page over the region `storage.astro` drew. */
 export function mountStorageSettings(
   root: ParentNode = document,
-): Promise<() => void> {
-  return mountSettingsSurface(
-    root,
-    "[data-storage-surface]",
+): () => void {
+  const container = root.querySelector<HTMLElement>("[data-storage-surface]");
+  if (!container) return () => undefined;
+  return mountIsland(
+    container,
     STORAGE_SETTINGS_ISLAND,
-    (onSettled) => <StorageSettingsPage onSettled={onSettled} />,
+    <StorageSettingsPage />,
   );
 }

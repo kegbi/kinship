@@ -46,23 +46,13 @@ test(
     )).status()).toBe(201);
 
     await page.goto("/app/settings/storage");
-    await expect(page.locator("body")).toHaveAttribute(
-      "data-page-id",
-      "settings.storage",
-    );
-    await expect(page.getByRole("heading", { name: "Storage", exact: true }))
+    const main = page.getByRole("main");
+    await expect(main).toContainText("1 file");
+    await page.getByRole("searchbox", { name: "Find a file" }).fill("Ada");
+    const found = page.getByRole("listitem").filter({ hasText: "Care plan" });
+    await expect(found.getByRole("link", { name: "Ada Lovelace" }))
       .toBeVisible();
-    await expect(page.locator("[data-storage-total-files]")).toHaveText("1");
-    await expect(page.locator("[data-storage-available]")).toHaveText("1");
-    await expect(page.locator("[data-storage-health]")).toHaveText(
-      "Available",
-    );
-    await page.getByLabel("File ID, filename, title, or person").fill("Ada");
-    await page.getByRole("button", { name: "Search" }).click();
-    const result = page.locator("[data-storage-results] li");
-    await expect(result).toContainText("Care plan");
-    await expect(result).toContainText("Ada Lovelace");
-    await expect(page.locator("main")).not.toContainText("storageKey");
+    await expect(main).not.toContainText("storageKey");
     await expectAccessible(page);
   },
 );

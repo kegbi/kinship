@@ -1,138 +1,99 @@
+/*
+ * The design system's values: the "Address book" look.
+ *
+ * Ink on paper. Colour is spent on people (each has their own), on one marker
+ * stroke that says "this is now" (`--mark`), on red for late or destructive
+ * things only (`--danger`), and on green for done (`--positive`). Nothing else
+ * is coloured, so a page never needs a second accent.
+ *
+ * Every colour is declared once for both themes. `light-dark()` follows
+ * `color-scheme`, which follows the OS until the member forces a theme.
+ */
 :root {
-  --ink-1: #18181b;
-  --ink-2: #52525b;
-  --ink-3: #67676f;
-  --ink-inverse: #ffffff;
-  --surface-page: #f6f7f9;
-  --surface-1: #ffffff;
-  --surface-2: #fafafb;
-  --surface-3: #f2f3f5;
-  --surface-sunken: #eceef2;
-  --line-hairline: color-mix(in srgb, var(--ink-1) 10%, transparent);
-  --line-1: #e4e4e7;
-  --line-2: #d4d4d8;
-  --line-strong: #a1a1aa;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-soft: #eef2ff;
-  --accent-line: #c7d2fe;
-  /* Filled accent controls: a fill white text stays readable on (WCAG AA). */
-  --accent-solid: #4f46e5;
-  --accent-solid-hover: #4338ca;
-  --on-accent: #ffffff;
-  --positive: #047857;
-  --positive-soft: #ecfdf5;
-  --warning: #92400e;
-  --warning-soft: #fef3c7;
-  --danger: #b91c1c;
-  --danger-strong: #991b1b;
-  --danger-soft: #fef2f2;
-  --focus-ring: #6366f1;
-  --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%2352525b' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
-  --radius-sm: .5rem;
-  --radius-md: .625rem;
+  color-scheme: light dark;
+
+  /* Ink: text, then what supports it, then what only labels it. */
+  --ink-1: light-dark(#1b1a17, #f2f1eb);
+  --ink-2: light-dark(#54524b, #bcb9af);
+  --ink-3: light-dark(#6d6a61, #98958b);
+  --ink-inverse: light-dark(#ffffff, #151513);
+
+  /* Paper: the page, a control or an open layer, a quiet fill, a pressed one. */
+  --surface-page: light-dark(#ffffff, #151513);
+  --surface-1: light-dark(#ffffff, #1b1b18);
+  --surface-2: light-dark(#f5f5f1, #1f1f1c);
+  --surface-3: light-dark(#ecebe5, #2a2925);
+
+  /* Lines: a rule between rows, a button's edge, a field's edge (3:1). */
+  --line-1: light-dark(#e8e7e1, #2d2c28);
+  --line-2: light-dark(#c9c7bd, #4d4b44);
+  --line-strong: light-dark(#8f8c80, #726f66);
+
+  --mark: light-dark(#ffe36e, #6d5b10);
+  --danger: light-dark(#b42318, #ff8f7f);
+  --danger-soft: light-dark(#fdf1ef, #34201c);
+  --positive: light-dark(#2c6a4b, #84d3a9);
+  --focus-ring: var(--ink-1);
+  --veil: light-dark(rgb(20 20 18/46%), rgb(0 0 0/62%));
+  --shade: light-dark(rgb(27 26 23/30%), rgb(0 0 0/90%));
+  --shadow: 0 18px 50px light-dark(rgb(27 26 23/18%), rgb(0 0 0/60%)), 0 2px 8px
+    light-dark(rgb(27 26 23/8%), rgb(0 0 0/40%));
+
+  /* A person's own colour comes from the API; without one they are grey. */
+  --person: #6d6a61;
+
+  /* One face; headings and names flare it. */
+  --font: "Commissioner Variable", "Commissioner Fallback", ui-sans-serif,
+    system-ui, sans-serif;
+  --flare: "FLAR" 100;
+  --text-small: .8125rem;
+  --text-body: .9375rem;
+  --text-lead: 1.0625rem;
+  --text-large: 1.25rem;
+  --text-title: 2rem;
+
+  --radius: .5rem;
   --radius-lg: .875rem;
   --radius-pill: 999px;
-  --shadow-1: 0 1px 2px rgb(16 24 40/5%), 0 1px 3px rgb(16 24 40/4%);
-  --shadow-2: 0 .75rem 2rem rgb(16 24 40/14%), 0 2px 6px rgb(16 24 40/6%);
-  --space-1: .25rem;
+
   --space-2: .5rem;
   --space-3: .75rem;
   --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
-  --space-7: 3rem;
-  --space-8: 4rem;
-  --pad-card: 1.25rem;
-  --pad-block: .875rem;
-  color-scheme: light dark;
-  font-family: "Inter Variable", "Inter Fallback", Inter, ui-sans-serif,
-    system-ui, sans-serif;
+
+  /* How tall a control is; a finger needs more room than a pointer. */
+  --control: 2.5rem;
+  /* The page's side margin, which a phone bar can bleed into. */
+  --gutter: 2rem;
+
   color: var(--ink-1);
   background: var(--surface-page);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --ink-1: #ececef;
-    --ink-2: #b4b4bd;
-    --ink-3: #9a9aa6;
-    --ink-inverse: #111114;
-    --surface-page: #0f0f12;
-    --surface-1: #18181b;
-    --surface-2: #1d1d21;
-    --surface-3: #25252a;
-    --surface-sunken: #0b0b0d;
-    --line-1: #34343b;
-    --line-2: #44444c;
-    --line-strong: #63636e;
-    --accent: #818cf8;
-    --accent-hover: #a5b4fc;
-    --accent-soft: #1f1d47;
-    --accent-line: #3f3d8f;
-    --accent-solid: #5b55f0;
-    --accent-solid-hover: #6d5ef5;
-    --on-accent: #ffffff;
-    --positive: #34d399;
-    --positive-soft: #0f2a22;
-    --warning: #fbbf24;
-    --warning-soft: #33270b;
-    --danger: #f87171;
-    --danger-strong: #fca5a5;
-    --danger-soft: #3a1717;
-    --focus-ring: #818cf8;
-    --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23d4d4d8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
-    --shadow-1: 0 1px 2px rgb(0 0 0/40%);
-    --shadow-2: 0 1.25rem 3rem rgb(0 0 0/55%);
-  }
-}
-
-:root[data-theme="dark"] {
-  --ink-1: #ececef;
-  --ink-2: #b4b4bd;
-  --ink-3: #9a9aa6;
-  --ink-inverse: #111114;
-  --surface-page: #0f0f12;
-  --surface-1: #18181b;
-  --surface-2: #1d1d21;
-  --surface-3: #25252a;
-  --surface-sunken: #0b0b0d;
-  --line-1: #34343b;
-  --line-2: #44444c;
-  --line-strong: #63636e;
-  --accent: #818cf8;
-  --accent-hover: #a5b4fc;
-  --accent-soft: #1f1d47;
-  --accent-line: #3f3d8f;
-  --accent-solid: #5b55f0;
-  --accent-solid-hover: #6d5ef5;
-  --on-accent: #ffffff;
-  --positive: #34d399;
-  --positive-soft: #0f2a22;
-  --warning: #fbbf24;
-  --warning-soft: #33270b;
-  --danger: #f87171;
-  --danger-strong: #fca5a5;
-  --danger-soft: #3a1717;
-  --focus-ring: #818cf8;
-  --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23d4d4d8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.75' d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
-  --shadow-1: 0 1px 2px rgb(0 0 0/40%);
-  --shadow-2: 0 1.25rem 3rem rgb(0 0 0/55%);
-  color-scheme: dark;
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (pointer: coarse), (max-width: 700px) {
+  :root {
+    --control: 2.75rem;
+  }
+}
+
+@media (max-width: 700px) {
+  :root {
+    --gutter: 1rem;
+    --text-title: 1.625rem;
+  }
+}
+
 /*
- * The shadcn/ui theme variables (ADR 0006), each one UXD-001 token above.
- * The tokens change with the theme, so this one declaration serves light and
- * dark alike and cannot drift from them. Two shadcn names are left out on
- * purpose: `--accent` would shadow the design system's own `--accent`, and
- * `--muted` is already read (with a fallback) by the audit and journal
- * styles, so declaring it would recolour their text. islands.css maps those
- * two roles straight onto `--accent-soft` and `--surface-sunken`.
+ * The shadcn/ui theme variables (ADR 0006), each one token above, so the
+ * vendored components follow both themes without a second set of values. Its
+ * `accent` and `muted` are both the quiet fill; islands.css maps them.
  */
 :root {
   --background: var(--surface-page);
@@ -141,15 +102,14 @@
   --card-foreground: var(--ink-1);
   --popover: var(--surface-1);
   --popover-foreground: var(--ink-1);
-  --primary: var(--accent-solid);
-  --primary-foreground: var(--on-accent);
+  --primary: var(--ink-1);
+  --primary-foreground: var(--ink-inverse);
   --secondary: var(--surface-2);
   --secondary-foreground: var(--ink-1);
   --muted-foreground: var(--ink-2);
-  --accent-foreground: var(--accent-hover);
+  --accent-foreground: var(--ink-1);
   --destructive: var(--danger);
   --border: var(--line-1);
   --input: var(--line-strong);
   --ring: var(--focus-ring);
-  --radius: var(--radius-md);
 }

@@ -13,10 +13,9 @@ export async function saveNewPerson(
   familyName: string,
 ): Promise<string> {
   await page.goto("/app/people/new");
-  await page.getByLabel("Given name").fill(givenName);
-  await page.getByLabel("Family name").fill(familyName);
-  await page.getByRole("button", { name: "Save person", exact: true })
-    .click();
+  await page.getByLabel("First name").fill(givenName);
+  await page.getByLabel("Last name").fill(familyName);
+  await page.getByRole("button", { name: "Add person", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/people\/[0-9a-f-]+$/);
   return new URL(page.url()).pathname;
 }

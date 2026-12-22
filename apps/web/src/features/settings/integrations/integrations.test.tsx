@@ -1,12 +1,7 @@
 // @vitest-environment happy-dom
-import {
-  act,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
 import { expectNoAxeViolations } from "../../../testing/a11y.ts";
 import {
   deferred,
@@ -15,303 +10,163 @@ import {
   stubApi,
   unreachable,
 } from "../../../testing/api.ts";
-import { ids, workspaceSession } from "../../../testing/fixtures.ts";
-import {
-  drawShell,
-  element,
-  mountPending,
-  mountSettled,
-} from "../../../testing/render.tsx";
-import { INTEGRATIONS_ISLAND, mountIntegrations } from "./integrations.tsx";
-import { clearSessionCache } from "../../../lib/workspace-context.ts";
+import { workspaceSession } from "../../../testing/fixtures.ts";
+import { renderIsland } from "../../../testing/render.tsx";
+import { Integrations } from "./integrations.tsx";
+// Fetched on the first press; at hand here, however busy the machine is.
+import "../row-ending.tsx";
+import "./connection-dialog.tsx";
 
 const SESSION = "GET /api/v1/session";
 const LIST = "GET /api/v1/settings/integrations/dav";
-const CREATE = "POST /api/v1/settings/integrations/dav";
+const ADD = "POST /api/v1/settings/integrations/dav";
 const SYNC = "POST /api/v1/settings/integrations/dav/:id/sync";
-const DISABLE = "DELETE /api/v1/settings/integrations/dav/:id";
-const record = {
+const END = "DELETE /api/v1/settings/integrations/dav/:id";
+const session = jsonResponse(workspaceSession());
+
+const connection = {
   id: "00000000-0000-4000-8000-000000000010",
   isActive: true,
   lastOutcome: "never",
-  name: "Personal DAV",
-  remoteUrl: "https://dav.example.test/collection/",
+  name: "Work address book",
+  remoteUrl: "https://dav.example.test/contacts/",
 };
 const listed = (...subscriptions: object[]) =>
   jsonResponse({ status: "ready", subscriptions });
-const base = {
-  [SESSION]: jsonResponse(workspaceSession()),
-};
+const row = () => screen.findByRole("listitem");
+const press = async (name: string) =>
+  await userEvent.setup().click(await screen.findByRole("button", { name }));
 
-function shell(): void {
-  drawShell(
-    "<main data-integrations><div data-integrations-surface></div></main>",
-  );
-}
-
-const mount = () => mountSettled(() => mountIntegrations());
-const state = () => element("[data-integration-state]");
-const list = () => element("[data-integration-list]");
-const form = () => element<HTMLFormElement>("[data-integration-create]");
-
-function fill(values: Readonly<Record<string, string>>): void {
-  act(() => {
-    for (const [label, value] of Object.entries(values)) {
-      fireEvent.input(screen.getByLabelText(label), { target: { value } });
-    }
-  });
-}
-
-function submit(): void {
-  act(() => {
-    fireEvent.submit(form());
-  });
-}
-
-afterEach(() => sessionStorage.clear());
-
-describe("INTEGRATION-001 DAV settings", () => {
-  it("does nothing without its region", async () => {
-    drawShell("<p>Other page</p>");
-    const api = stubApi();
-    await mount();
-    expect(api.calls()).toEqual([]);
-    expect(INTEGRATIONS_ISLAND).toBe("settings-integrations");
-  });
-
-  it("configures, synchronizes, shows partial retry state, and disables serially", async () => {
-    shell();
-    const synced = deferred<Response>();
-    const partial = {
-      ...record,
-      lastError: "dav_sync_failed",
-      lastOutcome: "partial",
-    };
+describe("integrations", () => {
+  it("adds a connection once all is filled in, and never shows its password again", async () => {
     const api = stubApi({
-      ...base,
-      [CREATE]: jsonResponse(
-        { status: "configured", subscription: record },
-        201,
-      ),
-      [DISABLE]: jsonResponse({
-        status: "disabled",
-        subscription: { ...partial, isActive: false },
-      }),
-      [LIST]: [
-        listed(),
-        listed(record),
-        listed(partial),
-        listed({ ...partial, isActive: false }),
+      [ADD]: [
+        problemResponse(400),
+        jsonResponse({ status: "configured", subscription: connection }, 201),
       ],
+      [LIST]: listed(),
+      [SESSION]: session,
+    });
+    await renderIsland(<Integrations />);
+    await press("Add a connection");
+    const user = userEvent.setup();
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByLabelText("Name"), `${connection.name}{Enter}`);
+    expect(document.activeElement).toBe(dialog.getByLabelText("Address"));
+    expect(api.calls()).not.toContain(ADD);
+    await user.keyboard(connection.remoteUrl);
+    await user.type(dialog.getByLabelText("User name"), "ada");
+    await user.type(dialog.getByLabelText("Password"), "remote-secret{Enter}");
+    await waitFor(() => expect(api.calls()).toContain(ADD));
+    await dialog.findByRole("alert");
+    expect(dialog.getByLabelText("Address")).toHaveProperty(
+      "value",
+      connection.remoteUrl,
+    );
+    await user.click(dialog.getByRole("button", { name: "Add connection" }));
+    expect((await row()).textContent).toContain("Not synced yet");
+    expect(api.bodies().at(-1)).toEqual({
+      name: connection.name,
+      password: "remote-secret",
+      remoteUrl: connection.remoteUrl,
+      username: "ada",
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.body.innerHTML).not.toContain("remote-secret");
+  });
+
+  it("syncs, says what went wrong, and syncs again", async () => {
+    const outcome = (subscription: object) =>
+      jsonResponse({ status: "partial", subscription });
+    stubApi({
+      [LIST]: listed(connection),
+      [SESSION]: session,
+      [SYNC]: [
+        problemResponse(409, { code: "integration_busy" }),
+        outcome({ ...connection, lastOutcome: "partial" }),
+        outcome({
+          ...connection,
+          lastOutcome: "success",
+          lastSyncedAt: new Date().toISOString(),
+        }),
+      ],
+    });
+    await renderIsland(<Integrations />);
+    await expectNoAxeViolations();
+    const status = async () => within(await row()).getByRole("status");
+    await press("Sync now");
+    await waitFor(async () =>
+      expect((await status()).textContent).toContain("already syncing")
+    );
+    await press("Sync now");
+    await waitFor(async () =>
+      expect((await status()).textContent).toContain("Not everything")
+    );
+    await press("Sync now");
+    await waitFor(async () =>
+      expect((await status()).textContent).toBe("Synced today")
+    );
+  });
+
+  it("keeps a connection that was added while another one synced", async () => {
+    const synced = deferred<Response>();
+    const home = { ...connection, id: "home", name: "Home" };
+    stubApi({
+      [ADD]: jsonResponse({ status: "configured", subscription: home }, 201),
+      [LIST]: listed(connection),
+      [SESSION]: session,
       [SYNC]: synced.promise,
     });
-    await mount();
-    expect(state().textContent).toBe("DAV connection status is current.");
-    expect(element("[data-integration-empty]").hidden).toBe(false);
-    await expectNoAxeViolations(document.body);
-    fill({
-      "Connection name": " Personal DAV ",
-      "DAV collection URL": "https://dav.example.test/collection/",
-      Secret: "remote-secret",
-      Username: "ada",
-    });
-    submit();
-    await waitFor(() =>
-      expect(within(list()).getByRole("listitem").textContent).toContain(
-        "Not synchronized yet",
-      )
-    );
-    expect(api.bodies()).toEqual([{
-      name: "Personal DAV",
-      password: "remote-secret",
-      remoteUrl: "https://dav.example.test/collection/",
-      username: "ada",
-    }]);
-    expect(document.body.textContent).not.toContain("remote-secret");
-    expect(screen.getByLabelText<HTMLInputElement>("Secret").value).toBe("");
-    const sync = within(list()).getByRole<HTMLButtonElement>("button", {
-      name: "Sync now",
-    });
-    act(() => {
-      fireEvent.click(sync);
-    });
-    expect(state().textContent).toBe("Synchronizing DAV…");
-    const disable = within(list()).getByRole<HTMLButtonElement>("button", {
-      name: "Disable",
-    });
-    expect([sync.disabled, disable.disabled]).toEqual([true, true]);
-    expect(
-      screen.getByRole<HTMLButtonElement>("button", { name: "Add connection" })
-        .disabled,
-    ).toBe(true);
-    act(() => {
-      fireEvent.click(disable);
-    });
-    await act(async () => {
-      synced.resolve(jsonResponse({
-        processed: 1,
-        status: "partial",
-        subscription: partial,
-      }));
-      await synced.promise;
-    });
-    await waitFor(() =>
-      expect(list().textContent).toContain(
-        "Partially synchronized: Retry the synchronization.",
-      )
-    );
-    expect(document.body.textContent).not.toContain("dav_sync_failed");
-    await waitFor(() =>
-      expect(
-        within(list()).getByRole<HTMLButtonElement>("button", {
-          name: "Retry",
-        }).disabled,
-      ).toBe(false)
-    );
-    expect(api.calls().filter((call) => call.startsWith("DELETE")))
-      .toHaveLength(0);
-    act(() => {
-      fireEvent.click(
-        within(list()).getByRole("button", { name: "Disable" }),
-      );
-    });
-    await waitFor(() =>
-      expect(
-        within(list()).getByRole<HTMLButtonElement>("button", {
-          name: "Disabled",
-        }).disabled,
-      ).toBe(true)
-    );
-    expect(list().textContent).toContain("Disabled");
-    expect(api.calls().filter((call) => call.startsWith("DELETE")))
-      .toHaveLength(1);
-  });
-
-  it("keeps a DAV secret submitted before the page loaded off the URL and adds it once loaded", async () => {
-    shell();
-    const session = deferred<Response>();
-    const api = stubApi({
-      ...base,
-      [CREATE]: jsonResponse({
-        status: "configured",
-        subscription: { ...record, name: "Early DAV" },
-      }, 201),
-      [LIST]: listed(),
-      [SESSION]: session.promise,
-    });
-    const settled = mountPending(() => mountIntegrations());
-    fill({
-      "Connection name": "Early DAV",
-      "DAV collection URL": "https://dav.example.test/collection/",
-      Secret: "dav-secret",
-    });
-    const early = new Event("submit", { bubbles: true, cancelable: true });
-    act(() => {
-      form().dispatchEvent(early);
-    });
-    expect(early.defaultPrevented).toBe(true);
-    await act(async () => {
-      session.resolve(jsonResponse(workspaceSession()));
-      await settled;
-    });
-    await waitFor(() =>
-      expect(
-        screen.getByRole<HTMLButtonElement>("button", {
-          name: "Add connection",
-        }).disabled,
-      ).toBe(false)
-    );
-    expect(api.bodies()).toEqual([{
-      name: "Early DAV",
-      password: "dav-secret",
-      remoteUrl: "https://dav.example.test/collection/",
-    }]);
-  });
-
-  it("asks for every required field and reports refused operations", async () => {
-    shell();
-    stubApi({
-      ...base,
-      [CREATE]: [
-        problemResponse(400, { detail: "Use a public HTTPS DAV URL." }),
-        unreachable,
-      ],
-      [LIST]: listed({
-        ...record,
-        lastError: "dav_authentication_failed",
-        lastOutcome: "auth-failure",
+    await renderIsland(<Integrations />);
+    await press("Sync now");
+    await press("Add a connection");
+    const user = userEvent.setup();
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByLabelText("Name"), home.name);
+    await user.type(dialog.getByLabelText("Address"), home.remoteUrl);
+    await user.type(dialog.getByLabelText("User name"), "ada");
+    await user.type(dialog.getByLabelText("Password"), "remote-secret{Enter}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    synced.resolve(
+      jsonResponse({
+        status: "success",
+        subscription: { ...connection, lastOutcome: "partial" },
       }),
-      [SYNC]: problemResponse(409, { detail: "Another sync is running." }),
-    });
-    await mount();
-    expect(list().textContent).toContain(
-      "Authentication failed: Check the saved DAV credentials.",
     );
-    submit();
-    expect(state().textContent).toBe(
-      "Enter a name, public HTTPS DAV URL, and secret.",
-    );
-    fill({
-      "Connection name": "Home",
-      "DAV collection URL": "http://dav.example.test/",
-      Secret: "secret",
-    });
-    submit();
-    await waitFor(() =>
-      expect(state().textContent).toBe("Use a public HTTPS DAV URL.")
-    );
-    submit();
-    await waitFor(() =>
-      expect(state().textContent).toBe(
-        "The DAV connection could not be added.",
-      )
-    );
-    act(() => {
-      fireEvent.click(within(list()).getByRole("button", { name: "Retry" }));
-    });
-    await waitFor(() =>
-      expect(state().textContent).toBe("Another sync is running.")
-    );
+    await screen.findByText(/Not everything/);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });
 
-  it("hides management from a regular member and reports what could not load", async () => {
-    for (
-      const [routes, message, withForm] of [
-        [
-          {
-            ...base,
-            [SESSION]: jsonResponse(
-              workspaceSession({ member: { id: ids.member, role: "member" } }),
-            ),
-          },
-          "Integration management requires workspace owner or administrator access.",
-          false,
-        ],
-        [
-          { [SESSION]: unreachable },
-          "Your session could not be confirmed.",
-          true,
-        ],
-        [
-          { ...base, [LIST]: problemResponse(503, { detail: "DAV is off." }) },
-          "DAV is off.",
-          true,
-        ],
-        [
-          { ...base, [LIST]: unreachable },
-          "Integrations could not be loaded.",
-          true,
-        ],
-      ] as const
-    ) {
-      shell();
-      clearSessionCache();
-      stubApi(routes);
-      const unmount = await mount();
-      expect(state().textContent).toBe(message);
-      expect(document.querySelector("[data-integration-create]") !== null)
-        .toBe(withForm);
-      unmount();
-    }
+  it("turns a connection off only once that is confirmed", async () => {
+    stubApi({
+      [END]: [
+        unreachable,
+        jsonResponse({
+          status: "disabled",
+          subscription: { ...connection, isActive: false },
+        }),
+      ],
+      [LIST]: listed(connection),
+      [SESSION]: session,
+    });
+    await renderIsland(<Integrations />);
+    await press("More for Work address book");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("menuitem", { name: "Turn off" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    await user.click(dialog.getByRole("button", { name: "Turn off" }));
+    await dialog.findByRole("alert");
+    await user.click(dialog.getByRole("button", { name: "Turn off" }));
+    await waitFor(async () =>
+      expect((await row()).textContent).toContain("Turned off")
+    );
+    expect(screen.queryByRole("button", { name: "Sync now" })).toBeNull();
+  });
+
+  it("reads the connections again when they did not load", async () => {
+    stubApi({ [LIST]: [unreachable, listed(connection)], [SESSION]: session });
+    await renderIsland(<Integrations />);
+    await press("Try again");
+    await row();
   });
 });

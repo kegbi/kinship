@@ -20,3 +20,20 @@ export function useDocumentEvent<E extends Event = CustomEvent>(
     return () => document.removeEventListener(name, listener);
   }, [name]);
 }
+
+/** The same for the events a surface sends to the whole window. */
+export function useWindowEvents(
+  names: readonly string[],
+  handler: (event: Event) => void,
+): void {
+  const onEvent = useEffectEvent(handler);
+  const key = names.join(" ");
+  useEffect(() => {
+    const listener = (event: Event) => onEvent(event);
+    const all = key.split(" ");
+    for (const name of all) globalThis.addEventListener(name, listener);
+    return () => {
+      for (const name of all) globalThis.removeEventListener(name, listener);
+    };
+  }, [key]);
+}

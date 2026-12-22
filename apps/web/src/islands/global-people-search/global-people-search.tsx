@@ -1,7 +1,7 @@
 /**
  * The global search and command palette (GAP-027, GAP-048).
  *
- * The header draws a search field and, on a narrow screen, a Search button.
+ * The header draws a search field and, on a phone, a search icon.
  * Typing, an arrow key or Enter in the field, the button, Ctrl/Cmd+K, or `/`
  * opens the palette: a modal dialog holding the same field, the list of
  * matches, and a polite status line. The field is one component rendered in
@@ -10,17 +10,16 @@
  * reader gave it.
  *
  * What the list shows is `search.ts`'s work: recent people for an empty
- * query, the member's commands after `>`, and otherwise a workspace search
- * whose people, notes, activities, journal posts, and tasks each sit under
- * their own heading. cmdk's one list moves the active option across every
- * group. Every remote answer is one search request (FEQ-05): the recent
- * people are the answer to a blank query, kept for the rest of the document,
- * because the list changes only when the member opens a person, which is
- * another document. One request slot answers the latest query: a newer one
- * aborts the one before on the wire, so a late answer never replaces a newer
- * one and the server stops working on it. The field is bound before the
- * session and preferences load (REL-039): the palette opens at once and fills
- * in when they arrive.
+ * query, the member's commands after `>`, and otherwise everything a search
+ * found, each kind under its own heading. cmdk's one list moves the active
+ * option across every group. Every remote answer is one search request
+ * (FEQ-05): the recent people are the answer to a blank query, kept for the
+ * rest of the document, because the list changes only when the member opens a
+ * person, which is another document. One request slot answers the latest
+ * query: a newer one aborts the one before on the wire, so a late answer never
+ * replaces a newer one and the server stops working on it. The field is bound
+ * before the session and preferences load (REL-039): the palette opens at once
+ * and fills in when they arrive.
  */
 
 import {
@@ -34,16 +33,9 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  BookOpen,
-  CalendarCheck,
-  type LucideIcon,
-  SquareCheck,
-  StickyNote,
-} from "lucide-react";
 import { searchWorkspace } from "../../../../../packages/contracts/generated/auth-client.ts";
 import { Avatar } from "@/components/ui/avatar.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
+import { Icon } from "@/components/ui/icon.tsx";
 import {
   Command,
   CommandGroup,
@@ -57,8 +49,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog.tsx";
 import { buttonVariants } from "@/components/ui/variants.ts";
+import {
+  addIcon,
+  bookIcon,
+  chevronRightIcon,
+  closeIcon,
+  coffeeIcon,
+  noteIcon,
+  searchIcon,
+  tasksIcon,
+} from "../../lib/icons.ts";
 import type { PersonNameOrder } from "../../lib/person-name.ts";
 import { resolveWorkspaceSession } from "../../lib/workspace-context.ts";
+import type { AddForm } from "../../features/add/openers.ts";
 import { settle, useDocumentEvent } from "../core/index.ts";
 import {
   answerRows,
@@ -83,7 +86,7 @@ export const SEARCH_GROUP_LIMIT = 8;
 const DIALOG_ID = "global-people-search-dialog";
 const INPUT_ID = "global-people-search-input";
 const RESULTS_ID = "global-people-search-results";
-const LABEL = "Find a person";
+const LABEL = "Search";
 
 interface SearchContext {
   readonly commands: readonly PaletteCommand[];
@@ -149,53 +152,27 @@ async function remoteAnswer(
     : recentAnswer(result.data!, commands, nameOrder);
 }
 
-/**
- * Clicks Quick capture's header opener, waiting until its module has wired it
- * (`data-interaction-capture-ready` stops being `"false"`). Answers the
- * function that stops waiting.
- */
-function openQuickCapture(): () => void {
-  const opener = document.querySelector<HTMLButtonElement>(
-    "header [data-quick-capture]",
-  );
-  if (!opener) return () => undefined;
-  if (opener.dataset.interactionCaptureReady !== "false") {
-    opener.click();
-    return () => undefined;
-  }
-  const handoff = new MutationObserver(() => {
-    if (opener.dataset.interactionCaptureReady === "false") return;
-    handoff.disconnect();
-    opener.click();
-  });
-  handoff.observe(opener, {
-    attributeFilter: ["data-interaction-capture-ready"],
-  });
-  return () => handoff.disconnect();
+/** Opens an Add dialog as a press on the header's own button for it would. */
+function pressAdd(form: AddForm): void {
+  document.querySelector<HTMLButtonElement>(`#add-menu [data-add="${form}"]`)
+    ?.click();
 }
 
-/** The glyph an add or command row shows where a person row has an avatar. */
-const AVATAR =
-  "grid aspect-square w-10 place-items-center rounded-full bg-(--positive) text-[.75rem] font-bold text-(--ink-inverse)";
+/** What a row that is not a person shows where a person has a portrait. */
+const GLYPH = "grid size-9 place-items-center text-muted-foreground";
 
-/** The glyph a found record shows: its kind, drawn from lucide. */
-const ENTITY_GLYPH =
-  "grid aspect-square w-10 place-items-center rounded-(--radius-md) bg-muted text-(--accent-hover)";
-
-const ENTITY_ICONS: Readonly<Record<EntityKind, LucideIcon>> = {
-  activity: CalendarCheck,
-  "journal-post": BookOpen,
-  note: StickyNote,
-  task: SquareCheck,
+const ENTITY_ICONS: Readonly<Record<EntityKind, string>> = {
+  activity: coffeeIcon,
+  "journal-post": bookIcon,
+  note: noteIcon,
+  task: tasksIcon,
 };
 
 /**
- * The part of a row the query matched: a soft accent tint behind the
- * letters, in their own colour and without padding, so marking never moves
- * the text it marks. The accent's soft tone has a light and a dark value.
+ * The part of a row the query matched: the marker stroke behind the letters,
+ * without padding, so marking never moves the text it marks.
  */
-const MATCH =
-  "rounded-[.2em] bg-[color-mix(in_srgb,var(--accent)_24%,transparent)] text-inherit underline decoration-(--accent) decoration-2 underline-offset-[.18em]";
+const MATCH = "bg-(--mark) text-inherit";
 
 /** `text` with each of `matches` drawn as a `<mark>`. */
 function Marked(
@@ -227,59 +204,54 @@ function PaletteOption(
 ) {
   const { row } = props;
   if (row.kind === "entity") {
-    const Icon = ENTITY_ICONS[row.entity];
     return (
       <CommandItem onSelect={() => props.onSelect(row)} value={row.key}>
-        <span aria-hidden="true" className={ENTITY_GLYPH}>
-          <Icon className="size-5" />
+        <span className={GLYPH}>
+          <Icon path={ENTITY_ICONS[row.entity]} />
         </span>
         <span className="grid min-w-0 wrap-anywhere">
-          <strong>
-            <Marked matches={row.labelMatches} text={row.label} />
-          </strong>
-          {row.person
-            ? <span className="text-muted-foreground">{row.person}</span>
-            : null}
-          <span className="line-clamp-2 text-[.875rem] text-muted-foreground">
-            <Marked matches={row.snippetMatches} text={row.snippet} />
+          <span>
+            <strong>
+              <Marked matches={row.labelMatches} text={row.label} />
+            </strong>
+            {row.person
+              ? (
+                <span className="ml-2 text-muted-foreground">
+                  {row.person}
+                </span>
+              )
+              : null}
           </span>
+          {row.snippet
+            ? (
+              <span className="small quiet line-clamp-2">
+                <Marked matches={row.snippetMatches} text={row.snippet} />
+              </span>
+            )
+            : null}
         </span>
-        {row.archived ? <Badge variant="secondary">Archived</Badge> : null}
+        {row.archived ? <span className="tag">Archived</span> : null}
       </CommandItem>
     );
   }
   return (
-    <CommandItem
-      className={row.kind === "person"
-        ? undefined
-        : "grid-cols-[2.5rem_minmax(0,1fr)]"}
-      onSelect={() => props.onSelect(row)}
-      value={row.key}
-    >
+    <CommandItem onSelect={() => props.onSelect(row)} value={row.key}>
       {row.kind === "person"
         ? <Avatar avatar={row.avatar} initials={initials(row.label)} />
         : (
-          <span aria-hidden="true" className={AVATAR}>
-            {row.kind === "add" ? "+" : ">"}
+          <span className={GLYPH}>
+            <Icon
+              path={row.kind === "add" || row.add ? addIcon : chevronRightIcon}
+            />
           </span>
         )}
-      {row.kind === "person"
-        ? (
-          <span className="grid min-w-0 wrap-anywhere">
-            <strong>
-              <Marked matches={row.labelMatches} text={row.label} />
-            </strong>
-          </span>
-        )
-        : (
-          <strong>
-            {row.kind === "command"
-              ? <Marked matches={row.labelMatches} text={row.label} />
-              : row.label}
-          </strong>
-        )}
+      <strong className="min-w-0 wrap-anywhere">
+        {row.kind === "add"
+          ? row.label
+          : <Marked matches={row.labelMatches} text={row.label} />}
+      </strong>
       {row.kind === "person" && row.archived
-        ? <Badge variant="secondary">Archived</Badge>
+        ? <span className="tag">Archived</span>
         : null}
     </CommandItem>
   );
@@ -305,8 +277,8 @@ export function GlobalPeopleSearch(props: GlobalPeopleSearchProps) {
       ? "field"
       : undefined,
   );
-  const handingOff = useRef(false);
-  const stopHandoff = useRef<() => void>(() => undefined);
+  /** The Add dialog that opens once the palette has gone. */
+  const handingOff = useRef<AddForm | undefined>(undefined);
   const unavailable = contextState.status === "unavailable";
 
   const openPalette = useCallback((by: Opener) => {
@@ -356,8 +328,6 @@ export function GlobalPeopleSearch(props: GlobalPeopleSearchProps) {
 
   // A palette opened early closes when the session turns out unavailable.
   if (unavailable && open) close();
-
-  useEffect(() => () => stopHandoff.current(), []);
 
   useLayoutEffect(() => {
     if (props.initialFocus && !opensAtOnce) fieldRef.current?.focus();
@@ -424,7 +394,7 @@ export function GlobalPeopleSearch(props: GlobalPeopleSearchProps) {
       );
       if (controller.signal.aborted) return;
       setRemote({ answer, request });
-      if (!request.query && !answer.problem) {
+      if (!request.query && answer !== UNAVAILABLE_ANSWER) {
         setRecent({ answer, context: request.context });
       }
     };
@@ -442,7 +412,6 @@ export function GlobalPeopleSearch(props: GlobalPeopleSearchProps) {
       commandsAnswer ?? keptRecent ??
         (remote && remote.request === request ? remote.answer : {
           groups: [],
-          problem: false,
           status: request?.query ? "Searching" : "",
         }),
     [commandsAnswer, keptRecent, remote, request],
@@ -471,8 +440,8 @@ export function GlobalPeopleSearch(props: GlobalPeopleSearchProps) {
   });
 
   const activate = (row: PaletteRow) => {
-    if (row.kind === "command" && row.command === "log-interaction") {
-      handingOff.current = true;
+    if (row.kind === "command" && row.add && row.add !== "person") {
+      handingOff.current = row.add;
       close();
       return;
     }
@@ -490,30 +459,32 @@ export function GlobalPeopleSearch(props: GlobalPeopleSearchProps) {
   };
 
   const field = (inPalette: boolean) => (
-    <input
-      aria-autocomplete={inPalette ? "list" : undefined}
-      // The closed field controls the palette; the open one, its results
-      // (the listbox inside, once cmdk has drawn it and named it).
-      aria-controls={inPalette ? RESULTS_ID : DIALOG_ID}
-      aria-expanded={inPalette}
-      aria-label={LABEL}
-      autoComplete="off"
-      className="global-people-search-input"
-      id={INPUT_ID}
-      maxLength={200}
-      onChange={(event) => {
-        setQuery(event.target.value);
-        if (!inPalette) openPalette("field");
-      }}
-      onKeyDown={inPalette ? undefined : onFieldKeyDown}
-      placeholder="Search people, notes, tasks…"
-      ref={inPalette ? paletteFieldRef : fieldRef}
-      role="combobox"
-      type="search"
-      value={query}
-    />
+    <span className="search-field">
+      <Icon path={searchIcon} />
+      <input
+        aria-autocomplete={inPalette ? "list" : undefined}
+        // The closed field controls the palette; the open one, its results
+        // (the listbox inside, once cmdk has drawn it and named it).
+        aria-controls={inPalette ? RESULTS_ID : DIALOG_ID}
+        aria-expanded={inPalette}
+        aria-label={LABEL}
+        autoComplete="off"
+        id={INPUT_ID}
+        maxLength={200}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          if (!inPalette) openPalette("field");
+        }}
+        onKeyDown={inPalette ? undefined : onFieldKeyDown}
+        placeholder={inPalette ? "People, notes, tasks and entries" : LABEL}
+        ref={inPalette ? paletteFieldRef : fieldRef}
+        role="combobox"
+        type="search"
+        value={query}
+      />
+      {inPalette ? null : <kbd aria-hidden="true">Ctrl K</kbd>}
+    </span>
   );
-
   return (
     <>
       {open ? null : field(false)}
@@ -521,31 +492,28 @@ export function GlobalPeopleSearch(props: GlobalPeopleSearchProps) {
         aria-controls={DIALOG_ID}
         aria-expanded={open}
         aria-label={LABEL}
-        className={buttonVariants({
-          className: "global-people-search-open",
-          variant: "outline",
-        })}
+        className="header-icon global-people-search-open"
         data-global-people-search-open=""
         onClick={(event) => openPalette(event.currentTarget)}
         ref={buttonRef}
         type="button"
       >
-        <span>Search</span>
+        <Icon path={searchIcon} />
       </button>
       <Dialog
         onOpenChange={(next) => {
           if (!next) close();
         }}
         onOpenChangeComplete={(isOpen) => {
-          if (isOpen || !handingOff.current) return;
-          handingOff.current = false;
-          stopHandoff.current();
-          stopHandoff.current = openQuickCapture();
+          const form = handingOff.current;
+          if (isOpen || !form) return;
+          handingOff.current = undefined;
+          pressAdd(form);
         }}
         open={open}
       >
         <DialogContent
-          className="max-[760px]:max-h-[calc(100dvh-1rem)] max-[760px]:p-(--space-4)"
+          className="palette"
           finalFocus={() => {
             if (handingOff.current) return false;
             const by = opener.current;
@@ -561,23 +529,7 @@ export function GlobalPeopleSearch(props: GlobalPeopleSearchProps) {
           {open
             ? (
               <>
-                <header className="flex items-start justify-between gap-(--space-4)">
-                  <div>
-                    {/* The section kicker's look, without the page margin it carries. */}
-                    <p className="m-0 text-[.7rem] font-bold tracking-[.12em] text-(--accent-hover) uppercase">
-                      Search
-                    </p>
-                    <DialogTitle className="text-[1.5rem] leading-[normal]">
-                      {LABEL}
-                    </DialogTitle>
-                  </div>
-                  <DialogClose
-                    className={buttonVariants({ variant: "outline" })}
-                    data-global-people-search-close=""
-                  >
-                    Close
-                  </DialogClose>
-                </header>
+                <DialogTitle className="sr-only">{LABEL}</DialogTitle>
                 <Command
                   loop
                   onValueChange={(value) => setPicked({ rows, value })}
@@ -585,39 +537,23 @@ export function GlobalPeopleSearch(props: GlobalPeopleSearchProps) {
                   value={active}
                   vimBindings={false}
                 >
-                  {field(true)}
-                  {answer.empty
-                    ? (
-                      <p
-                        className="m-0 p-(--space-3) text-muted-foreground"
-                        id="global-people-search-empty"
-                      >
-                        {answer.empty}
-                      </p>
-                    )
-                    : null}
-                  {answer.partial
-                    ? (
-                      <p
-                        className="m-0 p-(--space-3) text-muted-foreground"
-                        id="global-people-search-partial"
-                      >
-                        Other results are temporarily unavailable.
-                      </p>
-                    )
-                    : null}
-                  {answer.problem
-                    ? (
-                      <p
-                        className="m-0 p-(--space-3) text-muted-foreground"
-                        id="global-people-search-problem"
-                      >
-                        Search is temporarily unavailable. Try again.
-                      </p>
-                    )
+                  <div className="palette-top">
+                    {field(true)}
+                    <DialogClose
+                      aria-label="Close search"
+                      className={buttonVariants({
+                        size: "icon",
+                        variant: "ghost",
+                      })}
+                    >
+                      <Icon path={closeIcon} />
+                    </DialogClose>
+                  </div>
+                  {answer.said
+                    ? <p className="palette-said">{answer.said}</p>
                     : null}
                   <div id={RESULTS_ID}>
-                    <CommandList label="Search results" ref={listRef}>
+                    <CommandList label="Results" ref={listRef}>
                       {answer.groups.map((group) => {
                         const options = group.rows.map((row) => (
                           <PaletteOption
@@ -640,12 +576,7 @@ export function GlobalPeopleSearch(props: GlobalPeopleSearchProps) {
                     </CommandList>
                   </div>
                 </Command>
-                <p
-                  aria-live="polite"
-                  className="sr-only"
-                  id="global-people-search-status"
-                  role="status"
-                >
+                <p aria-live="polite" className="sr-only" role="status">
                   {answer.status}
                 </p>
               </>

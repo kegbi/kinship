@@ -1,6 +1,7 @@
 import { expect, test } from "./support/test.ts";
 import type { APIRequestContext, APIResponse } from "@playwright/test";
 import { registerVerified } from "./support/api.ts";
+import { revokeToken } from "./support/api-access-page.ts";
 import { origin } from "./support/env.ts";
 import { bareToken } from "./support/mail.ts";
 import { signInAcceptingCompliance } from "./support/sign-in.ts";
@@ -86,53 +87,39 @@ test(
       "data-page-id",
       "settings.api-access",
     );
-    await expect(page.locator("[data-api-state]")).toContainText(
-      "API tokens are current.",
-    );
-    const connect = page.locator("[data-api-connect]");
-    await expect(
-      connect.getByRole("heading", { name: "Connect an AI agent" }),
-    ).toBeVisible();
     const endpoint = `${origin}${MCP_PATH}`;
-    await expect(connect.getByLabel("MCP endpoint URL")).toHaveValue(endpoint);
-    await expect(connect.getByRole("link", { name: "MCP guide" }))
+    await expect(page.getByLabel("Address", { exact: true })).toHaveValue(
+      endpoint,
+    );
+    await expect(page.getByRole("main").getByRole("link", { name: "guide" }))
       .toHaveAttribute("href", "/docs/mcp");
 
-    await page.getByLabel("Token name").fill("Claude agent");
-    await page.getByRole("button", { name: "Read-only agent", exact: true })
-      .click();
-    await expect(page.locator("[data-api-state]")).toContainText(
-      "Read-only agent grants selected.",
-    );
-    await expect(page.getByLabel("Read people", { exact: true }))
+    // It reads everything, and may add people besides.
+    await page.getByRole("button", { name: "Create a token" }).click();
+    const form = page.getByRole("dialog", { name: "Create a token" });
+    await form.getByLabel("Name", { exact: true }).fill("Claude agent");
+    await expect(form.getByRole("radio", { name: "Read everything" }))
       .toBeChecked();
-    const editPeople = page.getByLabel("Edit people", { exact: true });
-    await expect(editPeople).not.toBeChecked();
-    await expect(page.getByLabel("Edit gifts and debts", { exact: true })).not
-      .toBeChecked();
-    await editPeople.check();
-    const granted = (await page.locator('input[name="scopes"]:checked')
+    await form.getByRole("radio", { name: "Only what I choose" }).check();
+    await form.getByRole("checkbox", { name: "Edit people" }).check();
+    const granted = (await form.getByRole("checkbox", { checked: true })
       .evaluateAll((inputs) =>
         inputs.map((input) => (input as HTMLInputElement).value)
       )).sort();
+    expect(granted).toContain("people:read");
     expect(granted).toContain("people:write");
     expect(granted).not.toContain("people:delete");
     expect(granted).not.toContain("gifts:write");
-    await page.getByRole("button", { name: "Create token", exact: true })
-      .click();
-    const secretInput = page.getByLabel("New API token secret");
-    await expect(secretInput).toBeVisible();
-    const secret = await secretInput.inputValue();
+    await form.getByRole("button", { name: "Create token" }).click();
+    const field = page.getByLabel("Token", { exact: true });
+    await expect(field).toBeVisible();
+    const secret = await field.inputValue();
     expect(secret).toMatch(/^kin_pat_[0-9a-f-]+\.[A-Za-z0-9_-]+$/);
-    for (
-      const name of [
-        "Claude Code command with your new token",
-        "JSON configuration with your new token",
-      ]
-    ) {
-      const snippet = page.getByRole("region", { name, exact: true });
-      await expect(snippet).toContainText(`Bearer ${secret}`);
-      await expect(snippet).toContainText(endpoint);
+    // The setup to paste has the new token and the address in it.
+    for (const name of ["Claude Code command", "JSON configuration"]) {
+      const setup = page.getByLabel(name, { exact: true });
+      await expect(setup).toContainText(`Bearer ${secret}`);
+      await expect(setup).toContainText(endpoint);
     }
 
     // A separate context: an MCP client has neither the session cookie nor an
@@ -143,7 +130,6 @@ test(
       extraHTTPHeaders: { Authorization: `Bearer ${secret}` },
     });
     let personId: string;
-    let memberId: string;
     try {
       const initialized = await resultOf(
         await rpc(agent, {
@@ -186,7 +172,6 @@ test(
       expect([...context.structuredContent.token.scopes].sort()).toEqual(
         granted,
       );
-      memberId = context.structuredContent.memberId;
 
       const person = {
         familyName: "Hopper",
@@ -248,28 +233,19 @@ test(
 
     // The browser sees what the agent made, attributed to the member.
     await page.goto("/app/people");
-    await expect(
-      page.locator(`#people-directory-list a[href="/app/people/${personId}"]`),
-    ).toContainText("Grace Hopper");
+    await expect(page.getByRole("link", { name: "Grace Hopper" }))
+      .toHaveAttribute("href", `/app/people/${personId}`);
     await page.goto("/app/settings/audit");
-    await page.getByLabel("Person ID").fill(personId);
-    await page.getByLabel("Actor member ID").fill(memberId);
-    await page.getByRole("searchbox", { name: "Action", exact: true }).fill(
-      "people.person-created",
-    );
-    await page.getByRole("button", { name: "Apply filters" }).click();
-    const events = page.locator("[data-audit-list] li");
-    await expect(events).toHaveCount(1);
-    await expect(events.first()).toContainText("People person created");
-    await expect(events.first()).toContainText(
-      `Workspace member ${memberId} · Grace Hopper`,
-    );
+    const added = page.locator("#history-events li").filter({
+      hasText: "You added Grace Hopper",
+    });
+    await expect(added).toHaveCount(1);
+    await expect(added.getByRole("link", { name: "Grace Hopper" }))
+      .toHaveAttribute("href", `/app/people/${personId}`);
 
     // Revoking the token in settings cuts the agent off at its next request.
     await page.goto("/app/settings/api");
-    const row = page.locator("[data-api-list] li", { hasText: "Claude agent" });
-    await row.getByRole("button", { name: "Revoke", exact: true }).click();
-    await expect(row).toContainText("Revoked");
+    await revokeToken(page, "Claude agent");
     const revoked = await playwright.request.newContext({
       baseURL: origin,
       ignoreHTTPSErrors: true,
@@ -286,7 +262,7 @@ test(
 );
 
 test(
-  "[API-003] signed-out visitors read the MCP guide without JavaScript",
+  "[API-003] signed-out visitors read the assistant guide without JavaScript",
   {
     annotation: { type: "flow", description: "API-003" },
   },
@@ -304,7 +280,7 @@ test(
         "public.mcp-guide",
       );
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-        "MCP guide",
+        "Assistant guide",
       );
       await expect(page.locator(".reference-meta")).toContainText(
         `POST ${MCP_PATH}`,

@@ -1,15 +1,10 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
-import {
-  act,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoAxeViolations } from "../../../testing/a11y.ts";
 import {
+  type ApiRoutes,
   deferred,
   jsonResponse,
   problemResponse,
@@ -17,325 +12,146 @@ import {
   unreachable,
 } from "../../../testing/api.ts";
 import { ids, workspaceSession } from "../../../testing/fixtures.ts";
+import { renderIsland } from "../../../testing/render.tsx";
 import {
-  drawShell,
-  element,
-  mountPending,
-  mountSettled,
-} from "../../../testing/render.tsx";
-import {
-  mountWorkspaceDanger,
-  WORKSPACE_DANGER_ISLAND,
-} from "./workspace-danger.tsx";
-import { clearSessionCache } from "../../../lib/workspace-context.ts";
+  readActiveWorkspace,
+  setActiveWorkspace,
+} from "../../../lib/workspace-context.ts";
+import { WorkspaceDanger } from "./workspace-danger.tsx";
+// Fetched on the first press; at hand here, however busy the machine is.
+import "../shared/typed-confirm.tsx";
 
-const SESSION = "GET /api/v1/session";
-const PREVIEW = "GET /api/v1/settings/workspace-lifecycle";
+const IMPACT = "GET /api/v1/settings/workspace-lifecycle";
 const RESET = "POST /api/v1/settings/workspace-lifecycle/reset";
 const DELETE = "DELETE /api/v1/settings/workspace-lifecycle";
-const page = readFileSync(
-  "apps/web/src/pages/app/settings/workspace/danger-zone.astro",
-  "utf8",
-);
-const preview = {
-  activeSessionCount: 2,
-  confirmations: {
-    deleteWorkspace: "DELETE Family",
-    resetWorkspace: "RESET Family",
-  },
-  counts: { journalPosts: 3, people: 4 },
-  impactToken: "a".repeat(64),
-  status: "ready",
-  workspace: { id: ids.workspace, name: "Family" },
-};
+const gone = (status: "deleted" | "reset") =>
+  jsonResponse({ cleanupStatus: "complete", next: "/auth/sign-in", status });
 
-function shell(): void {
-  drawShell(
-    "<main data-workspace-danger><div data-danger-surface></div></main>",
-  );
-}
-
-const mount = (navigate = vi.fn()) =>
-  mountSettled(() => mountWorkspaceDanger(document, navigate));
-const status = () => element("[data-danger-status]");
-const resetForm = () => element<HTMLFormElement>("[data-danger-reset]");
-const deleteForm = () => element<HTMLFormElement>("[data-danger-delete]");
-const button = (name: string) =>
-  screen.getByRole<HTMLButtonElement>("button", { hidden: true, name });
-
-function fill(form: HTMLFormElement, confirmation: string): void {
-  const scope = within(form);
-  act(() => {
-    fireEvent.input(scope.getByLabelText(/confirmation/i), {
-      target: { value: confirmation },
-    });
-    fireEvent.input(scope.getByLabelText("Current password"), {
-      target: { value: "current" },
-    });
-  });
-}
-
-function submit(form: HTMLFormElement): void {
-  act(() => {
-    fireEvent.submit(form);
-  });
-}
-
-afterEach(() => sessionStorage.clear());
-
-describe("WORKSPACE-002 workspace danger zone", () => {
-  it("does nothing without its region", async () => {
-    drawShell("<p>Other page</p>");
-    const api = stubApi();
-    await mount();
-    expect(api.calls()).toEqual([]);
-    expect(WORKSPACE_DANGER_ISLAND).toBe("settings-workspace-danger");
+/** What is in the workspace, and the token for having been told so. */
+const impact = (people: number, impactToken: string) =>
+  jsonResponse({
+    activeSessionCount: 1,
+    confirmations: {
+      deleteWorkspace: "DELETE Personal",
+      resetWorkspace: "RESET Personal",
+    },
+    counts: { members: 1, people },
+    impactToken,
+    status: "ready",
+    workspace: { id: ids.workspace, name: "Personal" },
   });
 
-  it("keeps destructive submissions disabled until current impact is ready", async () => {
-    expect(page.match(/type="submit" disabled>/g)).toHaveLength(2);
-    shell();
-    const loaded = deferred<Response>();
-    const api = stubApi({
-      [PREVIEW]: loaded.promise,
-      [SESSION]: jsonResponse(workspaceSession()),
-    });
-    const settled = mountPending(() => mountWorkspaceDanger(document));
-    await waitFor(() => expect(api.calls()).toContain(PREVIEW));
-    expect(status().textContent).toBe("Loading current impact…");
-    expect(button("Delete workspace").disabled).toBe(true);
-    expect(button("Reset workspace data").disabled).toBe(true);
-    fill(deleteForm(), "DELETE Family");
-    submit(deleteForm());
-    await act(async () => {
-      loaded.resolve(jsonResponse(preview));
-      await settled;
-    });
-    expect(button("Delete workspace").disabled).toBe(false);
-    expect(api.calls()).toEqual([SESSION, PREVIEW]);
-  });
+const user = userEvent.setup();
+const navigate = vi.fn();
 
-  it("renders current impact and submits its authoritative token once", async () => {
-    shell();
-    sessionStorage.setItem("kinship.active-workspace", ids.workspace);
-    const answered = deferred<Response>();
-    const api = stubApi({
-      [DELETE]: answered.promise,
-      [PREVIEW]: jsonResponse(preview),
-      [SESSION]: jsonResponse(workspaceSession()),
-    });
-    const navigate = vi.fn();
-    await mount(navigate);
-    expect(status().textContent).toBe(
-      "Current impact loaded. Review it before confirming.",
-    );
-    const counts = element("[data-danger-counts]");
-    expect(counts.hidden).toBe(false);
-    expect(counts.textContent).toBe("journal posts3people4");
-    expect(element("[data-danger-sessions]").textContent).toBe("2");
-    expect(element("[data-reset-confirmation]").textContent).toBe(
-      "RESET Family",
-    );
-    expect(element("[data-delete-confirmation]").textContent).toBe(
-      "DELETE Family",
-    );
-    await expectNoAxeViolations(document.body);
-    fill(deleteForm(), "DELETE Family");
-    submit(deleteForm());
-    expect(status().textContent).toBe(
-      "Reauthenticating and revalidating current impact…",
-    );
-    expect(button("Delete workspace").disabled).toBe(true);
-    submit(deleteForm());
-    await act(async () => {
-      answered.resolve(jsonResponse({
-        cleanupStatus: "complete",
-        next: "/auth/sign-in",
-        status: "deleted",
-      }));
-      await answered.promise;
-    });
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/auth/sign-in"));
-    expect(api.bodies()).toEqual([{
-      confirmation: "DELETE Family",
-      impactToken: "a".repeat(64),
-      password: "current",
-    }]);
-    expect(sessionStorage.getItem("kinship.active-workspace")).toBeNull();
-  });
-
-  it("re-enables reset after revalidation refuses it or the server is unreachable", async () => {
-    shell();
-    stubApi({
-      [PREVIEW]: jsonResponse(preview),
-      [RESET]: [
-        problemResponse(409, { detail: "Impact changed" }),
-        unreachable,
-      ],
-      [SESSION]: jsonResponse(workspaceSession()),
-    });
-    const navigate = vi.fn();
-    await mount(navigate);
-    fill(resetForm(), "RESET Family");
-    submit(resetForm());
-    await waitFor(() => expect(status().textContent).toBe("Impact changed"));
-    expect(button("Reset workspace data").disabled).toBe(false);
-    submit(resetForm());
-    await waitFor(() =>
-      expect(status().textContent).toBe("The workspace was not changed.")
-    );
-    expect(button("Reset workspace data").disabled).toBe(false);
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  /** A session that signed in an hour ago: inside the three-hour grace. */
-  const freshSession = () =>
-    workspaceSession({
+/** Presses one of the two; the member signed in a moment ago. */
+async function ask(name: string, routes: ApiRoutes) {
+  const api = stubApi({
+    "GET /api/v1/session": jsonResponse(workspaceSession({
       session: {
-        expiresAt: new Date(Date.now() + 11 * 3_600_000).toISOString(),
-        recentlyAuthenticatedUntil: new Date(Date.now() + 2 * 3_600_000)
-          .toISOString(),
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        recentlyAuthenticatedUntil: "2099-01-01T00:00:00.000Z",
         remembered: false,
       },
-    });
-  const typeConfirmation = (form: HTMLFormElement, value: string) =>
-    act(() => {
-      fireEvent.input(within(form).getByLabelText(/confirmation/i), {
-        target: { value },
-      });
-    });
-
-  it("[REL-137] asks for no password inside the grace and sends none", async () => {
-    shell();
-    const api = stubApi({
-      [DELETE]: jsonResponse({
-        cleanupStatus: "complete",
-        next: "/auth/sign-in",
-        status: "deleted",
-      }),
-      [PREVIEW]: jsonResponse(preview),
-      [SESSION]: jsonResponse(freshSession()),
-    });
-    const navigate = vi.fn();
-    await mount(navigate);
-    expect(screen.queryByLabelText("Current password")).toBeNull();
-    typeConfirmation(deleteForm(), "DELETE Family");
-    submit(deleteForm());
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/auth/sign-in"));
-    expect(api.bodies()).toEqual([{
-      confirmation: "DELETE Family",
-      impactToken: "a".repeat(64),
-    }]);
+    })),
+    [IMPACT]: impact(3, "first"),
+    ...routes,
   });
+  setActiveWorkspace(ids.workspace);
+  await renderIsland(<WorkspaceDanger navigate={navigate} />);
+  await user.click(await screen.findByRole("button", { name }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  return {
+    confirm: () => user.click(dialog.getByRole("button", { name })),
+    dialog,
+    password: () => dialog.queryByLabelText("Current password"),
+    sent: () => api.requests().filter(({ method }) => method !== "GET"),
+    words: () => dialog.getByLabelText<HTMLInputElement>(/^Type/),
+  };
+}
 
-  it("[REL-137] shows the password field when the server asks, keeping what was typed", async () => {
-    shell();
-    const api = stubApi({
-      [PREVIEW]: jsonResponse(preview),
-      [RESET]: [
-        problemResponse(403, {
-          code: "reauthentication_required",
-          detail: "Enter your current password to continue.",
-        }),
-        jsonResponse({
-          cleanupStatus: "complete",
-          next: "/auth/sign-in",
-          status: "reset",
-        }),
-      ],
-      [SESSION]: jsonResponse(freshSession()),
-    });
-    const navigate = vi.fn();
-    await mount(navigate);
-    expect(screen.queryByLabelText("Current password")).toBeNull();
-    typeConfirmation(resetForm(), "RESET Family");
-    submit(resetForm());
-    await waitFor(() =>
-      expect(status().textContent).toBe(
-        "Enter your current password to continue.",
-      )
+afterEach(() => {
+  navigate.mockClear();
+  sessionStorage.clear();
+});
+
+describe("resetting or deleting a workspace", () => {
+  it("resets it once, for what the owner was told is in it", async () => {
+    const answer = deferred<Response>();
+    const { confirm, password, sent, words } = await ask(
+      "Reset this workspace",
+      { [RESET]: answer.promise },
     );
-    const password = within(resetForm()).getByLabelText<HTMLInputElement>(
-      "Current password",
-    );
-    expect(password.required).toBe(true);
-    expect(
-      within(resetForm()).getByLabelText<HTMLInputElement>(
-        /confirmation/i,
-      ).value,
-    ).toBe("RESET Family");
-    expect(button("Reset workspace data").disabled).toBe(false);
-    act(() => {
-      fireEvent.input(password, { target: { value: "current" } });
-    });
-    submit(resetForm());
+    await expectNoAxeViolations(screen.getByRole("alertdialog"));
+    expect(password()).toBeNull();
+    await confirm();
+    expect(sent()).toEqual([]);
+    await user.type(words(), "RESET Personal{Enter}{Enter}");
+    answer.resolve(gone("reset"));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/auth/sign-in"));
-    expect(api.bodies()).toEqual([
-      { confirmation: "RESET Family", impactToken: "a".repeat(64) },
-      {
-        confirmation: "RESET Family",
-        impactToken: "a".repeat(64),
-        password: "current",
-      },
+    expect(sent().map(({ body }) => body)).toEqual([
+      { confirmation: "RESET Personal", impactToken: "first" },
     ]);
+    expect(readActiveWorkspace()).toBeUndefined();
   });
 
-  it("[REL-137] withdraws both forms without an owner session or an impact", async () => {
-    for (
-      const [routes, message] of [
-        [{
-          [SESSION]: jsonResponse(
-            workspaceSession({ member: { id: ids.member, role: "admin" } }),
-          ),
-        }, "An active owner session could not be confirmed."],
-        [
-          { [SESSION]: unreachable },
-          "An active owner session could not be confirmed.",
+  it("asks for the password when the server wants it, and keeps the words", async () => {
+    const { confirm, password, sent, words } = await ask(
+      "Delete this workspace",
+      {
+        [DELETE]: [
+          problemResponse(403, { code: "reauthentication_required" }),
+          gone("deleted"),
         ],
-        [{
-          [PREVIEW]: problemResponse(503, { detail: "Impact unavailable" }),
-          [SESSION]: jsonResponse(workspaceSession()),
-        }, "Impact unavailable"],
-        [{
-          [PREVIEW]: unreachable,
-          [SESSION]: jsonResponse(workspaceSession()),
-        }, "Current workspace impact could not be loaded."],
-      ] as const
-    ) {
-      shell();
-      clearSessionCache();
-      stubApi(routes);
-      const unmount = await mount();
-      expect(status().textContent).toBe(message);
-      expect(resetForm().hidden).toBe(true);
-      expect(deleteForm().hidden).toBe(true);
-      expect(element("[data-danger-counts]").hidden).toBe(true);
-      unmount();
-    }
+      },
+    );
+    await user.type(words(), "DELETE Personal");
+    await confirm();
+    await waitFor(() => expect(password()).not.toBeNull());
+    expect(words().value).toBe("DELETE Personal");
+    await user.type(password()!, "a password");
+    await confirm();
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sent().at(-1)!.body).toEqual({
+      confirmation: "DELETE Personal",
+      impactToken: "first",
+      password: "a password",
+    });
   });
 
-  it("holds both destructive actions while either is in flight", async () => {
-    shell();
-    const reset = deferred<Response>();
-    const api = stubApi({
-      [PREVIEW]: jsonResponse(preview),
-      [RESET]: reset.promise,
-      [SESSION]: jsonResponse(workspaceSession()),
+  it("says anew what goes when that has changed, and asks again", async () => {
+    const { confirm, dialog, sent, words } = await ask("Reset this workspace", {
+      [IMPACT]: [impact(3, "first"), impact(4, "second")],
+      [RESET]: [
+        problemResponse(409, { code: "stale_impact_preview" }),
+        unreachable,
+        gone("reset"),
+      ],
     });
-    await mount();
-    fill(resetForm(), "RESET Family");
-    fill(deleteForm(), "DELETE Family");
-    submit(resetForm());
-    expect(button("Reset workspace data").disabled).toBe(true);
-    expect(button("Delete workspace").disabled).toBe(true);
-    submit(deleteForm());
-    expect(api.calls()).not.toContain(DELETE);
-    await act(async () => {
-      reset.resolve(problemResponse(409, { detail: "Impact changed" }));
-      await reset.promise;
+    await user.type(words(), "RESET Personal");
+    await confirm();
+    await waitFor(() => dialog.getByText(/^4\speople/));
+    await confirm();
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await dialog.findByRole("alert");
+    expect(navigate).not.toHaveBeenCalled();
+    await confirm();
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(
+      sent().map(({ body }) => (body as { impactToken: string }).impactToken),
+    )
+      .toEqual(["first", "second", "second"]);
+  });
+
+  it("offers neither while it is not known what would go", async () => {
+    stubApi({
+      "GET /api/v1/session": jsonResponse(workspaceSession()),
+      [IMPACT]: [unreachable, impact(0, "first")],
     });
-    await waitFor(() =>
-      expect(button("Delete workspace").disabled).toBe(false)
-    );
+    await renderIsland(<WorkspaceDanger navigate={navigate} />);
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getAllByRole("button")).toEqual([again]);
+    await user.click(again);
+    await screen.findByRole("button", { name: "Delete this workspace" });
   });
 });

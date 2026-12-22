@@ -3,10 +3,17 @@ import { createPerson, registerVerified } from "./support/api.ts";
 import { origin } from "./support/env.ts";
 import { bareToken } from "./support/mail.ts";
 import { expectAccessible } from "./support/page-checks.ts";
-import { submitSignIn } from "./support/sign-in.ts";
+import {
+  addPersonDetail,
+  chooseFor,
+  openPerson,
+  saveDialog,
+} from "./support/profile.ts";
+import { answerQuestion } from "./support/questions.ts";
+import { signIn } from "./support/sign-in.ts";
 
 test(
-  "[FILES-001] attaches, retrieves, quarantines, and removes person files",
+  "[FILES-001] keeps a document with a person, holds back a false picture, and deletes a file",
   {
     annotation: [
       { type: "flow", description: "FILES-001" },
@@ -14,8 +21,7 @@ test(
     ],
   },
   async ({ browserName, page, request }) => {
-    test.setTimeout(300_000);
-    page.setDefaultTimeout(15_000);
+    page.setDefaultTimeout(10_000);
     const email = `files-${browserName}-${Date.now()}@example.test`;
     await registerVerified(request, {
       email,
@@ -23,67 +29,60 @@ test(
       lastName: "Keeper",
       workspaceName: "File circle",
     }, bareToken);
-    await submitSignIn(page, email);
-
-    const personId = await createPerson(page.request, {
-      givenName: "Ada",
+    await signIn(page, email);
+    const ada = await createPerson(page.request, {
       familyName: "Lovelace",
+      givenName: "Ada",
     });
-    if (process.env.E2E_DEV_SHELL === "1") {
-      await page.route(`**/app/people/${personId}*`, async (route) => {
-        const shell = await request.get(
-          `${origin}/internal/person-profile-shell`,
-        );
-        await route.fulfill({ response: shell });
-      });
-    }
-    await page.goto(`/app/people/${personId}?section=documents`);
-    await expect(page.locator("body")).toHaveAttribute(
-      "data-page-id",
-      "people.profile",
-    );
-    await expect(page.getByRole("heading", { name: "Ada Lovelace" }))
-      .toBeVisible();
-    const documents = page.locator('[data-person-files="document"]');
-    await expect(documents.getByText("No documents saved.")).toBeVisible();
-    await documents.getByRole("button", { name: "Attach document" }).click();
-    await documents.getByLabel("Title").fill("Care plan");
-    await documents.getByLabel("File").setInputFiles({
+    await openPerson(page, ada);
+    const files = page.getByRole("region", { name: "Photos and documents" });
+    await expect(files).toHaveCount(0);
+
+    let dialog = await addPersonDetail(page, "Photo or document");
+    await dialog.getByLabel("File").setInputFiles({
       buffer: Buffer.from("%PDF-1.7 person care plan"),
       mimeType: "application/pdf",
       name: "care-plan.pdf",
     });
-    await documents.getByRole("button", { name: "Upload" }).click();
-    const documentRow = documents.locator("li", { hasText: "Care plan" });
-    await expect(documentRow).toContainText("Available");
-    const downloadPromise = page.waitForResponse((response) =>
-      response.url().includes(`/api/v1/people/${personId}/files/`) &&
-      response.url().endsWith("/content")
-    );
-    await documentRow.getByRole("link", { name: "Download" }).click();
-    expect((await downloadPromise).status()).toBe(200);
+    await expect(dialog.getByLabel("Title")).toHaveValue("care-plan");
+    await dialog.getByLabel("Title").fill("Care plan");
+    await saveDialog(dialog);
+    await page.reload();
+    const plan = files.getByRole("link", { name: "Care plan" });
+    const kept = await page.request.get((await plan.getAttribute("href"))!);
+    expect(kept.status()).toBe(200);
+    expect(await kept.text()).toBe("%PDF-1.7 person care plan");
 
-    const photos = page.locator('[data-person-files="photo"]');
-    await photos.getByRole("button", { name: "Attach photo" }).click();
-    await photos.getByLabel("Title").fill("Suspicious portrait");
-    await photos.getByLabel("File").setInputFiles({
+    // What is not the picture it claims to be is kept, but nobody opens it.
+    await files.getByRole("button", { name: "File" }).click();
+    dialog = page.getByRole("dialog");
+    await dialog.getByLabel("File").setInputFiles({
       buffer: Buffer.from("not-a-jpeg"),
       mimeType: "image/jpeg",
-      name: "portrait.jpg",
+      name: "Portrait.jpg",
     });
-    await photos.getByRole("button", { name: "Upload" }).click();
-    await expect(photos.locator("li", { hasText: "Suspicious portrait" }))
-      .toContainText("Quarantined");
-    await expect(
-      photos.locator("li", { hasText: "Suspicious portrait" }).getByRole(
-        "link",
-        { name: "Download" },
-      ),
-    ).toHaveCount(0);
-
-    await documentRow.getByRole("button", { name: "Remove" }).click();
-    await expect(documents.getByText("File removed.")).toBeVisible();
-    await expect(documentRow).toHaveCount(0);
+    await saveDialog(dialog);
+    await expect(files.getByText(/didn’t pass the safety check/u))
+      .toBeVisible();
+    await expect(files.getByRole("link")).toHaveCount(1);
     await expectAccessible(page);
+
+    await chooseFor(page, "Care plan", "Delete");
+    await answerQuestion(page, "Delete file");
+    await expect(plan).toHaveCount(0);
+    await page.reload();
+    await expect(files.getByText("Portrait")).toBeVisible();
+    await expect(plan).toHaveCount(0);
+
+    // It is found under the person it belongs to and nobody else.
+    const { files: [portrait] } = await (await page.request.get(
+      `${origin}/api/v1/people/${ada}/files`,
+    )).json() as { files: { fileId: string }[] };
+    const elsewhere = await page.request.get(
+      `${origin}/api/v1/people/${crypto.randomUUID()}/files/${
+        portrait!.fileId
+      }/content`,
+    );
+    expect(elsewhere.status()).toBe(404);
   },
 );

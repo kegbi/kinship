@@ -1,35 +1,20 @@
 ---
-import Breadcrumb from "../../../../components/Breadcrumb.astro";
-import SettingsNavigation from "../../../../components/SettingsNavigation.astro";
-import ApplicationLayout from "../../../../layouts/ApplicationLayout.astro";
-import "../../../../styles/page-settings.css";
+import Loading from "../../../../components/Loading.astro";
+import { buttonVariants } from "../../../../components/ui/variants.ts";
+import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+
 export const prerender = true;
-import {
-  buttonVariants,
-} from "../../../../components/ui/variants.ts";
 ---
-<ApplicationLayout current="settings" description="Review import history." pageId="settings.import" title="Import history — Kinship">
-  <main id="main-content" class="page-frame settings-page" tabindex="-1" data-requires-workspace-admin data-import-index>
-    <div class="settings-layout">
-      <SettingsNavigation currentPage="settings.import" />
-      <div class="settings-content import-page">
-    <Breadcrumb trail={[
-      { href: "/app/settings", label: "Settings" },
-      { label: "Import" },
-    ]} />
-    <header class="settings-heading"><div><p class="eyebrow">Data settings</p><h1>Import</h1><p>Validated Monica, vCard, and CSV imports and their current status.</p></div><a class={buttonVariants({ className: "mt-(--space-4)", shape: "pill" })} href="/app/settings/import/new">New import</a></header>
-    <div class="contents" data-import-history-surface>
-    <p data-import-state class="section-state" role="status" aria-live="polite">Loading import history…</p>
-    <button data-import-retry class={buttonVariants({ variant: "outline" })} type="button" hidden>Retry</button>
-    <ol data-import-history class="import-history" aria-label="Import history"></ol>
-    </div>
-      </div>
-    </div>
-  </main>
-</ApplicationLayout>
+
+<SettingsLayout access="admin" description="Bring people in from Monica, another address book, or a spreadsheet." heading="Import" pageId="settings.import">
+  <div class="section">
+    <p class="mb-4">Bring people in from Monica, another address book, or a spreadsheet.</p>
+    <a class={buttonVariants()} href="/app/settings/import/new">Import a file</a>
+  </div>
+  <div data-import-history-surface><Loading /></div>
+</SettingsLayout>
+
 <script>
-  // The import history is an island (`features/settings/imports/`, GAP-033)
-  // that takes over the region drawn above.
   import { mountImportHistory } from "../../../../features/settings/imports/import-history.tsx";
-  void mountImportHistory();
+  mountImportHistory();
 </script>

@@ -198,15 +198,15 @@ pages:
       - PLANNING-002
       - INTERACTION-001
     sections:
-      - attention-queue
+      - agenda
       - people-due-for-contact
-      - upcoming
       - recently-viewed-people
-      - favorite-notes
+      - pinned-notes
       - recent-activity
     localActions:
-      - quick-capture
+      - log-contact
       - complete-task
+      - dismiss-undelivered-reminder
       - open-person
       - open-person-section
       - open-all-tasks
@@ -219,10 +219,9 @@ pages:
     flowIds: [PEOPLE-002, PEOPLE-007, PEOPLE-008, PEOPLE-009, PEOPLE-010]
     sections:
       - search
-      - saved-filters
-      - tags
-      - tag-facet
       - starred
+      - time-to-reach-out
+      - tag
       - sort
       - active-people
       - duplicates
@@ -230,16 +229,16 @@ pages:
       - bulk-actions
     # GAP-049: the duplicate review. It stays out of the page while `loading`,
     # when there is nothing to review (`empty`), and when it could not be read
-    # (`unavailable`); `ready` shows the folded summary, `reviewing` the pairs,
+    # (`unavailable`); `ready` is one line beside the title, `reviewing` the
+    # dialog with the pairs,
     # `merging` a pair's confirmation, and `stale` a merge refused because one
     # of the pair, or what it would discard, changed; the confirmation then
     # reads the preview again. A name or an email or phone value shared by
     # more than 5 people pairs nobody, so such a crowd never floods the
     # review; any of them can still be merged from their person menu.
     # REL-064: `dismissing` marks a pair as not duplicates for every member,
-    # with every pair action busy; `dismissed` drops the pair and says so on
-    # the review's status line, which stays in view once no pair is left, and
-    # a refused dismissal keeps the pair and says why on that line.
+    # with every pair action busy; `dismissed` drops the pair, and a refused
+    # dismissal keeps it and says why.
     sectionStates:
       duplicates:
         - loading
@@ -251,39 +250,38 @@ pages:
         - stale
         - dismissing
         - dismissed
-      # GAP-051 (PEOPLE-009): a checkbox per row and one for the page shown.
-      # `none` shows no bulk bar; `selected` holds 1 to 100 people; `capped`
-      # says the 100-person limit refused more. A new search, tag filter,
-      # sort, or view clears the selection. Appending pages preserves it.
+      # GAP-051 (PEOPLE-009): `off` is the list as it is read. Select puts a
+      # tick before each row and one before everybody shown, and the bar of
+      # actions in the place of the filters; `none`, `selected` with 1 to 100
+      # people, and `capped`, which says the 100-person limit refused more.
+      # Appending pages preserves the selection; Done leaves it.
       selection:
+        - off
         - none
         - selected
         - capped
-      # The sticky bulk bar while anything is selected: `idle` offers Add
-      # tag…, Remove tag…, Archive, Delete, Export vCard, and Clear; `choosing-tag`
-      # picks a tag from the loaded tag options; `confirming-archive` asks before archiving; `running` is busy
-      # and inert; `reported` shows the done, unchanged, and failed counts
-      # with each failed person named, and outlives the one refresh after it;
+      # `idle` offers Add tag, Remove tag, Archive, and in a menu the vCard
+      # and Delete; `choosing-tag` finds a tag by name; `running` is busy;
+      # `reported` says what was done, with an undo for archiving, and names
+      # each person it did not reach with the reason, who stays selected;
       # `refused` reports a request refused as a whole and keeps the
-      # selection.
+      # selection. Only deleting asks first.
       bulk-actions:
         - idle
         - choosing-tag
-        - confirming-archive
         - confirming-delete
         - running
         - reported
         - refused
-      # GAP-053 (PEOPLE-010): the view's most carried tags as chips with
-      # their person counts, at most 30. `truncated` adds More tags…, which
-      # moves to the tag options search; `selected` is the chip the list is
-      # filtered by, pressed, and choosing it again clears the filter.
-      tag-facet:
+      # GAP-053 (PEOPLE-010): one Tag menu, read when it opens. It holds the
+      # view's most carried tags with their person counts, at most 30, and
+      # finds any other by name; `selected` names the tag the list is
+      # filtered by on the button, and "Any tag" clears it.
+      tag:
         - loading
         - ready
         - empty
         - unavailable
-        - truncated
         - selected
       # Starred only lists starred people; Starred first lists them ahead of
       # everybody else, each group in the chosen order. Starred rows carry a
@@ -311,17 +309,17 @@ pages:
     flowIds: [PEOPLE-002, PEOPLE-004, PEOPLE-009, PEOPLE-010]
     sections:
       - archived-people
-      - tag-facet
+      - tag
       - starred
       - sort
       - selection
       - bulk-actions
     # GAP-051: the same selection and bulk bar as `people.index`, with Restore
-    # in place of Archive (without confirmation) and confirmed Delete. An archived person is
-    # read-only, so the bar offers no Add tag… or Remove tag… here and has no
-    # `choosing-tag` state.
+    # in place of Archive. An archived person is read-only, so the bar offers
+    # no tags here and has no `choosing-tag` state.
     sectionStates:
       selection:
+        - off
         - none
         - selected
         - capped
@@ -406,12 +404,12 @@ pages:
     # JOURNAL-002: the life-events section's own states beyond the page's
     # authenticated defaults. `read-only` is an archived person's list without
     # controls; `editing`, `saving`, and `validation-error` belong to its one
-    # editor, and `stale` is a save or removal refused for an old revision.
+    # dialog, and `stale` is a save or removal refused for an old revision.
     sectionStates:
-      # GAP-047: the hero's identity editor. `editing` is the open editor,
+      # GAP-047: the dialog for name and gender. `editing` is the open dialog,
       # `saving` a save in flight, `validation-error` a refused field such as
       # an archived gender option, `stale` a save refused for an old revision,
-      # and `read-only` an archived person, whose editor does not open.
+      # and `read-only` an archived person, for whom it does not open.
       identity-summary:
         - ready
         - editing
@@ -419,19 +417,18 @@ pages:
         - validation-error
         - stale
         - read-only
-        # GAP-053 (PEOPLE-010): the hero's Star toggle. `starred` and
+        # GAP-053 (PEOPLE-010): the star beside the name. `starred` and
         # `unstarred` are its pressed states, shared by the whole workspace;
-        # `star-saving` shows the new state at once and holds the toggle, and
-        # `star-failed` puts the star back with the refusal's words. An
-        # archived person's star is `read-only`.
+        # `star-saving` shows the new state at once, and `star-failed` puts
+        # the star back and says why. An archived person's star is
+        # `read-only`.
         - starred
         - unstarred
         - star-saving
         - star-failed
-      # GAP-047: each section the workspace can turn off has `hidden`. Its
-      # card and navigation link are absent, and a `?section=` deep link to it
-      # lands on the workspace with the quiet "This section is hidden in this
-      # workspace" notice.
+      # GAP-047: each section the workspace can turn off has `hidden`: nothing
+      # of it is on the page, and a `?section=` deep link to it lands on the
+      # person with a note that it is turned off in this workspace.
       contact-methods: [loading, ready, empty, error, forbidden, hidden]
       addresses: [loading, ready, empty, error, forbidden, hidden]
       relationships: [loading, ready, empty, error, forbidden, hidden]
@@ -556,7 +553,7 @@ pages:
         - unverified-fallback
       # GAP-052: the member's own calendar feed, a personal setting beside
       # reminder delivery. `loading` until its status is read, `unavailable`
-      # when it could not be; `none` offers "Create calendar feed", `active`
+      # when it could not be; `none` offers to turn it on, `active`
       # rotation and revocation with its creation and last use, and
       # `link-shown` the one-time subscription link with its warning, after a
       # create or a rotation, until it is dismissed. `busy` holds every feed
@@ -575,11 +572,9 @@ pages:
     rendering: static-shell-islands
     owner: identity
     flowIds: [AUTH-003, AUTH-004]
+    # Passwords, second factors, passkeys, and recovery codes belong here once
+    # they can be managed; until then the page does not mention them.
     sections:
-      - password
-      - multi-factor-authentication
-      - passkeys
-      - recovery-codes
       - sessions
 
   - id: settings.workspace
@@ -683,16 +678,16 @@ pages:
     owner: import-export
     flowIds: [IMPORT-001, IMPORT-002]
     sections:
-      - source-choice
       - source-upload
       - format-detection
       - column-mapping
       - dry-run
       - commit-confirmation
-    # GAP-050: `source-choice` picks Monica, vCard, or CSV. `format-detection`
-    # refuses a file that is not UTF-8 before it is uploaded. `column-mapping`
-    # is the CSV step: `preview` shows the header and first five rows with one
-    # field choice per column, `applying` a mapping in flight, `refused` a
+    # GAP-050: one field takes the file, and what is in it says whether it is
+    # Monica, vCard, or CSV. `format-detection` refuses a file that is not
+    # UTF-8 before it is uploaded. `column-mapping` is the CSV step: `preview`
+    # shows each column with examples from the first rows and one field
+    # choice, `applying` a mapping in flight, `refused` a
     # mapping that names nobody, and `resumed` a pending CSV import reopened
     # from `?import=<importId>`.
     sectionStates:

@@ -1,0 +1,294 @@
+/* Journal: a field to write in, and the days as text to read. */
+
+.page-head:has(+ .writing) {
+  margin-bottom: 1.125rem;
+}
+
+/* ---- Writing, and changing what was written ---- */
+
+.writing {
+  display: grid;
+  gap: .625rem;
+  padding: .875rem 1rem .75rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+}
+
+.page-head + .writing {
+  margin-bottom: 1.875rem;
+}
+
+.writing:focus-within {
+  border-color: var(--ink-1);
+}
+
+.writing:has(> :is(textarea, input):focus-visible) {
+  box-shadow: 0 0 0 3px var(--line-1);
+}
+
+/* The box is the field: it grows with what is written in it. */
+.writing > :is(textarea, input),
+.writing > :is(textarea, input):focus-visible {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.writing > input {
+  min-height: 1.75rem;
+}
+
+.writing > textarea {
+  min-height: 3.375rem;
+  font-size: 1rem;
+}
+
+@supports (field-sizing: content) {
+  .writing > textarea {
+    field-sizing: content;
+    resize: none;
+  }
+}
+
+.writing > .writing-title {
+  font-size: var(--text-large);
+  font-variation-settings: var(--flare);
+  font-weight: 640;
+}
+
+.writing > .writing-when {
+  display: flex;
+  gap: .625rem;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+
+.writing-when > input {
+  width: auto;
+}
+
+.writing-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* ---- How a day was ---- */
+
+.dots {
+  display: inline-flex;
+  gap: .25rem;
+}
+
+.dots > i {
+  width: .5625rem;
+  height: .5625rem;
+  border: 1.5px solid var(--line-2);
+  border-radius: 50%;
+}
+
+.dots > [data-on] {
+  border-color: var(--ink-1);
+  background: var(--ink-1);
+}
+
+.dots-field {
+  display: flex;
+  flex: 1;
+  gap: .375rem .625rem;
+  min-height: 2rem;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: var(--text-small);
+}
+
+.dots-field > .dots {
+  gap: .875rem;
+  padding: 0 .4375rem;
+}
+
+/* Five small dots to look at, each with room to press around it. */
+.dots-field .dots > input {
+  width: .625rem;
+  height: .625rem;
+}
+
+.dots-field .dots > input::before {
+  display: none;
+}
+
+.dots-field .dots > input::after {
+  inset: -.6875rem -.4375rem;
+}
+
+.dots-field .dots > input:hover {
+  border-color: var(--ink-1);
+}
+
+@media (pointer: coarse), (max-width: 700px) {
+  .dots-field > .dots {
+    gap: 1.875rem;
+    padding: 0 .9375rem;
+  }
+
+  .dots-field .dots > input {
+    width: .875rem;
+    height: .875rem;
+  }
+
+  .dots-field .dots > input::after {
+    inset: -.9375rem;
+  }
+}
+
+/* ---- The days ---- */
+
+.crumb + .journal-days {
+  margin-top: 1rem;
+}
+
+.journal-day {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: .5rem 1.5rem;
+  padding: 1.375rem 0;
+}
+
+.journal-day:first-child {
+  padding-top: 0;
+}
+
+.journal-day + .journal-day {
+  border-top: 1px solid var(--line-1);
+}
+
+.journal-date > :is(h1, h2) {
+  font-size: var(--text-body);
+  font-variation-settings: normal;
+  font-weight: 620;
+  letter-spacing: normal;
+  line-height: 1.4;
+}
+
+/* The marker reaches out of the line, so the words stay under each other. */
+.journal-date .mark {
+  margin-left: -.1875rem;
+}
+
+.journal-date small {
+  display: block;
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.journal-date > .dots {
+  margin-top: .625rem;
+}
+
+.journal-said {
+  display: grid;
+  gap: 1.125rem;
+  align-content: start;
+}
+
+/* The menu stands beside the first line; the rest has the whole width. */
+.journal-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: .5rem;
+  font-size: var(--text-lead);
+  line-height: 1.62;
+}
+
+.journal-entry > :where(:not(:first-child)) {
+  grid-column: 1 / -1;
+}
+
+.journal-entry > button {
+  grid-row: 1;
+  grid-column: 2;
+  align-self: start;
+  margin: calc((1.625rem - var(--control)) / 2) 0;
+}
+
+.journal-entry > :is(h2, h3) {
+  margin-bottom: .375rem;
+  color: var(--ink-1);
+  font-size: var(--text-large);
+  font-variation-settings: var(--flare);
+  font-weight: 640;
+  line-height: 1.3;
+}
+
+.journal-entry > :is(h2, h3) > a:not(:hover) {
+  text-decoration: none;
+}
+
+.journal-entry > p {
+  max-width: 62ch;
+  white-space: pre-line;
+}
+
+.journal-entry > p + p {
+  margin-top: .7em;
+}
+
+/* Something else that happened that day, kept to one quiet line. */
+.journal-linked {
+  color: var(--ink-2);
+  font-size: var(--text-small);
+}
+
+/* A phone has the date above the words, so these keep the width; the first
+   menu stands at the end of the date's line. */
+@media (max-width: 700px) {
+  .journal-day {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+  }
+
+  .journal-day:has(p, form) {
+    row-gap: .5rem;
+  }
+
+  /* Its row is now the first one of the day. */
+  .journal-said > :first-child > button {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .journal-date {
+    display: flex;
+    gap: .75rem;
+    align-items: center;
+  }
+
+  .journal-date small {
+    display: inline;
+  }
+
+  .journal-date > .dots {
+    margin-top: 0;
+  }
+
+  /* The question and its dots fill a line; what follows starts the next. */
+  .writing-end > .dots-field {
+    display: contents;
+  }
+
+  .dots-field > .dots {
+    flex: 1 0 calc(100% - 7rem);
+  }
+
+  .dots-field > :last-child:not(.dots) {
+    margin-right: auto;
+  }
+}

@@ -58,31 +58,23 @@ test("[AUTH-005] leaves a workspace or deletes personal identity safely", {
     "data-page-id",
     "settings.profile",
   );
-  // FEQ-11: the panel reads the current impact once the reader reaches it.
-  await page.locator("#lifecycle-impact").scrollIntoViewIfNeeded();
-  await expect(page.locator("#lifecycle-blockers")).toContainText(
-    "final active owner",
-  );
-  await expect(page.locator("#lifecycle-blockers")).toContainText(
-    "Transfer ownership",
-  );
-  await expect(
-    page.locator("#leave-workspace-form").getByRole("button", {
-      name: "Leave workspace",
-    }),
-  ).toBeDisabled();
+  const leave = page.getByRole("button", { name: "Leave this workspace" });
+  await leave.click();
+  // Nobody else could manage the workspace.
+  await expect(page.getByRole("dialog", { name: "You can’t leave yet" }))
+    .toContainText("Leave circle");
+  await page.keyboard.press("Escape");
 
   addBackupOwner(leavingWorkspace);
-  await page.reload();
-  const leaveForm = page.locator("#leave-workspace-form");
-  await expect(leaveForm.locator("#leave-confirmation-value")).toHaveText(
+  await leave.click();
+  const leaving = page.getByRole("alertdialog");
+  await leaving.getByLabel("Type LEAVE Leave circle to confirm").fill(
     "LEAVE Leave circle",
   );
   // REL-137: a session created minutes ago has just authenticated, so leaving
   // asks for no password.
-  await expect(leaveForm.getByLabel("Current password")).toHaveCount(0);
-  await leaveForm.getByLabel("Leave confirmation").fill("LEAVE Leave circle");
-  await leaveForm.getByRole("button", { name: "Leave workspace" }).click();
+  await expect(leaving.getByLabel("Current password")).toHaveCount(0);
+  await leaving.getByRole("button", { name: "Leave this workspace" }).click();
   await expect(page).toHaveURL(/\/auth\/sign-in$/);
   expect(database(
     `select count(*) from crm.workspace_members wm join crm.users u on u.id = wm.user_id where u.email = '${leavingEmail}' and wm.status = 'active'`,
@@ -101,29 +93,20 @@ test("[AUTH-005] leaves a workspace or deletes personal identity safely", {
   ageSessions(deletingEmail, 4);
   await page.evaluate(() => sessionStorage.clear());
   await page.goto("/app/settings/profile");
-  await page.locator("#lifecycle-impact").scrollIntoViewIfNeeded();
-  const deleteForm = page.locator("#delete-identity-form");
-  await expect(deleteForm.locator("#delete-confirmation-value")).toHaveText(
+  await page.getByRole("button", { name: "Delete your account" }).click();
+  const deleting = page.getByRole("alertdialog");
+  await deleting.getByLabel(`Type DELETE ${deletingEmail} to confirm`).fill(
     `DELETE ${deletingEmail}`,
   );
+  const currentPassword = deleting.getByLabel("Current password");
+  await currentPassword.fill("wrong password");
+  const confirm = deleting.getByRole("button", { name: "Delete your account" });
+  await confirm.click();
+  await expect(deleting.getByRole("alert")).toBeVisible();
   await expectAccessible(page);
 
-  await deleteForm.getByLabel("Deletion confirmation").fill(
-    `DELETE ${deletingEmail}`,
-  );
-  await deleteForm.getByLabel("Current password").fill("wrong password");
-  await deleteForm.getByRole("button", { name: "Delete personal identity" })
-    .click();
-  await expect(page.locator("#lifecycle-status")).toContainText(
-    "current password",
-  );
-  await expect(
-    deleteForm.getByRole("button", { name: "Delete personal identity" }),
-  ).toBeEnabled();
-
-  await deleteForm.getByLabel("Current password").fill(password);
-  await deleteForm.getByRole("button", { name: "Delete personal identity" })
-    .click();
+  await currentPassword.fill(password);
+  await confirm.click();
   await expect(page).toHaveURL(/\/auth\/sign-in$/);
   expect(database(
     `select status || ':' || (password_hash is null)::text from crm.users where email = 'deleted+' || id::text || '@invalid.kinship.local' and id in (select user_id from crm.workspace_members where workspace_id = '${deletingWorkspace}'::uuid and status = 'left')`,

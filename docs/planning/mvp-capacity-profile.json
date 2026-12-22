@@ -158,9 +158,9 @@
     },
     "pages": {
       "app.today": {
-        "requests": 7,
+        "requests": 6,
         "steps": 2,
-        "basis": "01 report target 7"
+        "basis": "measured after the redesign: session, attention, recent people, pinned notes, recent activity, notifications; the 01 report's target was 7"
       },
       "compliance.accept": {
         "requests": 3,
@@ -183,9 +183,9 @@
         "basis": "measured; the 01 report states no target"
       },
       "people.archived": {
-        "requests": 4,
+        "requests": 3,
         "steps": 2,
-        "basis": "measured; the 01 report states no target"
+        "basis": "measured after the redesign, whose Tag menu reads the tags when it opens"
       },
       "people.audit": {
         "requests": 3,
@@ -198,19 +198,19 @@
         "basis": "01 report shell target 2"
       },
       "people.index": {
-        "requests": 5,
-        "steps": 2,
-        "basis": "01 report target 5"
-      },
-      "people.profile": {
-        "requests": 5,
-        "steps": 3,
-        "basis": "measured rich person after AUD-Q3 (the rail arrives in the person read) and AUD-F5-fix (the Timeline cards below the fold wait for the settled layout): session, person with rail, notifications, timeline, view; within the 01 report's target of at most 6. Steps: session, person with rail, then the unified timeline its card's observer starts"
-      },
-      "people.profile#blank": {
         "requests": 4,
         "steps": 2,
-        "basis": "measured blank person after AUD-Q3: session, person with rail, notifications, view. The composed rail replaced the three rail reads AUD-F5's 7 still made for a blank person (tags, important dates, and reminders, which have no summary count); AUD-F5's 7 is superseded. Steps: session, then the person with its rail"
+        "basis": "measured after the redesign, whose Tag menu reads the tags when it opens; the 01 report's target was 5"
+      },
+      "people.profile": {
+        "requests": 6,
+        "steps": 3,
+        "basis": "measured rich person after the redesign: session, the person with everything beside their name, the first page of the history, notifications, view, and the gifts and debts once the person's counts say there are some; the 01 report's target of at most 6. Steps: session, the person, then the gifts and debts"
+      },
+      "people.profile#blank": {
+        "requests": 5,
+        "steps": 2,
+        "basis": "measured blank person after the redesign: session, the person, the first page of the history, notifications, view"
       },
       "settings.api-access": {
         "requests": 3,
@@ -243,9 +243,9 @@
         "basis": "01 report target 2-4 for settings"
       },
       "settings.index": {
-        "requests": 2,
-        "steps": 1,
-        "basis": "01 report shell target 2"
+        "requests": 3,
+        "steps": 2,
+        "basis": "session, then the values each setting shows, which the redesign added, and notifications"
       },
       "settings.integrations": {
         "requests": 3,
@@ -254,8 +254,8 @@
       },
       "settings.members": {
         "requests": 4,
-        "steps": 3,
-        "basis": "01 report target 2-4 for settings; the role controls read after the member and invitation lists"
+        "steps": 2,
+        "basis": "01 report target 2-4 for settings"
       },
       "settings.personalization": {
         "requests": 3,
@@ -268,7 +268,7 @@
         "basis": "01 report target 2-4 for settings"
       },
       "settings.profile": {
-        "requests": 4,
+        "requests": 3,
         "steps": 2,
         "basis": "01 report target 2-4 for settings"
       },

@@ -2,11 +2,11 @@
  * What the palette shows, without the DOM (GAP-027, GAP-048).
  *
  * The palette answers three kinds of query: nothing typed shows the people
- * the member viewed recently (a blank search's people group, FEQ-05), `>` lists the commands the member may run, and
- * anything else searches the workspace: its people, notes, activities,
- * journal posts, and tasks, each under its own heading. These functions turn
- * each answer into the groups of rows the list renders; the island only
- * fetches and draws.
+ * the member opened last (a blank search's people group, FEQ-05), `>` lists
+ * what the member may do and where they may go, and anything else searches
+ * people, notes, times they met up, the journal, and tasks, each under its
+ * own heading. These functions turn each answer into the groups of rows the
+ * list renders; the island only fetches and draws.
  *
  * Names and commands match by `name_search.ts`: in either script and on
  * either keyboard layout. Each row carries the ranges of its text the query
@@ -25,15 +25,18 @@ import {
   nameMatchRanges,
 } from "../../../../../packages/contracts/schemas/name_search.ts";
 import {
+  addPersonPath,
   displayPersonName,
   type PersonNameOrder,
 } from "../../lib/person-name.ts";
-import { groups } from "../../lib/settings-destinations.ts";
+import { DANGER_ZONE, groups } from "../../lib/settings-destinations.ts";
+import type { AddForm } from "../../features/add/openers.ts";
 
 export type MemberRole = SessionContext["member"]["role"];
 
+/** Opens the Add dialog it names, or else goes to `path`. */
 export interface PaletteCommand {
-  readonly command?: "log-interaction";
+  readonly add?: AddForm | "person";
   readonly label: string;
   readonly path?: string;
 }
@@ -68,7 +71,8 @@ export type PaletteRow =
     readonly path: string;
     /** The person a titled record belongs to, beside its title. */
     readonly person?: string;
-    readonly snippet: string;
+    /** The words around the match, unless the title says the same. */
+    readonly snippet?: string;
     readonly snippetMatches?: MatchRanges;
   }
   | {
@@ -86,13 +90,10 @@ export type PaletteRow =
     readonly label: string;
     readonly path: string;
   }
-  | {
-    readonly command?: "log-interaction";
+  | PaletteCommand & {
     readonly key: string;
     readonly kind: "command";
-    readonly label: string;
     readonly labelMatches?: MatchRanges;
-    readonly path?: string;
   };
 
 /**
@@ -107,15 +108,10 @@ export interface PaletteGroup {
 
 /** What the palette shows for one query once its answer is known. */
 export interface PaletteAnswer {
-  /** The copy under the input when nothing matched, or nothing to show. */
-  readonly empty?: string;
   readonly groups: readonly PaletteGroup[];
-  /**
-   * The people answered but the other groups could not in time: the list
-   * shows the people with a quiet note that the rest is unavailable.
-   */
-  readonly partial?: true;
-  readonly problem: boolean;
+  /** Said above the list: that nothing matched, or that some is missing. */
+  readonly said?: string;
+  /** Read out to someone who cannot see the list change. */
   readonly status: string;
 }
 
@@ -125,9 +121,10 @@ export function answerRows(answer: PaletteAnswer): readonly PaletteRow[] {
 }
 
 const primaryCommands: readonly PaletteCommand[] = [
-  { command: "log-interaction", label: "Log interaction" },
-  { label: "Add person", path: "/app/people/new" },
-  { label: "Add task", path: "/app/tasks" },
+  { add: "contact", label: "Log contact" },
+  { add: "person", label: "Add person", path: "/app/people/new" },
+  { add: "task", label: "Add task" },
+  { add: "reminder", label: "Add reminder" },
   { label: "Today", path: "/app" },
   { label: "People", path: "/app/people" },
   { label: "Tasks", path: "/app/tasks" },
@@ -141,19 +138,14 @@ const accessRank: Readonly<Record<MemberRole, number>> = {
   owner: 2,
 };
 
-/** The commands a member of `role` may run, settings included. */
+/** What a member of `role` may do and where they may go, settings included. */
 export function commandIndex(role: MemberRole): readonly PaletteCommand[] {
-  const settingsCommands = groups.flatMap((group) =>
-    group.destinations
-      .filter((destination) =>
-        accessRank[role] >= accessRank[destination.access]
-      )
-      .map((destination) => ({
-        label: `${group.label} · ${destination.label}`,
-        path: destination.href,
-      }))
-  );
-  return [...primaryCommands, ...settingsCommands];
+  return [
+    ...primaryCommands,
+    ...[...groups.flatMap(({ destinations }) => destinations), DANGER_ZONE]
+      .filter(({ access }) => accessRank[role] >= accessRank[access])
+      .map(({ href, label }) => ({ label: `Settings: ${label}`, path: href })),
+  ];
 }
 
 /**
@@ -211,21 +203,15 @@ function commandRows(
   filter?: string,
 ): readonly PaletteRow[] {
   return commands.map((command, index) => ({
-    ...(command.command ? { command: command.command } : {}),
+    ...command,
     key: `command:${index}`,
     kind: "command",
-    label: command.label,
     ...matched("labelMatches", command.label, filter),
-    ...(command.path ? { path: command.path } : {}),
   }));
 }
 
 function counted(amount: number, one: string, many: string): string {
   return `${amount} ${amount === 1 ? one : many}`;
-}
-
-function count(amount: number, one: string, many: string): string {
-  return `${counted(amount, one, many)} found`;
 }
 
 /** The answer to a `>` query: `filter` is what follows the `>`. */
@@ -234,11 +220,13 @@ export function commandAnswer(
   filter: string,
 ): PaletteAnswer {
   const matches = matchingCommands(commands, filter);
+  const none = "No commands match";
   return {
-    ...(matches.length === 0 ? { empty: "No commands match" } : {}),
     groups: [{ id: "commands", rows: commandRows(matches, filter) }],
-    problem: false,
-    status: count(matches.length, "command", "commands"),
+    ...(matches.length === 0 ? { said: none } : {}),
+    status: matches.length === 0
+      ? none
+      : counted(matches.length, "command", "commands"),
   };
 }
 
@@ -271,21 +259,6 @@ export function resultPerson(
     name: displayPersonName(person, nameOrder),
     ...(person.nickname ? { nickname: person.nickname } : {}),
   };
-}
-
-/**
- * Where "Add … as a new person" goes: the first word is the given name and
- * the rest the family name.
- */
-export function addPersonPath(query: string): string {
-  const firstSpace = query.indexOf(" ");
-  const givenName = firstSpace === -1 ? query : query.slice(0, firstSpace);
-  const familyName = firstSpace === -1
-    ? ""
-    : query.slice(firstSpace + 1).trim();
-  const parameters = new URLSearchParams({ givenName });
-  if (familyName) parameters.set("familyName", familyName);
-  return `/app/people/new?${parameters.toString()}`;
 }
 
 function matchesExactly(person: SearchPerson, query: string): boolean {
@@ -321,7 +294,7 @@ function peopleRows(
       rows.push({
         key: "add",
         kind: "add",
-        label: `Add "${query}" as a new person`,
+        label: `Add “${query}” as a new person`,
         path: addPersonPath(query),
       });
     }
@@ -356,8 +329,7 @@ export function recentAnswer(
   const people = foundPeople(results, nameOrder);
   return {
     groups: [{ id: "people", rows: peopleRows(people, commands) }],
-    problem: false,
-    status: count(people.length, "person", "people"),
+    status: counted(people.length, "recent person", "recent people"),
   };
 }
 
@@ -368,11 +340,11 @@ const ENTITY_GROUPS: Readonly<
     { readonly heading: string; readonly one: string; readonly many: string }
   >
 > = {
-  activities: { heading: "Activities", many: "activities", one: "activity" },
+  activities: { heading: "Met up", many: "meetups", one: "meetup" },
   "journal-posts": {
-    heading: "Journal posts",
-    many: "journal posts",
-    one: "journal post",
+    heading: "Journal",
+    many: "journal entries",
+    one: "journal entry",
   },
   notes: { heading: "Notes", many: "notes", one: "note" },
   tasks: { heading: "Tasks", many: "tasks", one: "task" },
@@ -381,7 +353,7 @@ const ENTITY_GROUPS: Readonly<
 function entityRow(result: SearchEntityResult, query: string): PaletteRow {
   const own = result.title ??
     (result.kind === "journal-post"
-      ? "Journal post"
+      ? "Journal entry"
       : result.person?.name ?? "Untitled");
   return {
     archived: result.person?.archived ?? false,
@@ -392,8 +364,10 @@ function entityRow(result: SearchEntityResult, query: string): PaletteRow {
     ...matched("labelMatches", own, query),
     path: result.href,
     ...(result.person && result.title ? { person: result.person.name } : {}),
-    snippet: result.snippet,
-    ...matched("snippetMatches", result.snippet, query),
+    ...(result.snippet === own ? {} : {
+      snippet: result.snippet,
+      ...matched("snippetMatches", result.snippet, query),
+    }),
   };
 }
 
@@ -403,10 +377,12 @@ function listed(parts: readonly string[]): string {
   return `${parts.slice(0, -1).join(", ")}, and ${parts.at(-1)}`;
 }
 
+const INCOMPLETE = "Some results are missing. Try again in a moment.";
+
 /**
- * The answer to a workspace search: the people rows under "People", then
- * each other group that found something under its own heading. The status
- * counts people always and every other group that found something.
+ * The answer to a search: the people rows under "People", then each other
+ * group that found something under its own heading. When the others could not
+ * answer in time, it says so beside the people.
  */
 export function searchAnswer(
   results: SearchResults,
@@ -434,22 +410,25 @@ export function searchAnswer(
     });
     counts.push(counted(group.results.length, named.one, named.many));
   }
+  const said = partial
+    ? INCOMPLETE
+    : counts.length === 1 && people.length === 0
+    ? "Nothing found."
+    : undefined;
   return {
-    ...(counts.length === 1 && people.length === 0 && !partial
-      ? { empty: "Nothing in this workspace matches" }
-      : {}),
     groups,
-    ...(partial ? { partial: true as const } : {}),
-    problem: false,
-    status: `${listed(counts)} found${
-      partial ? "; other results are temporarily unavailable" : ""
-    }`,
+    ...(said ? { said } : {}),
+    status: said && !partial
+      ? said
+      : `${listed(counts)} found. ${said ?? ""}`.trim(),
   };
 }
+
+const UNAVAILABLE = "Search isn’t working right now. Try again in a moment.";
 
 /** The answer when search could not be reached. */
 export const UNAVAILABLE_ANSWER: PaletteAnswer = {
   groups: [],
-  problem: true,
-  status: "Search is temporarily unavailable",
+  said: UNAVAILABLE,
+  status: UNAVAILABLE,
 };

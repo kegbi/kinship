@@ -36,21 +36,21 @@ Application
     Journal item
   Settings
     Overview and settings search
-    Personal
+    You
       Profile
       Preferences
       Security and sessions
-    Workspace
+    The workspace, by its name
       General
       Members
-      Personalization and vocabularies
+      Lists and labels
       Danger zone
     Data
       Storage
       Import and import reports
       Export
       Audit history
-    Developer
+    For developers
       Integrations
       API access
     Billing when enabled
@@ -65,16 +65,15 @@ decision rather than an anticipatory route.
 
 ## Today
 
-`/app` is the only authenticated home route. It prioritizes a unified attention
-queue, people due for contact, upcoming items, recently viewed people, favorite
-notes, and recent activity in that order. It does not display product news,
-lifetime vanity counters, or unrelated datasets hidden behind a single tab.
+`/app` is the only authenticated home route. It prioritizes one agenda by date,
+people due for contact, recently opened people, pinned notes, and recent
+activity in that order. It does not display product news, lifetime vanity
+counters, or unrelated datasets hidden behind a single tab.
 
-The attention queue composes overdue, today, and next-seven-day work from tasks,
-reminders, important dates, and stay-in-touch cadences. The wider upcoming
-preview is bounded to the next 30 days. Every item links back to its canonical
-person section or global task surface; Today does not create duplicate detail
-pages or write directly through its read model.
+The agenda composes what is late, today, the next seven days, and the rest of
+the next 30 days from tasks, reminders, important dates, and life events. Every
+item links back to its canonical person section or global task surface; Today
+does not create duplicate detail pages or write directly through its read model.
 
 The accepted desktop and mobile composition, empty states, and interaction rules
 are fixed in [`dashboard-settings-design.md`](dashboard-settings-design.md).
@@ -103,7 +102,7 @@ inline rows handle local create/edit/replace/delete actions. Imports and reports
 remain standalone because they are long-running and resumable; member invitation
 creation stays local to the members page.
 
-Personal and workspace scopes must be visibly labeled. Permission-dependent
+It must always be visible whose setting is being changed. Permission-dependent
 navigation never replaces server authorization. Destructive workspace actions
 are isolated from ordinary preferences and require owner permission,
 reauthentication when policy requires it (the current password, unless the
@@ -133,12 +132,12 @@ route for every fact.
 - organizations and occupation history;
 - food preferences;
 - pets;
-- relationships grouped by configured relationship type.
+- relationships, partner and family first, then friends, then work.
 
 ### History and communication
 
 - life events;
-- notes, including favorite notes;
+- notes, including pinned notes;
 - conversations and messages;
 - calls and emotions;
 - activities, participants, categories, and emotions;
@@ -180,26 +179,29 @@ ordering changes.
   an explicit reconciliation state; they are never shown as silently duplicated
   profiles.
 
-## Global Quick Capture
+## Adding And Finding From Any Page
 
-Authenticated pages may expose a common command surface for:
+Every authenticated page has one **Add** button. It opens a menu, and each entry
+one dialog:
 
-- create a person;
-- log an activity, call, or conversation;
-- add a note;
-- create a task or reminder;
-- search and navigate to a person.
+- log contact: a note, a call, a message, or a meeting;
+- a person;
+- a task;
+- a reminder.
 
-Quick capture invokes the same application use cases and permission checks as
-the full person workspace. It does not introduce a second write path.
+On a person's page the dialog opens with that person already in it, and the same
+field to write in stands on top of their history. Each dialog invokes the same
+application use cases and permission checks as the person workspace. It does not
+introduce a second write path.
 
-The header search palette is the search half of that surface (`SEARCH-001`). It
-finds people, notes, activities, journal posts, and tasks in the active
-workspace, under one heading each, and opens each result where it lives: a
-person workspace section through its `?section=` deep link, a journal item, or
-the tasks page. It has no route of its own, so `page-catalog.yaml` lists it
-under a separate top-level `sharedSurfaces` key, beside `pages`, with its owner,
-read model, flows, states, and groups.
+The header search palette (`SEARCH-001`) is how anything is found. It finds
+people, notes, activities, journal posts, and tasks in the active workspace,
+under one heading each, and opens each result where it lives: a person workspace
+section through its `?section=` deep link, a journal item, or the tasks page. It
+opens pages and settings by name as well, and starts an entry of the **Add**
+menu. It has no route of its own, so `page-catalog.yaml` lists it under a
+separate top-level `sharedSurfaces` key, beside `pages`, with its owner, read
+model, flows, states, and groups.
 
 The header notification bell (`TODAY-002`) is the second shared surface. It
 reports what happened for the signed-in member — their delivered in-app
@@ -207,8 +209,8 @@ reminders, their email reminders that could not be delivered, their finished
 exports and imports, and the invitations they sent that were accepted — newest
 first, and opens each where it lives. Read state is one read-through watermark
 per member, saved in their interface state; "Mark all read" moves it to the
-newest shown notification. It is not a Today card: Today's attention queue stays
-the place for work that is due.
+newest shown notification. It is not a Today card: Today's agenda stays the
+place for work that is due.
 
 ## Rendering Contract
 
@@ -230,16 +232,15 @@ Authenticated pages are static, so a fresh navigation without a session still
 resolves in the shell to its sign-in state, and the on-demand legal pages never
 need a session. A session that ends while a page is already open (expiry or
 revocation) is handled in place and without a route: the first API answer of
-`401 session_invalid` opens the page's one "Sign in again" dialog — described as
-"Your session ended — sign in to continue", asking for the email address and
-password, and the second-factor step when the account has one. The failed
-request, and every other one that failed the same way meanwhile, is retried once
-after the same member signs in, so typed form state is kept. Cancelling leaves
-each feature's own error state, and background reads (such as the notification
-poll) then stay quiet until the member's own write finds the session gone and
-asks again. If a different member signs in, nothing is replayed and the page
-reloads. A `403`, and the step-up `reauthentication_required` problem, are never
-treated as an ended session.
+`401 session_invalid` opens the page's one "Sign in again" dialog, which asks
+for the email address and password, and for the second factor when the account
+has one. The failed request, and every other one that failed the same way
+meanwhile, is retried once after the same member signs in, so typed form state
+is kept. Cancelling leaves each feature's own error state, and background reads
+(such as the notification poll) then stay quiet until the member's own write
+finds the session gone and asks again. If a different member signs in, nothing
+is replayed and the page reloads. A `403`, and the step-up
+`reauthentication_required` problem, are never treated as an ended session.
 
 `public.api-reference` (`/docs/api`, flow `API-002`) is readable signed out and
 without page-specific JavaScript. The public navigation uses the short label
@@ -257,11 +258,11 @@ page-specific JavaScript, and perform no API requests.
 
 ## Responsive And Accessible Composition
 
-On wide screens, profile sections may use summary/detail columns. On narrow
-screens, the same semantic section order becomes a single flow with a sticky or
-disclosed section navigator. DOM order, heading hierarchy, focus restoration,
-keyboard operation, and announcements for asynchronous state are contractual;
-the visual arrangement is not.
+On wide screens, a person's facts stand beside what is coming up and their
+history. On narrow screens the same semantic order becomes a single flow. DOM
+order, heading hierarchy, focus restoration, keyboard operation, and
+announcements for asynchronous state are contractual;
+[`design-system.md`](design-system.md) fixes the arrangement.
 
 Every cataloged page must define and test loading, empty, error, forbidden, and
 not-found behavior where applicable. Representative states receive automated

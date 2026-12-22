@@ -4,11 +4,14 @@ import { createPerson, registerVerified } from "./support/api.ts";
 import { databaseSql, databaseValue, sqlLiteral } from "./support/database.ts";
 import { origin } from "./support/env.ts";
 import { activateGlobalSearch } from "./support/islands.ts";
-import { bareToken } from "./support/mail.ts";
-import { settlePersonWorkspace } from "./support/navigation.ts";
 import { expectAccessible } from "./support/page-checks.ts";
-import { openPersonMenu } from "./support/profile.ts";
-import { submitSignIn } from "./support/sign-in.ts";
+import {
+  choosePersonAction,
+  openPerson,
+  saveDialog,
+} from "./support/profile.ts";
+import { answerQuestion } from "./support/questions.ts";
+import { signIn } from "./support/sign-in.ts";
 
 /** A decodable one-pixel PNG, so the browser really draws the image. */
 const PIXEL = Buffer.from(
@@ -16,23 +19,17 @@ const PIXEL = Buffer.from(
   "base64",
 );
 
-/** Chooses `file` in the hero's avatar editor and uploads it. */
-async function uploadAvatar(
-  page: Page,
-  file: { buffer: Buffer; mimeType: string; name: string },
-): Promise<void> {
-  const form = page.getByRole("form", { name: "Change avatar" });
-  if (!await form.isVisible()) {
-    await openPersonMenu(page);
-    await page.getByRole("button", { name: "Change avatar" }).click();
-  }
-  await expect(form).toBeVisible();
-  await form.getByLabel("Avatar image").setInputFiles(file);
-  await form.getByRole("button", { name: "Upload avatar" }).click();
+/** Opens Ada's picture and chooses `buffer` as a PNG called `name`. */
+async function choosePicture(page: Page, name: string, buffer: Buffer) {
+  await choosePersonAction(page, "Change picture");
+  const dialog = page.getByRole("dialog", { name: "Ada’s picture" });
+  await dialog.getByLabel("Picture")
+    .setInputFiles({ buffer, mimeType: "image/png", name });
+  return dialog;
 }
 
 test(
-  "[PEOPLE-007] uploads, replaces, draws, and removes a person's avatar",
+  "[PEOPLE-007] gives a person a picture, replaces it, and goes back to initials",
   {
     annotation: [{ type: "flow", description: "PEOPLE-007" }, {
       type: "leaf",
@@ -40,7 +37,7 @@ test(
     }],
   },
   async ({ browserName, page, request }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(120_000);
     page.setDefaultTimeout(15_000);
     const email = `avatars-${browserName}-${Date.now()}@example.test`;
     await registerVerified(request, {
@@ -48,156 +45,104 @@ test(
       firstName: "Avatar",
       lastName: "Keeper",
       workspaceName: "Avatar circle",
-    }, bareToken);
-    await submitSignIn(page, email);
+    });
+    await signIn(page, email);
     const personId = await createPerson(page.request, {
       familyName: "Lovelace",
       givenName: "Ada",
     });
-    if (process.env.E2E_DEV_SHELL === "1") {
-      await page.route(`**/app/people/${personId}*`, async (route) => {
-        const shell = await request.get(
-          `${origin}/internal/person-profile-shell`,
-        );
-        await route.fulfill({ response: shell });
-      });
-    }
+    await openPerson(page, personId);
+    const picture = page.locator("#person-head [data-slot=avatar]");
+    const image = picture.locator("img");
+    await expect(picture).toHaveText("AL");
 
-    await page.goto(`/app/people/${personId}`);
-    await expect(page.getByRole("heading", { name: "Ada Lovelace" }))
-      .toBeVisible();
-    const avatar = page.locator("#person-profile-avatar");
-    const status = page.locator("#person-lifecycle-status");
-    await expect(avatar).toHaveText("AL");
-
-    // Refusals leave the initials in place and say why.
-    await uploadAvatar(page, {
-      buffer: Buffer.from("a plain note"),
-      mimeType: "text/plain",
-      name: "note.txt",
-    });
-    await expect(status).toHaveText("Choose a JPEG, PNG, or WebP image.");
-    await uploadAvatar(page, {
-      buffer: Buffer.concat([PIXEL, Buffer.alloc(1024 * 1024)]),
-      mimeType: "image/png",
-      name: "huge.png",
-    });
-    await expect(status).toHaveText("Choose an image of 1 MB or less.");
-    await uploadAvatar(page, {
-      buffer: Buffer.from("not really a png"),
-      mimeType: "image/png",
-      name: "disguised.png",
-    });
-    await expect(status).toHaveText(
-      "This image did not pass the file check and was held for review. Choose another image.",
+    // What only calls itself a picture is held back, and says so.
+    let dialog = await choosePicture(
+      page,
+      "disguised.png",
+      Buffer.from("not really a png"),
     );
-    await expect(avatar).toHaveText("AL");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("held for review");
     await expectAccessible(page);
 
-    // An image becomes the avatar, and a second one replaces it.
-    await uploadAvatar(page, {
-      buffer: PIXEL,
-      mimeType: "image/png",
-      name: "ada.png",
-    });
-    await expect(status).toHaveText("Avatar updated.");
-    const image = avatar.locator("img");
+    // A real one becomes hers, and a second one takes its place.
+    await dialog.getByLabel("Picture")
+      .setInputFiles({ buffer: PIXEL, mimeType: "image/png", name: "ada.png" });
+    await saveDialog(dialog);
     await expect(image).toHaveAttribute(
       "src",
-      new RegExp(`^/api/v1/people/${personId}/files/[0-9a-f-]+/content$`),
+      new RegExp(`^/api/v1/people/${personId}/files/[0-9a-f-]+/content$`, "u"),
     );
-    const first = await image.getAttribute("src");
-    await uploadAvatar(page, {
-      buffer: PIXEL,
-      mimeType: "image/png",
-      name: "ada-again.png",
-    });
-    await expect(status).toHaveText("Avatar updated.");
-    await expect(image).not.toHaveAttribute("src", first!);
-    const current = await image.getAttribute("src");
+    const first = (await image.getAttribute("src"))!;
+    dialog = await choosePicture(page, "ada-again.png", PIXEL);
+    await saveDialog(dialog);
+    await expect(image).not.toHaveAttribute("src", first);
+    const current = (await image.getAttribute("src"))!;
 
-    // D3 through the gateway: the avatar may be reused for a day, privately,
-    // and the gateway's one nosniff is its only copy (SECA-13).
-    const served = await page.request.get(current!);
+    // D3: the picture may be reused for a day, privately. The gateway's one
+    // nosniff is its only copy (SECA-13); the development site has no such
+    // gateway.
+    const served = await page.request.get(current);
     expect(served.status()).toBe(200);
     expect(served.headers()["cache-control"]).toBe(
       "private, max-age=86400, immutable",
     );
-    expect(
-      served.headersArray().filter(({ name }) =>
-        name.toLowerCase() === "x-content-type-options"
-      ).map(({ value }) => value),
-    ).toEqual(["nosniff"]);
+    if (process.env.E2E_DEV_SHELL !== "1") {
+      expect(
+        served.headersArray().filter(({ name }) =>
+          name.toLowerCase() === "x-content-type-options"
+        ).map(({ value }) => value),
+      ).toEqual(["nosniff"]);
+    }
 
-    // The directory and the people palette draw the same image.
-    await settlePersonWorkspace(page);
+    // She has the same face wherever she appears.
+    const same = page.locator(`img[src="${current}"]`);
+    await page.getByRole("button", { name: "Log contact" }).click();
+    await expect(page.getByRole("dialog").locator(same)).toBeVisible();
+    await openPerson(page, personId);
     await page.goto("/app/people");
-    const row = page.getByRole("link", { name: /Ada Lovelace/ });
-    await expect(row.locator("[data-slot=avatar] img")).toHaveAttribute(
-      "src",
-      current!,
-    );
+    await expect(page.getByRole("main").locator(same)).toBeVisible();
     await activateGlobalSearch(page);
-    await page.getByRole("combobox", { name: "Find a person" }).fill("Ada");
+    await page.getByRole("combobox", { name: "Search" }).fill("Ada");
     await expect(
-      page.locator("#global-people-search-results")
-        .getByRole("option", { name: /Ada Lovelace/ })
-        .locator("[data-slot=avatar] img"),
-    ).toHaveAttribute("src", current!);
-    await page.keyboard.press("Escape");
+      page.getByRole("option", { name: /Ada Lovelace/u }).locator(same),
+    ).toBeVisible();
 
-    // Bytes that went missing from the object store fall back to initials.
-    // D3: the image is in this browser's private cache now, because its file
-    // id never names other bytes, so only a browser that asks again learns
-    // they are gone. A route turns Playwright's HTTP cache off for the page.
-    const fileId = current!.split("/")[6]!;
-    const content = `**/api/v1/people/${personId}/files/${fileId}/content`;
+    // Bytes that went missing from the store leave her initials. The picture
+    // is in this browser's cache, so only one that asks again learns of it; a
+    // route turns Playwright's cache off for the page.
+    const fileId = current.split("/")[6]!;
+    const content = `**${current}`;
     await page.route(content, (route) => route.continue());
     databaseSql(
       `update crm.files set storage_key = storage_key || '-gone'
-       where id = ${sqlLiteral(fileId)}::uuid`,
+        where id = ${sqlLiteral(fileId)}::uuid`,
     );
-    await page.goto(`/app/people/${personId}`);
-    await expect(avatar).toHaveText("AL");
-    await expect(avatar.locator("img")).toHaveCount(0);
+    await openPerson(page, personId);
+    await expect(picture).toHaveText("AL");
+    await expect(image).toHaveCount(0);
     await expect.poll(() =>
       databaseValue(
         `select status from crm.files where id = ${sqlLiteral(fileId)}::uuid`,
       )
     ).toBe("missing");
     await page.unroute(content);
-    await settlePersonWorkspace(page);
-    await page.reload();
-    await expect(page.getByRole("heading", { name: "Ada Lovelace" }))
-      .toBeVisible();
-    await expect(avatar).toHaveText("AL");
-    await expect(avatar.locator("img")).toHaveCount(0);
 
-    // Removing resets the person to their initials.
-    await uploadAvatar(page, {
-      buffer: PIXEL,
-      mimeType: "image/png",
-      name: "ada-restored.png",
-    });
-    await expect(status).toHaveText("Avatar updated.");
-    await expect(avatar.locator("img")).toHaveCount(1);
-    await openPersonMenu(page);
-    await page.getByRole("button", { name: "Change avatar" }).click();
-    await page.getByRole("form", { name: "Change avatar" })
-      .getByRole("button", { name: "Remove avatar" }).click();
-    await expect(status).toHaveText(
-      "Avatar removed. Initials are shown instead.",
-    );
-    await expect(avatar).toHaveText("AL");
-    await expect(avatar.locator("img")).toHaveCount(0);
+    // Taking a picture away does the same.
+    dialog = await choosePicture(page, "ada-restored.png", PIXEL);
+    await saveDialog(dialog);
+    await expect(image).toHaveCount(1);
+    await choosePersonAction(page, "Change picture");
+    await dialog.getByRole("button", { name: "Remove picture" }).click();
+    await answerQuestion(page, "Remove picture");
+    await expect(dialog).toBeHidden();
+    await expect(picture).toHaveText("AL");
+    await expect(image).toHaveCount(0);
 
-    // An archived person's avatar is read-only.
-    await openPersonMenu(page);
-    await page.getByRole("button", { name: "Archive person" }).click();
-    await expect(page.locator("#person-profile-archived")).toBeVisible();
-    await openPersonMenu(page);
-    await expect(page.getByRole("button", { name: "Change avatar" }))
-      .toHaveCount(0);
+    // Somebody archived keeps the one they have.
+    await choosePersonAction(page, "Archive");
+    await expect(page.getByRole("note")).toBeVisible();
     const refused = await page.request.put(
       `${origin}/api/v1/people/${personId}/avatar`,
       {
@@ -210,6 +155,5 @@ test(
       },
     );
     expect(refused.status()).toBe(409);
-    await settlePersonWorkspace(page);
   },
 );

@@ -1,31 +1,29 @@
 ---
-import Breadcrumb from "../../components/Breadcrumb.astro";
+import Icon from "../../components/Icon.astro";
+import Loading from "../../components/Loading.astro";
 import ApplicationLayout from "../../layouts/ApplicationLayout.astro";
-import "../../styles/page-general.css";
+import { backIcon } from "../../lib/icons.ts";
+import "../../styles/journal.css";
+
 export const prerender = true;
-import {
-  buttonVariants,
-} from "../../components/ui/variants.ts";
 ---
 
-<ApplicationLayout current="journal" description="Read one personal journal item." pageId="journal.item" title="Journal item — Kinship">
-  <main id="main-content" class="page-frame journal-page" data-journal-detail tabindex="-1">
-    <Breadcrumb trail={[
-      { href: "/app/journal", label: "Journal" },
-      { label: "Journal item" },
-    ]} />
-    <header class="page-heading"><div><p class="eyebrow">Personal history · <span data-workspace-name></span></p><h1>Journal item</h1></div></header>
-    <div class="contents" data-journal-surface="item">
-      <p data-journal-state class="section-state" role="status" aria-live="polite">Loading journal item…</p>
-      <button data-journal-retry class={buttonVariants({ variant: "outline" })} type="button" hidden>Retry item</button>
-      <ol data-journal-list class="journal-list" aria-label="Journal item"></ol>
+<ApplicationLayout
+  current="journal"
+  description="One entry of your journal."
+  pageId="journal.item"
+  title="Journal entry — Kinship"
+>
+  <main id="main-content" class="page page-narrow" tabindex="-1">
+    <div data-journal="entry">
+      <a class="crumb" href="/app/journal"><Icon path={backIcon} />Journal</a>
+      <h1 class="sr-only">Journal entry</h1>
+      <Loading lines={4} />
     </div>
   </main>
 </ApplicationLayout>
 
 <script>
-  // The journal island (`features/journal/`, GAP-033) shows the item the
-  // path names.
-  import { mountJournal } from "../../features/journal/journal.tsx";
+  import { mountJournal } from "../../features/journal/journal-page.tsx";
   void mountJournal();
 </script>

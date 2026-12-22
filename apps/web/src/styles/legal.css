@@ -1,0 +1,24 @@
+/*
+ * A legal document's own words, on the page anyone can read and in the review
+ * that asks a member to accept them. The text keeps the line breaks it was
+ * written with.
+ */
+.legal-text {
+  max-width: 68ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.legal-review > .problem {
+  margin-bottom: 1rem;
+}
+
+.legal-review > .legal-text {
+  margin: 1rem 0;
+  padding: 1rem 0;
+  border-block: 1px solid var(--line-1);
+}
+
+.legal-review > .form-actions {
+  margin: .75rem 0;
+}

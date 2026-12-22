@@ -106,3 +106,20 @@ export async function deletePerson(
     headers: { origin },
   })).status()).toBe(200);
 }
+
+/**
+ * Creates something else in that workspace: posts `data` to `/api/v1${path}`
+ * and answers what came back; expects the API to take it.
+ */
+export async function post(
+  request: APIRequestContext,
+  path: string,
+  data: Readonly<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  const response = await request.post(`${origin}/api/v1${path}`, {
+    data,
+    headers: { origin },
+  });
+  expect(response.ok(), `${path}: ${await response.text()}`).toBe(true);
+  return await response.json() as Record<string, unknown>;
+}

@@ -44,6 +44,10 @@ export type Settled<T> = ApiState<T> & {
   readonly status: "ready" | "problem" | "unavailable";
 };
 
+/** What a change of a list says when it is `unavailable`; the list is read again. */
+export const MAYBE_DONE =
+  "The connection dropped before the answer came, so it may have gone through. Look at the list before you try again.";
+
 /**
  * Runs one call to its settled answer. It never rejects. A call nothing will
  * retire, such as a save the reader started, needs no signal.

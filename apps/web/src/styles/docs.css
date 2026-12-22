@@ -1,0 +1,354 @@
+/*
+ * The docs: the API reference and the assistant guide. Each is one long page
+ * with its contents beside it, in the type and colours of every other page.
+ */
+.docs-grid {
+  display: grid;
+  grid-template-columns: 11.25rem minmax(0, 1fr);
+  gap: 3.5rem;
+  align-items: start;
+}
+
+/* ---- The contents ---- */
+
+.docs-nav {
+  position: sticky;
+  top: 1.5rem;
+}
+
+.docs-nav a {
+  display: flex;
+  min-height: 2.25rem;
+  align-items: center;
+  color: var(--ink-2);
+  font-weight: 550;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.docs-nav a:hover {
+  color: var(--ink-1);
+  text-decoration: underline;
+}
+
+.docs-nav ul + ul {
+  margin-top: .75rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--line-1);
+}
+
+/* ---- The text ---- */
+
+.docs-text > section {
+  margin-bottom: 3.5rem;
+}
+
+.docs-text :is(section, h3, article, details, table) {
+  scroll-margin-top: 1.5rem;
+}
+
+.docs-text h2 {
+  font-size: var(--text-large);
+  font-variation-settings: var(--flare);
+}
+
+.docs-text h3 {
+  margin-top: 2rem;
+  color: var(--ink-1);
+  font-size: var(--text-lead);
+  font-weight: 650;
+}
+
+.docs-text h4 {
+  margin-top: 1.25rem;
+  font-size: var(--text-body);
+  font-weight: 650;
+}
+
+.docs-text :is(p, ol, ul, dl, pre, blockquote, table) {
+  margin-top: .75rem;
+}
+
+.docs-text :is(p, ol, blockquote, dt, dd) {
+  max-width: 68ch;
+}
+
+.docs-text ol {
+  padding-left: 1.375rem;
+  list-style: decimal;
+}
+
+.docs-text ol > li {
+  margin-top: .5rem;
+}
+
+.docs-text ol ul {
+  margin-top: .25rem;
+  padding-left: 1.125rem;
+  list-style: disc;
+}
+
+.docs-text blockquote {
+  padding-left: 1rem;
+  border-left: 2px solid var(--line-2);
+  color: var(--ink-2);
+}
+
+.docs-text code {
+  overflow-wrap: anywhere;
+}
+
+.docs-text pre {
+  max-width: 100%;
+  padding: .875rem 1rem;
+  border-radius: var(--radius);
+  overflow-x: auto;
+  background: var(--surface-2);
+  font-size: .8125rem;
+  line-height: 1.55;
+  tab-size: 2;
+}
+
+.docs-text pre > code {
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+
+/* A thing and what there is to know about it, with a rule between. */
+.docs-list > div {
+  padding: .625rem 0;
+  border-top: 1px solid var(--line-1);
+}
+
+.docs-list dt {
+  font-weight: 600;
+}
+
+.docs-list dt > code {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.docs-list dd {
+  color: var(--ink-2);
+}
+
+.docs-list dd > :is(p, pre) {
+  margin-top: .25rem;
+}
+
+.docs-text table {
+  table-layout: fixed;
+}
+
+.docs-text caption {
+  padding-bottom: .5rem;
+  color: var(--ink-2);
+  font-size: var(--text-small);
+  font-weight: 600;
+  text-align: left;
+}
+
+.docs-text :is(th, td) {
+  padding: .625rem 1rem .625rem 0;
+  border-top: 1px solid var(--line-1);
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.docs-text :is(th:first-child, thead th:first-child) {
+  width: 16rem;
+}
+
+.docs-text th[scope="row"] {
+  color: var(--ink-1);
+}
+
+.docs-text :is(th, td) > small {
+  display: block;
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.docs-text td > :first-child {
+  margin-top: 0;
+}
+
+/* ---- Operations and tools ---- */
+
+.operation-index {
+  columns: 2;
+  column-gap: 2rem;
+}
+
+.operation-index a {
+  display: flex;
+  gap: .5rem;
+  min-height: 2rem;
+  padding: .25rem 0;
+  align-items: baseline;
+  break-inside: avoid;
+  text-decoration: none;
+}
+
+.operation-index a:hover code {
+  text-decoration: underline;
+}
+
+.http-method {
+  flex: none;
+  min-width: 3.25rem;
+  color: var(--ink-2);
+  font-size: .75rem;
+  font-weight: 700;
+}
+
+.tool-index {
+  columns: 3 13rem;
+  column-gap: 2rem;
+  margin-top: 1rem;
+}
+
+.tool-index > div {
+  padding-bottom: 1.5rem;
+  break-inside: avoid;
+}
+
+.tool-index h3 {
+  margin-top: 0;
+  font-size: var(--text-body);
+}
+
+.tool-index ul {
+  margin-top: .25rem;
+}
+
+.tool-index a {
+  text-decoration: none;
+}
+
+.tool-index a:hover {
+  text-decoration: underline;
+}
+
+/*
+ * An operation off screen is laid out and painted only when it nears the
+ * window, at its last height or 600px until then (FER-14); find-in-page,
+ * anchors, and the accessibility tree still reach it. That clips its paint at
+ * its padding, and WebKit has no `overflow-clip-margin`, so it reaches .5rem
+ * past each side of the column and pads its content back in: the focus ring
+ * of a block that sits flush with the column stays whole. The rule above it
+ * keeps the column's width.
+ */
+.reference-operation {
+  position: relative;
+  padding: 1rem .5rem 1.5rem;
+  margin: 1.5rem -.5rem 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
+  overflow-clip-margin: .5rem;
+}
+
+.reference-operation::before {
+  position: absolute;
+  inset: 0 .5rem auto;
+  border-top: 1px solid var(--line-1);
+  content: "";
+}
+
+.reference-operation > :is(h3, h4):first-child {
+  margin-top: 0;
+}
+
+.reference-operation > h3 > .http-method {
+  display: inline-block;
+}
+
+.schema-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  align-items: baseline;
+}
+
+.back-to-index {
+  display: inline-block;
+  margin-top: 1rem;
+  color: var(--ink-2);
+  font-size: var(--text-small);
+}
+
+.reference-schema {
+  margin-top: .75rem;
+}
+
+#schemas > .reference-schema {
+  margin-top: 0;
+  border-top: 1px solid var(--line-1);
+}
+
+.reference-schema > summary {
+  padding: .6875rem 0;
+  font-weight: 600;
+}
+
+/* The one a link led to. */
+.docs-text :target > :is(h3, h4, summary) > code {
+  box-shadow: inset 0 -.5em var(--mark);
+}
+
+/* A finger needs more room than a pointer. */
+@media (pointer: coarse) {
+  .docs-nav a,
+  .operation-index a {
+    min-height: 2.75rem;
+  }
+
+  .tool-index a,
+  .back-to-index {
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+  }
+
+  .back-to-index {
+    width: fit-content;
+    margin-top: .25rem;
+  }
+
+  .schema-links {
+    row-gap: 0;
+  }
+
+  .schema-links a {
+    padding-block: .6875rem;
+  }
+}
+
+/* No room beside the text: the contents come first, on a few lines. */
+@media (max-width: 900px) {
+  .docs-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+  }
+
+  .docs-nav {
+    position: static;
+  }
+
+  .docs-nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1.25rem;
+  }
+
+  .operation-index {
+    columns: 1;
+  }
+}
+
+@media (max-width: 700px) {
+  .docs-text :is(th:first-child, thead th:first-child) {
+    width: 40%;
+  }
+}

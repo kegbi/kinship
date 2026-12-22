@@ -3,7 +3,11 @@ import type { BrowserContext, CDPSession, Page } from "@playwright/test";
 import { expect, test } from "./support/test.ts";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createPerson, registerVerified } from "./support/api.ts";
+import {
+  createPerson,
+  post as postTo,
+  registerVerified,
+} from "./support/api.ts";
 import { databaseSql, sqlLiteral } from "./support/database.ts";
 import { origin } from "./support/env.ts";
 import { activateGlobalSearch, waitForIsland } from "./support/islands.ts";
@@ -385,14 +389,8 @@ async function seedWorkspace(page: Page): Promise<Seeded> {
     .json() as { member: { id: string }; workspace: { id: string } };
   const workspace = sqlLiteral(session.workspace.id);
   const member = sqlLiteral(session.member.id);
-  const post = async (path: string, data: Record<string, unknown>) => {
-    const response = await page.request.post(`${origin}/api/v1${path}`, {
-      data,
-      headers: { origin },
-    });
-    expect(response.status(), path).toBeLessThan(300);
-    return await response.json() as Record<string, unknown>;
-  };
+  const post = (path: string, data: Record<string, unknown>) =>
+    postTo(page.request, path, data);
   const richPersonName = "Abigail Hollingsworth";
   const rich = await createPerson(page.request, {
     familyName: "Hollingsworth",
@@ -676,12 +674,8 @@ test(
       if (found === undefined) throw new Error(`no path for ${id}`);
       return found;
     };
-    const order = [
-      "journal.index",
-      ...visits.filter((visit) => visit !== "journal.index"),
-    ];
     const lines: string[] = [];
-    for (const visit of order) {
+    const measure = async (visit: string): Promise<void> => {
       const id = visit.split("#")[0]!;
       const budget = budgets.pages[visit] ??
         { basis: "missing", requests: 0, steps: 0 };
@@ -747,11 +741,9 @@ test(
         // The palette's empty query (FEQ-05), on a quiet page.
         const before = requests.observed.length;
         await activateGlobalSearch(tab);
-        await tab.getByRole("combobox", { name: "Find a person" }).press(
-          "ArrowDown",
-        );
+        await tab.getByRole("combobox", { name: "Search" }).press("ArrowDown");
         await expect(
-          tab.locator("#global-people-search-results").getByRole("option")
+          tab.getByRole("dialog", { name: "Search" }).getByRole("option")
             .first(),
         ).toBeVisible();
         await requests.quiet();
@@ -770,7 +762,15 @@ test(
         ).toEqual([]);
       }
       await tab.close();
-    }
+    };
+    await measure("journal.index");
+    // Most of a visit is waiting for quiet, so three tabs share the rest.
+    const rest = visits.filter((visit) => visit !== "journal.index");
+    await Promise.all(Array.from({ length: 3 }, async () => {
+      for (let visit = rest.shift(); visit; visit = rest.shift()) {
+        await measure(visit);
+      }
+    }));
     report(lines);
 
     // The person page's LCP on the 4x-CPU profile (FER-11), in a fresh tab.
@@ -815,14 +815,7 @@ test(
     await throttleCpu(page, settings.cpuThrottlingRate);
 
     const todayReady = () =>
-      page.waitForFunction(
-        () => {
-          const state = document.querySelector("#today-attention-state");
-          return state !== null && !/Loading/.test(state.textContent ?? "");
-        },
-        undefined,
-        { polling: "raf" },
-      );
+      page.getByRole("main").getByRole("checkbox").first().waitFor();
     const timed = async (
       click: () => Promise<void>,
       ready: () => Promise<unknown>,
@@ -840,7 +833,7 @@ test(
       "Person to Today (brand link)": [],
       "Settings overview to Preferences": [],
     };
-    const person = `/app/people/${seeded.richPersonId}`;
+    const rows = page.getByRole("table").getByRole("cell").getByRole("link");
     for (let run = 0; run < settings.runs; run += 1) {
       await page.goto("/app");
       await todayReady();
@@ -848,14 +841,12 @@ test(
       clicks["Today to People (primary nav)"]!.push(
         await timed(
           () => page.locator('.primary-nav a[href="/app/people"]').click(),
-          () => page.locator("#people-directory-list > li").first().waitFor(),
+          () => rows.first().waitFor(),
         ),
       );
       clicks["People to Person (row link)"]!.push(
         await timed(
-          () =>
-            page.locator(`#people-directory-list a[href="${person}"]`).first()
-              .click(),
+          () => rows.filter({ hasText: seeded.richPersonName }).click(),
           () =>
             page.getByRole("heading", { name: seeded.richPersonName, level: 1 })
               .waitFor(),
@@ -870,9 +861,9 @@ test(
       clicks["Settings overview to Preferences"]!.push(
         await timed(
           () =>
-            page.locator(
-              'a.settings-card-link[href="/app/settings/preferences"]',
-            ).click(),
+            // The overview's own row, after the link in the list beside it.
+            page.getByRole("main").getByRole("link", { name: "Preferences" })
+              .last().click(),
           () => waitForIsland(page, "settings-preferences"),
         ),
       );

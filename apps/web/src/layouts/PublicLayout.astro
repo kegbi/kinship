@@ -1,5 +1,6 @@
 ---
 import ThemeBootstrap from "../components/ThemeBootstrap.astro";
+import { buttonVariants } from "../components/ui/variants.ts";
 import "../styles/public.css";
 
 interface Props {
@@ -17,6 +18,9 @@ const {
   pageId,
   title,
 } = Astro.props;
+
+const head = [["/features", "What it does"], ["/docs/api", "API"], ["/privacy", "Privacy"]] as const;
+const foot = [["/docs/mcp", "Assistant guide"], ["/privacy", "Privacy"], ["/terms", "Terms"]] as const;
 ---
 
 <!doctype html>
@@ -26,8 +30,8 @@ const {
     <ThemeBootstrap />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f9" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f0f12" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#151513" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Kinship" />
@@ -37,45 +41,22 @@ const {
     <title>{title}</title>
   </head>
   <body data-page-id={pageId}>
+    {/* WebKit reaches a link with Tab only when it says so. */}
     <a class="skip-link" href="#main-content" tabindex="0">Skip to main content</a>
-    <div class="page-shell">
-      <header class="site-header">
-        <a class="brand" href="/" aria-label="Kinship home" tabindex="0">
-          <span class="brand-mark" aria-hidden="true">K</span>
-          <span>Kinship</span>
-        </a>
+    <header class="site-head">
+      <a class="brand" href="/" tabindex="0" aria-current={currentPath === "/" ? "page" : undefined}>Kinship</a>
+      <nav class="site-links" aria-label="Main">
+        {head.map(([href, label]) => <a href={href} tabindex="0" aria-current={href === currentPath ? "page" : undefined}><span class={href === currentPath ? "mark" : undefined}>{label}</span></a>)}
+      </nav>
+      <a class={buttonVariants({ variant: "outline" })} href="/auth/sign-in" tabindex="0">Sign in</a>
+    </header>
 
-        <nav aria-label="Public">
-          <a href="/" tabindex="0" aria-current={currentPath === "/" ? "page" : undefined}>
-            Home
-          </a>
-          <a
-            href="/features"
-            tabindex="0"
-            aria-current={currentPath === "/features" ? "page" : undefined}
-          >
-            Features
-          </a>
-          <a href="/docs/api" tabindex="0" aria-current={currentPath === "/docs/api" ? "page" : undefined}>API</a>
-          <a href="/docs/mcp" tabindex="0" aria-current={currentPath === "/docs/mcp" ? "page" : undefined}>MCP</a>
-          <a href="/privacy" tabindex="0" aria-current={currentPath === "/privacy" ? "page" : undefined}>Privacy</a>
-          <a href="/terms" tabindex="0" aria-current={currentPath === "/terms" ? "page" : undefined}>Terms</a>
-        </nav>
+    <slot />
 
-        <div class="header-actions" aria-label="Account">
-          <a class="button-link header-sign-in" href="/auth/sign-in" tabindex="0">Sign in</a>
-          <a class="button-link button-link-primary" href="/auth/sign-up" tabindex="0">
-            Create account
-          </a>
-        </div>
-      </header>
-
-      <slot />
-
-      <footer>
-        <p>Built to help you show up for people.</p>
-        <p>Private by design.</p>
-      </footer>
-    </div>
+    <footer class="site-foot">
+      <nav class="site-links" aria-label="More">
+        {foot.map(([href, label]) => <a href={href} tabindex="0" aria-current={href === currentPath ? "page" : undefined}>{label}</a>)}
+      </nav>
+    </footer>
   </body>
 </html>

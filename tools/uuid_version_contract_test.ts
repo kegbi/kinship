@@ -8,9 +8,7 @@
  * person from this workspace", recording a view of them was forbidden, the
  * directory refused its own next-page cursor, and the gateway sent their
  * pages to the 404 page. The API's `z.uuid()` accepts versions 1 through 8,
- * and so does the one definition each layer now has: `isUuid` in the shared
- * kernel, `apps/web/src/lib/uuid.ts` for the web app, and the gateway's
- * location patterns.
+ * and so do `isUuid` in the shared kernel and the gateway's location patterns.
  *
  * This walk finds every UUID pattern in production source by its version
  * slot — the character after the second group — and fails unless that slot
@@ -155,7 +153,7 @@ Deno.test("[MCP-R3] no production UUID check refuses a version RFC 9562 defines"
   assert(
     paths.includes("gateway/nginx.conf") &&
       paths.includes("packages/backend/shared-kernel/validation.ts") &&
-      paths.includes("apps/web/src/lib/uuid.ts"),
+      paths.some((path) => path.startsWith("apps/web/src/")),
     "the walk reaches the gateway, the kernel, and the web app",
   );
   const offenders: string[] = [];
@@ -176,7 +174,7 @@ Deno.test("[MCP-R3] no production UUID check refuses a version RFC 9562 defines"
   }
   assert(
     offenders.length === 0,
-    `these UUID checks narrow the accepted versions; use the shared kernel's isUuid, apps/web/src/lib/uuid.ts, or [1-8]: ${
+    `these UUID checks narrow the accepted versions; use the shared kernel's isUuid or [1-8]: ${
       offenders.join(", ")
     }`,
   );

@@ -152,28 +152,23 @@ CI lives in `.github/workflows/ci.yml` and `lefthook.yml`.
   OpenAPI document remains outside the frontend import surface.
 - Per [ADR 0006](decisions/0006-ui-stack-shadcn-react-islands.md),
   `apps/web/components.json` configures the shadcn CLI,
-  `apps/web/src/components/ui/` holds the vendored source-owned shadcn/ui
-  components, `apps/web/src/islands/` holds the hydrated React islands, and
-  `apps/web/src/islands/core/` is the island kit GAP-026 builds. A section of a
-  static shell becomes an island through that kit's `mountIsland`. Since GAP-033
+  `apps/web/src/components/ui/` holds the source-owned parts every screen is
+  drawn with, as [the design system](../product/design-system.md) describes
+  them, and `apps/web/src/islands/core/` is the island kit. A page's static
+  shell becomes an island through that kit's `mountIsland`. Since GAP-033
   `apps/web/src/lib` holds only non-UI helpers, and no production module outside
   `components/ui/` builds DOM with `document.createElement`: public pages render
   static Astro markup whose scripts only query, toggle attributes, set text, and
   clone `<template>` content.
 - The person workspace renders from one section registry,
-  `apps/web/src/features/person/sections.ts` (GAP-028): pure data the static
-  shell, the section navigation, and `tools/gateway_contract_test.ts` all read.
-  `features/person/section-mounts.ts` names each section's one owner, always an
-  island since GAP-033; `apps/web/src/components/person/` holds the shell's
-  per-section Astro partials.
+  `apps/web/src/features/person/sections.ts` (GAP-028): pure data the page, its
+  `?section=` links, and `tools/gateway_contract_test.ts` all read.
 - `apps/web/src/features/<area>/` holds one product area's islands, hooks, and
-  pure helpers, each migrated surface in its own subfolder beside the area's
-  shared registry and summaries (GAP-029: `features/person/facts/` holds the
-  seven profile fact islands, the `FactEditor` they share, and their pure record
-  helpers). `apps/web/src/islands/` keeps the island kit and the islands not yet
-  filed under an area, and `apps/web/src/lib/` keeps cross-cutting non-UI
-  helpers (time presentation, workspace context, routing and destinations, the
-  unsaved-changes guard, early submission).
+  pure helpers. A dialog or a menu that opens over a page is a module of its
+  own, loaded when somebody first opens it. `apps/web/src/islands/` keeps the
+  island kit and the search every signed-in page carries, and
+  `apps/web/src/lib/` keeps cross-cutting non-UI helpers (names, dates and times
+  in words, workspace context, routing and destinations, early submission).
 - `apps/web/src/testing/` is the web suites' one shared test support (GAP-030):
   `render.tsx` mounts and renders islands and tears them down after each test,
   `api.ts` stubs `fetch` by route (`stubApi`, `jsonResponse`,

@@ -1,300 +1,225 @@
 /**
- * The calendar feed section of the personal preferences page (GAP-052,
- * `INTEGRATION-002`): creating a member's read-only iCalendar subscription,
- * showing its link once, and rotating or revoking it.
+ * The calendar feed, at the end of the preferences: an address a calendar app
+ * subscribes to, to show the member's dates and reminders. The address is
+ * shown once, right after it is made. A new one replaces it, and turning the
+ * feed off ends it.
  *
- * It is a personal setting, so it sits beside the reminder-delivery controls,
- * as its own island over its own region: it shares nothing with the
- * preferences form. One read owns the feed's status, and every change runs
- * one at a time: while one runs, every feed control is disabled, and the
- * answer is the new state, so nothing is read again. The link a change mints
- * lives only in this island's memory. Focus moves to the link once it is
- * shown, and to "Create calendar feed" once the feed is revoked, in the commit
- * that shows the change.
+ * Another window may have changed the feed meanwhile. The server then answers
+ * 409 to turning it on and 404 to the rest, and the section reads it again.
  */
 
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useReducer,
-  useRef,
-} from "react";
+import { useCallback, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   type ApiResult,
+  type CalendarFeed,
   type CalendarFeedIssued,
   createCalendarFeed,
   getCalendarFeed,
   revokeCalendarFeed,
   rotateCalendarFeed,
 } from "../../../../../../packages/contracts/generated/auth-client.ts";
-import { buttonVariants } from "@/components/ui/variants.ts";
-import { settle, useLatestRequest } from "../../../islands/core/index.ts";
-import { mountSettingsSurface } from "../form/settings-form.tsx";
-import { resolveSettingsContext } from "../shared/context.ts";
+import { Button } from "@/components/ui/button.tsx";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog.tsx";
+import { Failed, Loading } from "@/components/ui/states.tsx";
 import {
-  calendarFeedReducer,
-  feedSummary,
-  initialCalendarFeed,
-} from "./calendar-feed.ts";
+  mountIsland,
+  settle,
+  UNSURE,
+  useApi,
+  useMember,
+} from "../../../islands/core/index.ts";
+import type { Member } from "../../../lib/member.ts";
+import { Ago } from "../ago.tsx";
+import { ShownOnce } from "../copy.tsx";
 
 export const CALENDAR_FEED_ISLAND = "settings-calendar-feed";
 
-export function CalendarFeedSettings(
-  props: { readonly onSettled?: () => void },
-) {
-  const [state, dispatch] = useReducer(
-    calendarFeedReducer,
-    initialCalendarFeed,
+export function CalendarFeedSettings() {
+  const member = useMember();
+  return (
+    <>
+      <h2 id="calendar-feed-heading">Calendar feed</h2>
+      <p className="mb-3 max-w-[64ch]">
+        See birthdays, other dates, and reminders in your calendar app.
+      </p>
+      {member === "failed"
+        ? <Failed>This part didn’t load.</Failed>
+        : member
+        ? <Feed member={member} />
+        : <Loading lines={1} />}
+    </>
   );
-  const request = useLatestRequest();
-  const workspace = useRef<string | undefined>(undefined);
-  const busy = useRef(false);
-  const settled = useRef(props.onSettled);
-  const linkField = useRef<HTMLInputElement>(null);
-  const createButton = useRef<HTMLButtonElement>(null);
-  const rotateButton = useRef<HTMLButtonElement>(null);
+}
 
-  const first = useEffectEvent(async () => {
-    const context = await resolveSettingsContext({ timePreferences: true });
-    if (!context) {
-      dispatch({
-        message: "Your session could not be confirmed.",
-        type: "failed",
-      });
-      return;
-    }
-    workspace.current = context.workspaceId;
-    const answer = await request(() => getCalendarFeed(context.workspaceId));
-    if (!answer) return;
-    if (answer.status !== "ready" || !answer.data) {
-      dispatch({
-        message: answer.problem?.detail ??
-          "Your calendar feed could not be loaded.",
-        type: "failed",
-      });
-      return;
-    }
-    dispatch({
-      feed: answer.data.feed,
-      timePreferences: context.timePreferences,
-      type: "loaded",
-    });
-  });
-  useEffect(() => {
-    void first().finally(() => {
-      settled.current?.();
-      settled.current = undefined;
-    });
-  }, []);
+function Feed({ member }: { readonly member: Member }) {
+  const { workspaceId } = member;
+  const read = useApi(
+    useCallback(() => getCalendarFeed(workspaceId), [workspaceId]),
+  );
+  // How it is since the page changed it.
+  const [now, setNow] = useState<
+    { readonly feed: CalendarFeed | undefined } | undefined
+  >();
+  const [address, setAddress] = useState("");
+  const [asking, setAsking] = useState<"new" | "off" | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  /** Stands where the feed can be turned on, or its address replaced. */
+  const next = useRef<HTMLButtonElement>(null);
 
-  // The one focus owner (REL-070): a layout effect moves focus in the same
-  // commit that shows a change's outcome, so the new status and the new focus
-  // arrive together. A passive effect ran later, whenever the scheduler got
-  // to it, and under load the status was read before focus had moved.
-  useLayoutEffect(() => {
-    if (!state.focus) return;
-    ({ create: createButton, rotate: rotateButton, url: linkField })[
-      state.focus
-    ].current?.focus();
-    dispatch({ type: "focused" });
-  }, [state.focus]);
+  if (read.status === "loading" || read.status === "idle") {
+    return <Loading lines={1} />;
+  }
+  if (!read.data) {
+    return <Failed onRetry={read.reload}>Your feed didn’t load.</Failed>;
+  }
+  const feed = now ? now.feed : read.data.feed;
 
-  /**
-   * Runs one feed change; the controls stay held until it answers. A refusal
-   * with the `stale` status — what another window's change leaves behind —
-   * reads the feed once more and shows it as it now is.
-   */
   const change = async <T,>(
-    message: string,
     call: (workspaceId: string) => Promise<ApiResult<T>>,
     landed: (value: T) => void,
-    failed: string,
-    stale: number,
+    changedElsewhere: number,
   ) => {
-    if (busy.current) return;
-    const workspaceId = workspace.current!;
-    busy.current = true;
-    dispatch({ busy: true, message, type: "busy" });
-    const result = await settle(() => call(workspaceId));
-    if (result.status === "ready") {
-      busy.current = false;
-      landed(result.data as T);
+    setBusy(true);
+    setProblem("");
+    const answer = await settle(() => call(workspaceId));
+    if (answer.data) {
+      flushSync(() => {
+        setBusy(false);
+        setAsking(undefined);
+        landed(answer.data!);
+      });
+      next.current?.focus();
       return;
     }
-    if (result.problem?.status === stale) {
-      const current = await settle(() => getCalendarFeed(workspaceId));
-      busy.current = false;
-      if (current.status === "ready" && current.data) {
-        dispatch({ feed: current.data.feed, type: "changed-elsewhere" });
-        return;
-      }
-    }
-    busy.current = false;
-    dispatch({ message: result.problem?.detail ?? failed, type: "failed" });
+    const current = answer.problem?.status === changedElsewhere
+      ? await settle(() => getCalendarFeed(workspaceId))
+      : undefined;
+    setBusy(false);
+    if (current?.data) {
+      setNow({ feed: current.data.feed });
+      setAsking(undefined);
+      setProblem("It was changed in another window. This is how it is now.");
+    } else setProblem(answer.problem?.detail ?? UNSURE);
   };
-
-  const issued = (value: CalendarFeedIssued) =>
-    dispatch({
-      feed: value.feed,
-      status: value.status,
-      type: "issued",
-      url: value.url,
-    });
-
-  const create = () =>
-    void change(
-      "Creating calendar feed…",
-      createCalendarFeed,
-      issued,
-      "The calendar feed could not be created.",
-      409,
-    );
-  const rotate = () =>
-    void change(
-      "Rotating calendar feed link…",
-      rotateCalendarFeed,
-      issued,
-      "The calendar feed link could not be rotated.",
-      404,
-    );
-  const revoke = () =>
-    void change(
-      "Revoking calendar feed…",
-      revokeCalendarFeed,
-      () => dispatch({ type: "revoked" }),
-      "The calendar feed could not be revoked.",
-      404,
-    );
-
-  const copy = async (url: string) => {
-    try {
-      await navigator.clipboard.writeText(url);
-      dispatch({ message: "Link copied.", type: "status" });
-    } catch {
-      dispatch({
-        message: "Copy failed. Select the link and copy it manually.",
-        type: "status",
-      });
-    }
+  const issued = (value: CalendarFeedIssued) => {
+    setNow({ feed: value.feed });
+    setAddress(value.url);
   };
 
   return (
     <>
-      <header>
-        <p className="scope-label">Your subscription</p>
-        <h2 id="calendar-feed-heading">Calendar feed</h2>
-      </header>
-      <p>
-        Subscribe to your important dates and reminders from any calendar app
-        that accepts an iCalendar link. Only you can see or change this feed.
-      </p>
-      <p
-        aria-live="polite"
-        className="api-access-state"
-        data-calendar-feed-state=""
-        role="status"
-      >
-        {state.status}
-      </p>
-      {state.feed
+      {feed && !address
         ? (
-          <p data-calendar-feed-summary="">
-            {feedSummary(state.feed, state.timePreferences)}
+          <p className="mb-3">
+            <b>On.</b> {feed.lastUsedAt
+              ? (
+                <>
+                  A calendar app read it{" "}
+                  <Ago instant={feed.lastUsedAt} member={member} />.
+                </>
+              )
+              : "No calendar app has read it yet."}
           </p>
         )
         : null}
-      {state.url === undefined
-        ? null
-        : (
-          <div className="api-secret-panel" data-calendar-feed-link="">
-            <p>
-              <strong>
-                Anyone with this link can see the names, dates, and reminders in
-                this feed.
-              </strong>{" "}
-              It is shown only once. Rotate the feed if the link is ever shared
-              by mistake.
-            </p>
-            <div className="api-secret-control">
-              <input
-                aria-label="Calendar feed link"
-                readOnly
-                ref={linkField}
-                value={state.url}
-              />
-              <button
-                className={buttonVariants()}
-                onClick={() => void copy(state.url)}
-                type="button"
-              >
-                Copy link
-              </button>
-            </div>
-            <button
-              className={buttonVariants({ variant: "outline" })}
-              onClick={() => {
-                // The dismissed panel held the focus: committing inside this
-                // click runs the focus owner, which hands it to "Rotate link"
-                // before the click returns, as REL-051 asks of every island.
-                flushSync(() => dispatch({ type: "dismissed" }));
-              }}
-              type="button"
-            >
-              I have saved it
-            </button>
-          </div>
-        )}
-      {state.phase !== "ready"
-        ? null
-        : state.feed
+      {problem && !asking
+        ? <p className="problem mb-3" role="alert">{problem}</p>
+        : null}
+      {address
         ? (
-          <div className="api-token-form" data-calendar-feed-actions="">
-            <button
-              className={buttonVariants()}
-              disabled={state.busy}
-              onClick={rotate}
-              ref={rotateButton}
-              type="button"
+          <ShownOnce
+            label="Address"
+            onDone={() => {
+              flushSync(() => setAddress(""));
+              next.current?.focus();
+            }}
+            title="Copy this address now"
+            value={address}
+            what="the address"
+          >
+            It is shown only this once. Add it to your calendar app as a
+            subscription. Whoever has it can see the names, dates, and reminders
+            in it.
+          </ShownOnce>
+        )
+        : feed
+        ? (
+          <div className="form-actions">
+            <Button
+              onClick={() => {
+                setProblem("");
+                setAsking("new");
+              }}
+              ref={next}
+              variant="outline"
             >
-              Rotate link
-            </button>
-            <button
-              className={buttonVariants({ variant: "outline" })}
-              disabled={state.busy}
-              onClick={revoke}
-              type="button"
+              New address
+            </Button>
+            <Button
+              onClick={() => {
+                setProblem("");
+                setAsking("off");
+              }}
+              variant="ghost"
             >
-              Revoke feed
-            </button>
+              Turn off
+            </Button>
           </div>
         )
         : (
-          <div className="api-token-form" data-calendar-feed-actions="">
-            <button
-              className={buttonVariants()}
-              disabled={state.busy}
-              onClick={create}
-              ref={createButton}
-              type="button"
-            >
-              Create calendar feed
-            </button>
-          </div>
+          <Button
+            disabled={busy}
+            onClick={() => void change(createCalendarFeed, issued, 409)}
+            ref={next}
+            variant="outline"
+          >
+            Turn on
+          </Button>
         )}
+      <ConfirmDialog
+        busy={busy}
+        confirmLabel="New address"
+        onCancel={() => setAsking(undefined)}
+        onConfirm={() => void change(rotateCalendarFeed, issued, 404)}
+        open={asking === "new"}
+        problem={problem}
+        title="Get a new address?"
+      >
+        The old one stops working at once. Calendar apps that use it need the
+        new one.
+      </ConfirmDialog>
+      <ConfirmDialog
+        busy={busy}
+        confirmLabel="Turn off"
+        onCancel={() => setAsking(undefined)}
+        onConfirm={() =>
+          void change(
+            revokeCalendarFeed,
+            () => setNow({ feed: undefined }),
+            404,
+          )}
+        open={asking === "off"}
+        problem={problem}
+        title="Turn off the calendar feed?"
+      >
+        Its address stops working at once, and calendar apps that use it no
+        longer update.
+      </ConfirmDialog>
     </>
   );
 }
 
 /** Mounts the section over the region `preferences.astro` drew. */
-export function mountCalendarFeed(
-  root: ParentNode = document,
-): Promise<() => void> {
-  return mountSettingsSurface(
-    root,
+export function mountCalendarFeed(root: ParentNode = document): () => void {
+  const container = root.querySelector<HTMLElement>(
     "[data-calendar-feed-surface]",
+  );
+  if (!container) return () => undefined;
+  return mountIsland(
+    container,
     CALENDAR_FEED_ISLAND,
-    (onSettled) => <CalendarFeedSettings onSettled={onSettled} />,
+    <CalendarFeedSettings />,
   );
 }

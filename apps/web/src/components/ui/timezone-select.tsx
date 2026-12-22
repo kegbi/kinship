@@ -44,16 +44,16 @@ export function TimezoneSelect(props: {
       />
       <Autocomplete.Portal>
         <Autocomplete.Positioner sideOffset={4} className="z-50">
-          <Autocomplete.Popup className="w-(--anchor-width) overflow-hidden rounded-(--radius-sm) border border-solid border-(--line-1) bg-popover text-popover-foreground shadow-(--shadow-2)">
-            <Autocomplete.Empty className="p-3 text-sm">
+          <Autocomplete.Popup className="menu w-(--anchor-width)">
+            <Autocomplete.Empty className="px-3 py-2 text-muted-foreground">
               No matching time zones.
             </Autocomplete.Empty>
-            <Autocomplete.List className="max-h-64 overflow-y-auto p-1">
+            <Autocomplete.List className="max-h-64 overflow-y-auto">
               {(timezone: string) => (
                 <Autocomplete.Item
                   key={timezone}
                   value={timezone}
-                  className="flex min-h-11 cursor-pointer items-center rounded-(--radius-sm) px-3 py-2 text-sm outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                  className="menu-item outline-none"
                 >
                   {timezone}
                 </Autocomplete.Item>

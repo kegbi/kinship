@@ -4,8 +4,9 @@ import { settlePersonWorkspace } from "./support/navigation.ts";
 import { registerVerified } from "./support/api.ts";
 import { databaseSql, databaseValue, sqlLiteral } from "./support/database.ts";
 import { origin, sessionCookieName } from "./support/env.ts";
+import { waitForIsland } from "./support/islands.ts";
 import { expectAccessible } from "./support/page-checks.ts";
-import { openPersonMenu } from "./support/profile.ts";
+import { openAdd } from "./support/shell.ts";
 import { signIn } from "./support/sign-in.ts";
 
 test(
@@ -21,7 +22,7 @@ test(
       workspaceName: "People circle",
     });
     await signIn(page, email);
-    await page.getByRole("link", { name: "Add person" }).click();
+    await openAdd(page, "Person");
     await expect(page).toHaveURL(/\/app\/people\/new$/);
     await expect(page.locator("body")).toHaveAttribute(
       "data-page-id",
@@ -30,29 +31,30 @@ test(
     await expect(
       page.getByRole("heading", { level: 1, name: "Add a person" }),
     ).toBeVisible();
+    await waitForIsland(page, "people-create");
     await expectAccessible(page);
+    const add = page.getByRole("button", { name: "Add person", exact: true });
 
-    await page.getByRole("button", { name: "Save person", exact: true })
-      .click();
-    await expect(page.getByRole("alert")).toContainText(
-      "Review the highlighted identity fields",
-    );
-    await expect(page.getByLabel("Given name")).toBeFocused();
+    // Nobody can be added without a name.
+    await add.click();
+    await expect(page.getByLabel("First name")).toBeFocused();
+    await expect(page.getByRole("alert")).toBeVisible();
 
-    await page.getByLabel("Family name").fill("Unknown-first-name");
-    await page.getByLabel("Some identity details are unknown").check();
-    await page.getByRole("button", { name: "Save and add another" }).click();
-    await expect(page.locator("#people-create-status")).toContainText(
-      "Add another person",
-    );
+    // A last name is enough. How often to be in touch and an address go with
+    // it, and the form is empty again for the next person.
+    await page.getByLabel("Last name").fill("Unknown-first-name");
+    await page.getByLabel("Phone or email").fill("unknown@example.test");
+    await page.getByRole("button", { name: "Every 2 weeks" }).click();
+    await page.getByRole("button", { name: "Add and start another" }).click();
+    await expect(page.getByRole("link", { name: "Unknown-first-name" }))
+      .toBeVisible();
     await expect(page).toHaveURL(/\/app\/people\/new$/);
-    await expect(page.getByLabel("Family name")).toHaveValue("");
-    await expect(page.getByLabel("Given name")).toBeFocused();
+    await expect(page.getByLabel("Last name")).toHaveValue("");
+    await expect(page.getByLabel("First name")).toBeFocused();
 
-    await page.getByLabel("Given name").fill("Ada");
-    await page.getByLabel("Family name").fill("Lovelace");
-    await page.getByRole("button", { name: "Save person", exact: true })
-      .click();
+    await page.getByLabel("First name").fill("Ada");
+    await page.getByLabel("Last name").fill("Lovelace");
+    await add.click();
     await expect(page).toHaveURL(/\/app\/people\/[0-9a-f-]+$/);
     await settlePersonWorkspace(page);
     const canonicalPersonUrl = page.url();
@@ -63,14 +65,6 @@ test(
     await expect(
       page.getByRole("heading", { level: 1, name: "Ada Lovelace" }),
     ).toBeVisible();
-    await expect(page.getByText("Identity saved")).toBeVisible();
-    await openPersonMenu(page);
-    for (const name of ["Edit person", "Archive person", "Delete person"]) {
-      const lifecycleControl = page.getByRole("button", { exact: true, name });
-      await expect(lifecycleControl).toBeVisible();
-      await expect(lifecycleControl).toBeEnabled();
-    }
-    await expect(page.getByText("Unknown", { exact: true })).toHaveCount(2);
     await expectAccessible(page);
 
     await page.reload();
@@ -78,7 +72,6 @@ test(
     await expect(
       page.getByRole("heading", { level: 1, name: "Ada Lovelace" }),
     ).toBeVisible();
-    await expect(page.getByText("Identity saved")).toBeVisible();
 
     const direct = await context.newPage();
     await direct.goto(canonicalPersonUrl);
@@ -87,23 +80,16 @@ test(
     ).toBeVisible();
     await direct.close();
 
-    await page.goto("/app/people/new");
-    await page.getByLabel("Given name").fill(" ada ");
-    await page.getByLabel("Family name").fill(" lovelace ");
-    await page.getByRole("button", { name: "Save person", exact: true })
-      .click();
-    const duplicate = page.getByRole("alert").filter({
-      hasText: "Possible duplicate",
-    });
-    await expect(duplicate).toBeVisible();
-    await expect(duplicate).toContainText("Review the match or create anyway");
-    await page.getByRole("button", { name: "Review the names" }).click();
-    await expect(duplicate).toBeHidden();
-    await expect(page.getByLabel("Given name")).toBeFocused();
-    await page.getByRole("button", { name: "Save person", exact: true })
-      .click();
-    await expect(duplicate).toBeVisible();
-    await page.getByRole("button", { name: "Create anyway" }).click();
+    // A name that is taken, however it is written, is a question first. It
+    // comes with the address, as the search passes on a name it did not find.
+    await page.goto("/app/people/new?givenName=ada&familyName=lovelace");
+    await waitForIsland(page, "people-create");
+    await add.click();
+    const question = page.getByRole("group", { name: /is already here/ });
+    await expect(question.getByRole("link", { name: "Open Ada Lovelace" }))
+      .toHaveAttribute("href", new URL(canonicalPersonUrl).pathname);
+    await expectAccessible(page);
+    await question.getByRole("button", { name: "Add anyway" }).click();
     await expect(page).toHaveURL(/\/app\/people\/[0-9a-f-]+$/);
     await settlePersonWorkspace(page);
 
@@ -140,14 +126,12 @@ test(
       },
     );
     expect(foreignRead.status()).toBe(404);
-    await page.goto(`/app/people/${foreignPersonId}`);
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Person not found" }),
-    ).toBeVisible();
-    await page.goto(`/app/people/${randomUUID()}`);
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Person not found" }),
-    ).toBeVisible();
+    for (const id of [foreignPersonId, randomUUID()]) {
+      await page.goto(`/app/people/${id}`);
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Nobody here" }),
+      ).toBeVisible();
+    }
     expect(databaseValue(
       `select count(*)::text from crm.people where workspace_id = '${workspaceId}'::uuid`,
     )).toBe("3");
@@ -158,8 +142,12 @@ test(
       `select count(*)::text from crm.people where workspace_id = '${foreignWorkspaceId}'::uuid and id = '${foreignPersonId}'::uuid`,
     )).toBe("1");
     expect(databaseValue(
-      `select count(*)::text from crm.people where workspace_id = '${workspaceId}'::uuid and given_name = '' and family_name = 'Unknown-first-name' and is_partial = true`,
-    )).toBe("1");
+      `select concat_ws(' ', person.is_partial, cadence.interval_count, cadence.interval_unit, method.value)
+        from crm.people person
+        join crm.stay_in_touch_cadences cadence on cadence.person_id = person.id
+        join crm.person_contact_methods method on method.person_id = person.id
+        where person.workspace_id = '${workspaceId}'::uuid and person.given_name = '' and person.family_name = 'Unknown-first-name'`,
+    )).toBe("t 2 week unknown@example.test");
     expect(databaseValue(
       `select count(*)::text from crm.audit_events where workspace_id = '${workspaceId}'::uuid and action = 'people.person-created' and person_id = subject_id`,
     )).toBe("3");

@@ -1,12 +1,11 @@
 /**
- * The protected application shell (GAP-033): the session gate, the member
- * menu, the workspace switcher, sign-out, and the member's layout width.
+ * The protected application shell (GAP-033): the session gate, the member and
+ * Add menus, the workspace switcher, sign-out, and the member's layout width.
  *
- * `ApplicationLayout.astro` draws every piece of it. The access state's
- * three answers — sign in, retry, and a whole-route forbidden `<main>` — and
- * the switcher's `<option>` are `<template>`s this module clones; it never
- * builds an element itself. A forbidden route's copy depends on the page, so
- * the clone gets its heading, detail, and return link here.
+ * `ApplicationLayout.astro` draws every piece of it. The access state's three
+ * answers (sign in, retry, and a page the member may not open) and the
+ * switcher's `<option>` are `<template>`s this module clones; it never builds
+ * an element itself.
  */
 
 import {
@@ -18,6 +17,7 @@ import {
   MEMBER_LAYOUT_SAVED_EVENT,
   type MemberLayoutSavedDetail,
 } from "../../../lib/app-shell.ts";
+import { nameInitials } from "../../../lib/person-name.ts";
 import {
   clearActiveWorkspace,
   onSessionRevalidated,
@@ -25,6 +25,7 @@ import {
   resolveWorkspaceSession,
   setActiveWorkspace,
 } from "../../../lib/workspace-context.ts";
+import { mountMenu } from "../menu/menu.ts";
 import {
   ACCESS_FORBIDDEN_TEMPLATE_ID,
   ACCESS_SIGN_IN_TEMPLATE_ID,
@@ -46,196 +47,113 @@ interface ShellElements {
   readonly switcher: HTMLElement;
 }
 
-interface ResolvedShellSession {
-  readonly firstName?: string;
-  readonly session: SessionContext;
-}
-
-type ShellResolution = ResolvedShellSession | "unavailable" | undefined;
-
-/** A forbidden route's heading, detail, and way back. */
-export interface ForbiddenCopy {
-  readonly detail: string;
-  readonly heading: string;
-  readonly returnHref: string;
-  readonly returnLabel: string;
-}
-
-const ADMIN_PAGES: Readonly<Record<string, readonly [string, string]>> = {
-  "people.audit": [
-    "Audit history unavailable",
-    "Only workspace owners and admins can review audit history.",
-  ],
-  "settings.audit": [
-    "Audit history unavailable",
-    "Only workspace owners and admins can review audit history.",
-  ],
-  "settings.export": [
-    "Export unavailable",
-    "Only workspace owners and admins can export workspace data.",
-  ],
-  "settings.members": [
-    "You don’t have access to Members",
-    "Only workspace owners and admins can view members and invitations.",
-  ],
-  "settings.personalization": [
-    "Personalization unavailable",
-    "Only workspace owners and admins can manage workspace personalization.",
-  ],
-  "settings.storage": [
-    "Storage settings unavailable",
-    "Only workspace owners and admins can review workspace storage and provider health.",
-  ],
-  "settings.workspace": [
-    "Workspace settings unavailable",
-    "Only workspace owners and admins can manage workspace identity and defaults.",
-  ],
-};
-
-const IMPORT_PAGE: readonly [string, string] = [
-  "Import unavailable",
-  "Only workspace owners and admins can import workspace data.",
-];
-
+const ADMIN_PAGES: ReadonlySet<string> = new Set([
+  "people.audit",
+  "settings.api-access",
+  "settings.audit",
+  "settings.export",
+  "settings.integrations",
+  "settings.members",
+  "settings.personalization",
+  "settings.storage",
+  "settings.workspace",
+]);
 const OWNER_PAGE = "settings.workspace-danger";
 
-const OWNER_PAGE_COPY: readonly [string, string] = [
-  "Workspace danger zone unavailable",
-  "Only an active workspace owner can reset or delete this workspace.",
-];
-
-/** The workspace-admin copy of page `pageId`, when only admins may enter. */
-function adminPage(pageId: string): readonly [string, string] | undefined {
-  return Object.hasOwn(ADMIN_PAGES, pageId)
-    ? ADMIN_PAGES[pageId]
-    : pageId.startsWith("settings.import")
-    ? IMPORT_PAGE
-    : undefined;
-}
-
-/** What a member who may not enter page `pageId` reads instead. */
-export function forbiddenCopy(pageId: string | undefined): ForbiddenCopy {
-  const [heading, detail] = pageId === OWNER_PAGE
-    ? OWNER_PAGE_COPY
-    : adminPage(pageId ?? "") ?? ADMIN_PAGES["settings.members"]!;
-  const people = pageId === "people.audit";
-  return {
-    detail,
-    heading,
-    returnHref: people ? "/app/people" : "/app/settings",
-    returnLabel: people ? "Return to people" : "Return to settings",
-  };
-}
-
 function shellElements(): ShellElements | undefined {
-  const access = document.querySelector<HTMLElement>("#access-state");
-  const root = document.querySelector<HTMLElement>("#protected-shell");
-  const select = document.querySelector<HTMLSelectElement>(
-    "#workspace-switcher",
-  );
-  const signOutButton = document.querySelector<HTMLButtonElement>(
-    "#member-sign-out",
-  );
-  const switcher = document.querySelector<HTMLElement>(
-    "#workspace-switcher-container",
-  );
+  const find = <Found extends HTMLElement>(selector: string) =>
+    document.querySelector<Found>(selector);
+  const access = find("#access-state");
+  const root = find("#protected-shell");
+  const select = find<HTMLSelectElement>("#workspace-switcher");
+  const signOutButton = find<HTMLButtonElement>("#member-sign-out");
+  const switcher = find("#workspace-switcher-container");
   return access && root && select && signOutButton && switcher
     ? { access, root, select, signOutButton, switcher }
     : undefined;
 }
 
-/** Hides the shell and shows `content` as the whole access state. */
+/** Hides the shell and shows template `id` as the whole access state. */
 function showAccess(
   elements: ShellElements,
-  content: DocumentFragment | undefined,
+  id: string,
+  prepare?: (content: DocumentFragment) => void,
 ): void {
+  const content = cloneTemplate(id);
+  if (content) prepare?.(content);
   elements.root.hidden = true;
   elements.access.hidden = false;
   elements.access.replaceChildren(...content ? [content] : []);
   elements.access.focus();
 }
 
-function renderAccessFailure(elements: ShellElements): void {
-  showAccess(elements, cloneTemplate(ACCESS_SIGN_IN_TEMPLATE_ID));
+function showSignIn(elements: ShellElements): void {
+  showAccess(elements, ACCESS_SIGN_IN_TEMPLATE_ID);
 }
 
-function renderSessionUnavailable(elements: ShellElements): void {
-  const content = cloneTemplate(ACCESS_UNAVAILABLE_TEMPLATE_ID);
-  content?.querySelector("button")?.addEventListener(
-    "click",
-    () => globalThis.location.reload(),
-  );
-  showAccess(elements, content);
-}
-
-function renderRouteForbidden(elements: ShellElements): void {
-  elements.root.querySelectorAll(
-    "[data-requires-workspace-admin], [data-requires-workspace-owner]",
-  ).forEach((node) => node.remove());
-  const content = cloneTemplate(ACCESS_FORBIDDEN_TEMPLATE_ID);
-  const main = content?.querySelector<HTMLElement>("main");
-  if (main) {
-    const copy = forbiddenCopy(document.body.dataset.pageId);
-    main.querySelector("h1")!.textContent = copy.heading;
-    main.querySelector("p")!.textContent = copy.detail;
-    const link = main.querySelector("a")!;
-    link.href = copy.returnHref;
-    link.textContent = copy.returnLabel;
-    const skipLink = document.querySelector<HTMLAnchorElement>(".skip-link");
-    if (skipLink) {
-      skipLink.href = `#${main.id}`;
-      skipLink.addEventListener("click", () => main.focus());
+function showForbidden(elements: ShellElements, pageId: string): void {
+  showAccess(elements, ACCESS_FORBIDDEN_TEMPLATE_ID, (content) => {
+    if (pageId === OWNER_PAGE) {
+      content.querySelector("p")!.textContent =
+        "Only an owner of this workspace can.";
     }
+    if (pageId === "people.audit") {
+      const link = content.querySelector("a")!;
+      link.href = "/app/people";
+      link.textContent = "Back to people";
+    }
+  });
+  const main = document.querySelector<HTMLElement>("#forbidden-main-content");
+  const skipLink = document.querySelector<HTMLAnchorElement>(".skip-link");
+  if (skipLink && main) {
+    skipLink.href = `#${main.id}`;
+    skipLink.addEventListener("click", () => main.focus());
   }
-  showAccess(elements, content);
 }
 
-function applySessionGating(
+/** Whether the member may use the page; when not, it is already gone. */
+function admitted(
   elements: ShellElements,
   session: SessionContext,
   navigate: Navigate,
-): "blocked" | "allowed" {
-  const isWorkspaceAdmin = session.member.role === "owner" ||
-    session.member.role === "admin";
-  const isWorkspaceOwner = session.member.role === "owner";
-  if (!isWorkspaceAdmin) {
-    document.querySelectorAll("[data-requires-workspace-admin]").forEach(
-      (node) => node.remove(),
-    );
-  }
-  if (!isWorkspaceOwner) {
-    document.querySelectorAll("[data-requires-workspace-owner]").forEach(
-      (node) => node.remove(),
-    );
-  }
+): boolean {
+  const owner = session.member.role === "owner";
+  const admin = owner || session.member.role === "admin";
+  const remove = (selector: string): void =>
+    document.querySelectorAll(selector).forEach((node) => node.remove());
+  if (!admin) remove("[data-requires-workspace-admin]");
+  if (!owner) remove("[data-requires-workspace-owner]");
   const pageId = document.body.dataset.pageId ?? "";
   if (
-    (adminPage(pageId) && !isWorkspaceAdmin) ||
-    (pageId === OWNER_PAGE && !isWorkspaceOwner)
+    pageId === OWNER_PAGE && !owner ||
+    !admin &&
+      (ADMIN_PAGES.has(pageId) || pageId.startsWith("settings.import"))
   ) {
-    renderRouteForbidden(elements);
-    return "blocked";
+    showForbidden(elements, pageId);
+    return false;
   }
-  const requiredLegalDocuments = session.requiredLegalDocuments ?? [];
-  if (requiredLegalDocuments.length > 0 && pageId !== "compliance.accept") {
+  if (
+    (session.requiredLegalDocuments ?? []).length > 0 &&
+    pageId !== "compliance.accept"
+  ) {
     const next = `${globalThis.location.pathname}${globalThis.location.search}`;
     navigate(`/app/compliance?next=${encodeURIComponent(next)}`);
-    return "blocked";
+    return false;
   }
-  return "allowed";
+  return true;
 }
 
-function renderWorkspacePresentation(
-  elements: ShellElements,
-  session: SessionContext,
-): void {
+function drawMember(elements: ShellElements, session: SessionContext): void {
   for (
     const target of document.querySelectorAll<HTMLElement>(
       "[data-workspace-name]",
     )
-  ) {
-    target.textContent = session.workspace.name;
-  }
+  ) target.textContent = session.workspace.name;
+  const portrait = document.querySelector<HTMLElement>(
+    "[data-member-portrait]",
+  );
+  const name = session.principal.displayName;
+  if (portrait && name) portrait.textContent = nameInitials(name);
   const options: HTMLOptionElement[] = [];
   for (const workspace of session.workspaces) {
     const option = cloneTemplate(WORKSPACE_OPTION_TEMPLATE_ID)
@@ -250,42 +168,29 @@ function renderWorkspacePresentation(
   elements.switcher.hidden = session.workspaces.length <= 1;
 }
 
-function renderSession(
-  elements: ShellElements,
-  session: SessionContext,
-  firstName?: string,
-): void {
-  renderWorkspacePresentation(elements, session);
-  elements.access.hidden = true;
-  elements.root.hidden = false;
-  const heading = document.querySelector<HTMLElement>("#today-heading");
-  if (heading) {
-    heading.textContent = firstName
-      ? `Welcome, ${firstName}.`
-      : "Welcome back.";
-  }
-  clearToasts();
-}
-
-async function resolveSession(): Promise<ShellResolution> {
-  const selected = await resolveWorkspaceSession();
-  if (selected.status === "ready") {
-    return {
-      ...(selected.entryFirstName
-        ? { firstName: selected.entryFirstName }
-        : {}),
-      session: selected.session,
-    };
-  }
-  if (selected.status === "unavailable") return "unavailable";
-  return undefined;
+/**
+ * Every browser brings what the Tab key leads to into the window, but WebKit
+ * leaves it under the header or a phone's bar, as if `scroll-padding` were not
+ * there. Asked for in so many words, it does heed it. Past the last control
+ * the focus is on the page itself, which is left alone: Chromium would go on
+ * from wherever the page was scrolled to.
+ */
+function keepFocusClearOfTheBars(): void {
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    requestAnimationFrame(() => {
+      const focused = document.activeElement;
+      if (focused === document.body) return;
+      focused?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+  });
 }
 
 /**
  * Resolves the session and draws the shell, and answers the session once the
  * member may use the page: `undefined` while they are signed out, the
- * session is unavailable, the route is forbidden, or a legal review comes
- * first. The header's islands wait for this answer (FER-01).
+ * session is unavailable, the page is not theirs to open, or a legal review
+ * comes first. The header's islands wait for this answer (FER-01).
  */
 export async function mountApplicationShell(
   navigate: Navigate = browserNavigate,
@@ -293,25 +198,34 @@ export async function mountApplicationShell(
   const elements = shellElements();
   if (!elements) return undefined;
   elements.root.dataset.fluidLayout = "false";
-  const resolved = await resolveSession();
-  if (resolved === "unavailable") {
-    renderSessionUnavailable(elements);
+  const resolved = await resolveWorkspaceSession();
+  if (resolved.status === "unavailable") {
+    showAccess(elements, ACCESS_UNAVAILABLE_TEMPLATE_ID, (content) => {
+      content.querySelector("button")?.addEventListener(
+        "click",
+        () => globalThis.location.reload(),
+      );
+    });
     return undefined;
   }
-  if (!resolved) {
-    renderAccessFailure(elements);
+  if (resolved.status !== "ready") {
+    showSignIn(elements);
     return undefined;
   }
-  if (applySessionGating(elements, resolved.session, navigate) === "blocked") {
-    return undefined;
-  }
-  renderSession(elements, resolved.session, resolved.firstName);
-  let activeWorkspaceId = resolved.session.workspace.id;
+  const session = resolved.session;
+  if (!admitted(elements, session, navigate)) return undefined;
+  drawMember(elements, session);
+  elements.access.hidden = true;
+  elements.root.hidden = false;
+  clearToasts();
+  keepFocusClearOfTheBars();
+
+  let activeWorkspaceId = session.workspace.id;
   // The layout width comes with the session (AUD-F3); without it, or without
   // a session, the layout stays fixed.
-  const applyLayout = (session?: SessionContext): void => {
+  const applyLayout = (current?: SessionContext): void => {
     elements.root.dataset.fluidLayout = String(
-      session?.preferences?.fluidLayout ?? false,
+      current?.preferences?.fluidLayout ?? false,
     );
   };
   elements.root.addEventListener(MEMBER_LAYOUT_SAVED_EVENT, (event) => {
@@ -319,17 +233,14 @@ export async function mountApplicationShell(
     if (saved.workspaceId !== activeWorkspaceId || elements.root.hidden) return;
     elements.root.dataset.fluidLayout = String(saved.fluidLayout);
   });
-  applyLayout(resolved.session);
+  applyLayout(session);
   onSessionRevalidated((revalidated) => {
     if (revalidated.status === "access-lost") {
       applyLayout();
-      renderAccessFailure(elements);
+      showSignIn(elements);
     } else if (revalidated.status === "ready") {
-      if (
-        applySessionGating(elements, revalidated.session, navigate) ===
-          "allowed"
-      ) {
-        renderWorkspacePresentation(elements, revalidated.session);
+      if (admitted(elements, revalidated.session, navigate)) {
+        drawMember(elements, revalidated.session);
         activeWorkspaceId = revalidated.session.workspace.id;
         applyLayout(revalidated.session);
       } else {
@@ -338,41 +249,14 @@ export async function mountApplicationShell(
     }
   });
 
-  const menuToggle = document.querySelector<HTMLButtonElement>(
-    "#member-menu-toggle",
-  );
-  const menu = document.querySelector<HTMLElement>("#member-popover");
-  const closeMenu = (): void => {
-    if (menu) menu.hidden = true;
-    menuToggle?.setAttribute("aria-expanded", "false");
-  };
-  const insideMenu = (target: EventTarget | null): boolean =>
-    target instanceof Node &&
-    (menu?.contains(target) === true || menuToggle?.contains(target) === true);
-  menuToggle?.addEventListener("click", () => {
-    if (!menu) return;
-    menu.hidden = !menu.hidden;
-    menuToggle.setAttribute("aria-expanded", String(!menu.hidden));
-    menuToggle.focus();
-  });
-  elements.root.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || menu?.hidden !== false) return;
-    event.preventDefault();
-    closeMenu();
-    menuToggle?.focus();
-  });
-  elements.root.addEventListener("pointerdown", (event) => {
-    if (!insideMenu(event.target)) closeMenu();
-  });
-  elements.root.addEventListener("focusout", (event) => {
-    // A pending action can disable its focused control without moving focus elsewhere.
-    if (
-      event.relatedTarget !== null && insideMenu(event.target) &&
-      !insideMenu(event.relatedTarget)
-    ) {
-      closeMenu();
-    }
-  });
+  for (
+    const toggle of document.querySelectorAll<HTMLButtonElement>(
+      ".header-menu > button",
+    )
+  ) {
+    const menu = toggle.nextElementSibling;
+    if (menu instanceof HTMLElement) mountMenu(toggle, menu);
+  }
 
   elements.select.addEventListener("change", async () => {
     const hadFocus = document.activeElement === elements.select;
@@ -383,15 +267,13 @@ export async function mountApplicationShell(
     if (!change.allowed) {
       elements.select.value = activeWorkspaceId;
       showToast({
-        message:
-          "Workspace switch canceled. Your unsaved changes and active workspace were kept.",
+        message: "You’re still in this workspace, with your changes kept.",
         tone: "warning",
       });
       if (hadFocus) elements.select.focus();
       return;
     }
     elements.select.disabled = true;
-    showToast({ message: "Switching workspace…", tone: "info" });
     const selected = await getSession(elements.select.value).catch(() =>
       undefined
     );
@@ -408,13 +290,12 @@ export async function mountApplicationShell(
       }
       showToast({
         message:
-          "Browser storage is unavailable. Your current workspace and unsaved changes were kept. Enable browser storage or free space, then try switching again.",
+          "Your browser would not store the choice, so you’re still in this workspace. Allow storage for this site and try again.",
         tone: "error",
       });
     } else {
       showToast({
-        message:
-          "That workspace is no longer available. Your current workspace was not changed.",
+        message: "That workspace can’t be opened. You’re still in this one.",
         tone: "error",
       });
     }
@@ -424,9 +305,7 @@ export async function mountApplicationShell(
   });
 
   elements.signOutButton.addEventListener("click", async () => {
-    const hadFocus = document.activeElement === elements.signOutButton;
     elements.signOutButton.disabled = true;
-    showToast({ message: "Signing out securely…", tone: "info" });
     const result = await signOut().catch(() => undefined);
     if (result?.ok) {
       clearActiveWorkspace();
@@ -437,10 +316,9 @@ export async function mountApplicationShell(
     elements.signOutButton.disabled = false;
     showToast({
       message:
-        "Your session could not be revoked. Check your connection and try again.",
+        "You’re still signed in. Check your connection and sign out again.",
       tone: "error",
     });
-    if (hadFocus) elements.signOutButton.focus();
   });
-  return resolved.session;
+  return session;
 }

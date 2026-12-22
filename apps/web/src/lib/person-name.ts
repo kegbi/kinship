@@ -2,6 +2,9 @@ import type { MemberPreferences } from "../../../../packages/contracts/generated
 
 export type PersonNameOrder = MemberPreferences["contactNameOrder"];
 
+/** What stands in for the name once the person was deleted. */
+export const DELETED_PERSON = "Someone deleted";
+
 export function displayPersonName(
   person: {
     readonly givenName?: string;
@@ -36,4 +39,19 @@ export function nameInitials(name: string): string {
   if (letters.length === 0) return "?";
   return `${letters[0]}${letters.length > 1 ? letters.at(-1) : ""}`
     .toLocaleUpperCase();
+}
+
+/**
+ * Where "Add … as a new person" goes: the first word is the given name and
+ * the rest the family name.
+ */
+export function addPersonPath(query: string): string {
+  const firstSpace = query.indexOf(" ");
+  const givenName = firstSpace === -1 ? query : query.slice(0, firstSpace);
+  const familyName = firstSpace === -1
+    ? ""
+    : query.slice(firstSpace + 1).trim();
+  const parameters = new URLSearchParams({ givenName });
+  if (familyName) parameters.set("familyName", familyName);
+  return `/app/people/new?${parameters.toString()}`;
 }

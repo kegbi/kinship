@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import external from "../../../../../packages/contracts/openapi/external.json";
 import { apiTokenScope } from "../../../../../packages/contracts/schemas/api_tokens.ts";
 import {
+  answerGroups,
   contentLabel,
+  parameterFields,
   referencedSchemas,
   referenceOperations,
   referenceSchemas,
@@ -85,38 +87,81 @@ describe("MCP-W1 required grant per operation", () => {
   });
 });
 
-describe("MCP-C4 code region labels", () => {
-  it("names the media type only when one body or response offers several", () => {
-    expect(contentLabel("createTask request body", "application/json", 1))
-      .toBe("createTask request body");
-    expect(contentLabel("downloadPersonFile 200 response", "image/png", 2))
-      .toBe("downloadPersonFile 200 response (image/png)");
+describe("what an operation takes and answers", () => {
+  it("says where each parameter is sent, with its limits", () => {
+    expect(parameterFields([
+      {
+        in: "path",
+        name: "personId",
+        required: true,
+        schema: { format: "uuid", type: "string" },
+      },
+      {
+        description: "How many.",
+        in: "query",
+        name: "limit",
+        required: false,
+        schema: { maximum: 50, type: "integer" },
+      },
+    ])).toEqual([
+      {
+        constraints: [],
+        name: "personId",
+        required: true,
+        type: "string (uuid) in the path",
+      },
+      {
+        constraints: ["at most 50"],
+        description: "How many.",
+        name: "limit",
+        required: false,
+        type: "integer in the query",
+      },
+    ]);
   });
 
-  it("gives every request-body and response code region of the reference a distinct label", () => {
-    const labels = referenceOperations.flatMap(({ operation }) => [
-      ...Object.keys(operation.requestBody?.content ?? {}).map((media) =>
-        contentLabel(
-          `${operation.operationId} request body`,
-          media,
-          Object.keys(operation.requestBody!.content).length,
-        )
-      ),
-      ...Object.entries(operation.responses).flatMap(([status, response]) => [
-        ...Object.keys(response.content ?? {}).map((media) =>
-          contentLabel(
-            `${operation.operationId} ${status} response`,
-            media,
-            Object.keys(response.content!).length,
-          )
-        ),
-        ...(response.headers
-          ? [`${operation.operationId} ${status} response headers`]
-          : []),
-      ]),
+  it("says answers that are alike once, and leaves no status out", () => {
+    const problem = { description: "A problem" };
+    expect(answerGroups({
+      200: { description: "Done" },
+      400: problem,
+      401: { ...problem },
+    })).toEqual([
+      { answer: { description: "Done" }, statuses: "200" },
+      { answer: problem, statuses: "400, 401" },
     ]);
-    expect(labels.length).toBeGreaterThan(0);
-    expect(labels.filter((label, index) => labels.indexOf(label) !== index))
-      .toEqual([]);
+    for (const { operation } of referenceOperations) {
+      expect(
+        answerGroups(operation.responses).flatMap(({ statuses }) =>
+          statuses.split(", ")
+        ).sort(),
+      ).toEqual(Object.keys(operation.responses).sort());
+    }
+  });
+
+  it("MCP-C4 gives every code region of the page its own name", () => {
+    const names = referenceOperations.flatMap(({ operation }) => {
+      const contents = (label: string, content: object = {}) =>
+        Object.keys(content).map((media, _index, all) =>
+          contentLabel(label, media, all.length)
+        );
+      return [
+        ...contents(
+          `${operation.operationId} request body`,
+          operation.requestBody?.content,
+        ),
+        ...answerGroups(operation.responses).flatMap(({ answer, statuses }) => [
+          ...contents(
+            `${operation.operationId} ${statuses} response`,
+            answer.content,
+          ),
+          ...(answer.headers
+            ? [`${operation.operationId} ${statuses} response headers`]
+            : []),
+        ]),
+      ];
+    });
+    expect(names.length).toBeGreaterThan(0);
+    expect(new Set(names).size).toBe(names.length);
   });
 });

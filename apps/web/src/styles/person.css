@@ -1,0 +1,624 @@
+/*
+ * One person: who they are across the top, what is known beside, and what is
+ * coming up and what happened in the middle. `--person` is their colour.
+ */
+.person {
+  --mine: light-dark(
+    var(--person, var(--ink-2)),
+    color-mix(in oklab, var(--person, var(--ink-2)) 62%, var(--ink-1))
+  );
+}
+
+/* ---- Who they are ---- */
+
+.person-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 1.375rem;
+  margin-bottom: 2.125rem;
+  align-items: center;
+}
+
+.person-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .125rem .625rem;
+  align-items: center;
+}
+
+.person-name > h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.person-nickname {
+  color: var(--ink-2);
+  font-weight: 450;
+}
+
+.person-star {
+  display: inline-grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-left: -.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  place-items: center;
+  color: var(--ink-3);
+  background: none;
+  cursor: pointer;
+}
+
+.person-star[aria-pressed="true"] {
+  color: var(--ink-1);
+}
+
+.person-star:hover {
+  background: var(--surface-2);
+}
+
+.person-star > .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.person-about {
+  max-width: 70ch;
+  margin-top: .375rem;
+  color: var(--ink-2);
+}
+
+.person-spoke {
+  margin-top: .25rem;
+}
+
+/* A word on the page that opens what it is about, and looks like the word. */
+:where(.person-rhythm, .item-open, .person-line, .person-met, button.person-note) {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+:is(.person-rhythm, .item-open, .person-line, .person-met, button.person-note):hover {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.item-open:disabled {
+  cursor: default;
+  text-decoration: none;
+}
+
+.person-actions {
+  display: flex;
+  gap: .5rem;
+  align-items: center;
+}
+
+/* ---- What stands above everything ---- */
+
+.person-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  margin-bottom: 1.5rem;
+  padding: .75rem 1rem;
+  border-radius: var(--radius);
+  align-items: center;
+  justify-content: space-between;
+  background: var(--surface-2);
+}
+
+.person-none {
+  display: grid;
+  gap: 1rem;
+  max-width: 34rem;
+  padding: 2rem 0;
+}
+
+/* ---- What is known ---- */
+
+.person-columns {
+  display: grid;
+  grid-template-columns: 18.75rem minmax(0, 1fr);
+  gap: 4rem;
+}
+
+.person-rail > section {
+  padding: 1rem 0;
+  border-top: 1px solid var(--line-1);
+}
+
+.person-rail > section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.person-rail h2 {
+  margin-bottom: .5rem;
+  color: var(--ink-2);
+  font-size: var(--text-small);
+  font-weight: 600;
+  font-variation-settings: normal;
+  letter-spacing: 0;
+}
+
+.person-rail li {
+  display: flex;
+  gap: .625rem;
+  min-height: 2rem;
+  align-items: center;
+}
+
+.person-rail li > .icon {
+  color: var(--ink-3);
+}
+
+.person-line {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.person-relative {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.person-relative:not(:hover) {
+  text-decoration: none;
+}
+
+.person-note {
+  flex: none;
+  max-width: 55%;
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: var(--text-small);
+  line-height: 1.3;
+  text-align: right;
+}
+
+.person-note::first-letter {
+  text-transform: uppercase;
+}
+
+/* What was written about a line stands under its words. */
+.person-rail li:has(> .person-said) {
+  flex-wrap: wrap;
+}
+
+.person-rail li:has(> .person-said) > .person-line {
+  flex: 1 1 0;
+}
+
+.person-said {
+  flex: 1 0 100%;
+  padding: 0 0 .375rem 1.75rem;
+  color: var(--ink-2);
+  font-size: var(--text-small);
+}
+
+/* Long words wait folded until somebody asks for all of them. */
+.person-met > span,
+:is(.person-head, .person-rail) .long-text:not([data-open]) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+.person-head .long-text:not([data-open]),
+.person-said .long-text:not([data-open]) {
+  -webkit-line-clamp: 3;
+}
+
+/* Short facts, each with a dot in the person's colour. */
+.person-know > li {
+  min-height: 0;
+  padding: .1875rem 0;
+  align-items: flex-start;
+}
+
+.person-know > li::before {
+  flex: none;
+  width: .375rem;
+  height: .375rem;
+  margin-top: .5625rem;
+  border-radius: 50%;
+  background: var(--mine);
+  content: "";
+}
+
+.person-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem;
+  align-items: center;
+}
+
+.person-tags > .add-more {
+  margin-left: -.375rem;
+}
+
+/* At the end of the row, once something stands before it. That is not
+   `:first-child`: an open menu keeps a focus guard before its button, and a
+   button that moves under a pressed mouse closes its menu again. */
+.person-tags > :not([data-base-ui-focus-guard]) ~ .add-more {
+  margin-left: auto;
+}
+
+/* ---- Coming up ---- */
+
+.person-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  justify-content: flex-end;
+}
+
+.person-paused {
+  padding-top: .5rem;
+  border-top: 1px solid var(--line-1);
+  color: var(--ink-2);
+  font-size: var(--text-small);
+}
+
+.person-paused > summary {
+  min-height: 2rem;
+  align-content: center;
+  cursor: pointer;
+}
+
+/* ---- History ---- */
+
+.composer {
+  margin-bottom: .5rem;
+  padding: .875rem 1rem .75rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+}
+
+/* It reads as a field that waits, and pressing it opens the real one. */
+.composer-prompt {
+  display: block;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0 0 .75rem;
+  border: 0;
+  color: var(--ink-3);
+  background: none;
+  cursor: text;
+  font-size: 1rem;
+  text-align: left;
+}
+
+.entry-month {
+  padding: 1.125rem 0 .375rem;
+  color: var(--ink-3);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: 4.625rem 1.25rem minmax(0, 1fr) auto;
+  gap: .875rem;
+  padding: .6875rem 0;
+  border-top: 1px solid var(--line-1);
+  align-items: baseline;
+}
+
+.entry > .icon {
+  color: var(--mine);
+  transform: translateY(.1875rem);
+}
+
+.entry-day {
+  color: var(--ink-2);
+  font-size: var(--text-small);
+}
+
+.entry-main {
+  max-width: 64ch;
+  overflow-wrap: anywhere;
+}
+
+.entry-main > p > b {
+  font-weight: 600;
+}
+
+.entry-main .long-text {
+  color: var(--ink-2);
+}
+
+.entry-details {
+  color: var(--ink-2);
+  font-size: var(--text-small);
+}
+
+b ~ .entry-details {
+  margin-left: .5rem;
+}
+
+.entry-pinned > .icon {
+  width: .8125rem;
+  height: .8125rem;
+  margin-left: .375rem;
+  vertical-align: -.0625rem;
+}
+
+.entry-messages > li {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr);
+  gap: .5rem;
+  margin-top: .25rem;
+  font-size: var(--text-small);
+}
+
+/* The dots are quiet until the row is under the pointer or has the focus. They
+   stand on the baseline of the words; this brings them to the middle. */
+.entry > button {
+  height: 1.75rem;
+  min-height: 1.75rem;
+  color: var(--ink-3);
+  transform: translateY(.25rem);
+}
+
+/* ---- Gifts and money, files ---- */
+
+.person-balance {
+  margin-left: auto;
+}
+
+@media (max-width: 700px) {
+  .section-head:has(> .person-balance) {
+    flex-wrap: wrap;
+    gap: 0 .75rem;
+  }
+
+  .person-balance {
+    order: 1;
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+.money {
+  display: grid;
+  grid-template-columns: 5.75rem minmax(0, 1fr) auto auto;
+  gap: .875rem;
+  min-height: 2.75rem;
+  padding: .3125rem 0;
+  border-top: 1px solid var(--line-1);
+  align-items: center;
+}
+
+.money-state {
+  color: var(--ink-2);
+  font-size: var(--text-small);
+}
+
+.money-amount {
+  font-variant-numeric: tabular-nums;
+}
+
+.money > button {
+  color: var(--ink-3);
+}
+
+.photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: .625rem;
+  margin-bottom: .75rem;
+}
+
+.photos img {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius);
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+/* ---- In the dialogs ---- */
+
+.date-parts {
+  display: flex;
+  gap: .625rem;
+}
+
+.date-parts > label {
+  flex: 0 1 5rem;
+}
+
+.date-parts > .date-month {
+  flex: 0 1 11rem;
+}
+
+.messages {
+  display: grid;
+  gap: .75rem;
+}
+
+.messages > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem;
+  align-items: center;
+}
+
+.messages textarea {
+  field-sizing: content;
+}
+
+.settlements {
+  display: grid;
+  gap: .625rem;
+  padding-top: .875rem;
+  border-top: 1px solid var(--line-1);
+}
+
+.picture {
+  display: flex;
+  gap: 1.25rem;
+  align-items: center;
+}
+
+.picture > label {
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.picture-seen {
+  flex: none;
+  width: 5.25rem;
+  height: 5.25rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* ---- Until they are here ---- */
+
+.person-skeleton-face {
+  width: 5.25rem;
+  height: 5.25rem;
+  border-radius: 50%;
+}
+
+.person-wait {
+  padding: 1rem 0;
+}
+
+/* ---- Narrower ---- */
+
+@media (max-width: 1080px) {
+  .person-columns {
+    grid-template-columns: 16.25rem minmax(0, 1fr);
+    gap: 2.5rem;
+  }
+}
+
+@media (max-width: 900px) {
+  .person-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.75rem;
+  }
+
+  /* The rhythm has a line of its own, so nothing hangs at the end of one. */
+  .person-dot {
+    display: none;
+  }
+
+  .person-rhythm {
+    display: block;
+    margin-top: .125rem;
+  }
+
+  .person-rhythm::first-letter {
+    text-transform: uppercase;
+  }
+}
+
+@media (max-width: 700px) {
+  .person-head {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: .875rem;
+    margin-bottom: 1.125rem;
+  }
+
+  .person-actions {
+    grid-column: 1 / -1;
+  }
+
+  .person-actions > :first-child:not([aria-label]) {
+    flex: 1;
+  }
+
+  .entry {
+    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+    gap: 0 .75rem;
+  }
+
+  .entry-day {
+    grid-column: 2 / -1;
+    grid-row: 1;
+  }
+
+  .entry > .icon {
+    grid-row: 1;
+  }
+
+  .entry-main {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .entry > button {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: start;
+    transform: none;
+  }
+
+  .money {
+    grid-template-columns: 4.5rem minmax(0, 1fr) auto auto;
+    gap: .625rem;
+  }
+}
+
+/* A finger gets 44px where a line of text is what is pressed. */
+@media (pointer: coarse) {
+  :is(.person-rhythm, .composer-prompt, .item-open, .person-line, .person-relative, button.person-note, .person-rail :is(.tag, .text-link)) {
+    position: relative;
+  }
+
+  :is(.person-rhythm, .composer-prompt, .item-open, .person-line, .person-relative, button.person-note, .person-rail :is(.tag, .text-link))::after {
+    position: absolute;
+    inset: min(0px, calc((100% - 2.75rem) / 2));
+    content: "";
+  }
+
+  .person-tags {
+    row-gap: 1.25rem;
+  }
+
+  .person-introduced {
+    line-height: 2.75rem;
+  }
+
+  .person-introduced > a {
+    display: inline-block;
+  }
+
+  .person-rail li {
+    min-height: 2.75rem;
+  }
+
+  .person-know > li {
+    min-height: 0;
+    padding: .625rem 0;
+  }
+
+  .person-know > li::before {
+    margin-top: .5rem;
+  }
+
+  .person-star,
+  .entry > button {
+    min-width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .dialog input[type="file"]::file-selector-button {
+    min-height: 2.75rem;
+  }
+}

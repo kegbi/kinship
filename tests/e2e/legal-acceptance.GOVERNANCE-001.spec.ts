@@ -69,7 +69,7 @@ test("[GOVERNANCE-001] reviews and accepts an exact required legal version", {
 
   const signIn = async () => {
     await page.goto("/auth/sign-in");
-    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/app\/compliance/);
@@ -88,12 +88,14 @@ test("[GOVERNANCE-001] reviews and accepts an exact required legal version", {
 
   const accept = page.getByRole("button", { name: "Accept and continue" });
   await expect(accept).toBeDisabled();
-  await page.getByLabel("I have reviewed and accept this exact version.")
-    .check();
+  await page.getByLabel("I have read this and accept it").check();
   await expect(accept).toBeEnabled();
   await accept.click();
   await expect(page).toHaveURL(/\/app$/);
-  await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-page-id",
+    "app.today",
+  );
 
   const replay = await page.request.post(`${origin}/api/v1/legal-acceptances`, {
     data: { documentId },

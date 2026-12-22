@@ -1,130 +1,102 @@
 /**
- * The import history page (GAP-033): each import the workspace has
- * validated or committed, with its report one link away, so a dry run left
- * awaiting confirmation can be resumed; a CSV import awaiting its column
- * mapping links back to its mapping step (GAP-050). One read slot owns the
- * list.
+ * Past imports: what kind of file, how many people it brought and when. One
+ * that nobody finished goes on where it was left; any other opens its report.
  */
 
-import { useEffect, useEffectEvent, useReducer, useRef } from "react";
-import { listImports } from "../../../../../../packages/contracts/generated/auth-client.ts";
-import { buttonVariants } from "@/components/ui/variants.ts";
-import { useLatestRequest } from "../../../islands/core/index.ts";
-import { formatInstant } from "../../../lib/time-presentation.ts";
-import { mountSettingsSurface } from "../form/settings-form.tsx";
-import { managesWorkspace, resolveSettingsContext } from "../shared/context.ts";
+import { useCallback } from "react";
 import {
-  historyReducer,
-  importHeading,
+  type ImportSummary,
+  listImports,
+} from "../../../../../../packages/contracts/generated/auth-client.ts";
+import { Icon } from "@/components/ui/icon.tsx";
+import { Failed, Loading } from "@/components/ui/states.tsx";
+import { mountIsland, useApi, useMember } from "../../../islands/core/index.ts";
+import { chevronDownIcon, chevronRightIcon } from "../../../lib/icons.ts";
+import type { Member } from "../../../lib/member.ts";
+import { Ago } from "../ago.tsx";
+import {
+  fileKind,
   importHref,
-  importStatus,
+  isWaiting,
+  pastImports,
+  rowCount,
 } from "./imports.ts";
+import { reportSummary } from "./report.ts";
 
 export const IMPORT_HISTORY_ISLAND = "settings-import-history";
 
-export function ImportHistory(props: { readonly onSettled?: () => void }) {
-  const [state, dispatch] = useReducer(historyReducer, {
-    imports: undefined,
-    member: false,
-    retry: false,
-    status: "Loading import history…",
-    timePreferences: undefined,
-  });
-  const request = useLatestRequest();
-  const workspace = useRef<string | undefined>(undefined);
-  const settled = useRef(props.onSettled);
+export function ImportHistory() {
+  const member = useMember();
+  if (member === "failed") return <Failed>This page didn’t load.</Failed>;
+  return member ? <PastImports member={member} /> : <Loading />;
+}
 
-  const load = async () => {
-    const workspaceId = workspace.current!;
-    dispatch({ message: "Loading import history…", type: "status" });
-    const answer = await request(() => listImports(workspaceId));
-    if (!answer) return;
-    if (answer.status !== "ready" || !answer.data) {
-      dispatch({ type: "failed" });
-      return;
-    }
-    dispatch({ imports: answer.data.imports, type: "loaded" });
-  };
-
-  const first = useEffectEvent(async () => {
-    const context = await resolveSettingsContext({ timePreferences: true });
-    if (!context) {
-      dispatch({
-        message: "Your session could not be confirmed.",
-        type: "status",
-      });
-      return;
-    }
-    if (!managesWorkspace(context.role)) {
-      dispatch({ type: "member" });
-      return;
-    }
-    workspace.current = context.workspaceId;
-    dispatch({
-      timePreferences: context.timePreferences,
-      type: "context",
-    });
-    await load();
-  });
-  useEffect(() => {
-    void first().finally(() => {
-      settled.current?.();
-      settled.current = undefined;
-    });
-  }, []);
-
-  const stateLine = (
-    <p
-      aria-live="polite"
-      className="section-state"
-      data-import-state=""
-      role="status"
-    >
-      {state.status}
-    </p>
+function PastImports({ member }: { readonly member: Member }) {
+  const { workspaceId } = member;
+  const read = useApi(
+    useCallback(() => listImports(workspaceId), [workspaceId]),
   );
-  if (state.member) return stateLine;
+  if (read.status === "loading" || read.status === "idle") return <Loading />;
+  if (!read.data) {
+    return (
+      <Failed onRetry={read.reload}>Your past imports didn’t load.</Failed>
+    );
+  }
+  const { aside, shown } = pastImports(read.data.imports);
+  if (shown.length === 0) return null;
   return (
-    <>
-      {stateLine}
-      <button
-        className={buttonVariants({ variant: "outline" })}
-        data-import-retry=""
-        hidden={!state.retry}
-        onClick={() => void load()}
-        type="button"
-      >
-        Retry
-      </button>
-      <ol
-        aria-label="Import history"
-        className="import-history"
-        data-import-history=""
-      >
-        {state.imports?.map((run) => (
-          <li key={run.importId}>
-            <a href={importHref(run)}>
-              {importHeading(run)}
-            </a>
-            <span>
-              {importStatus(run.status)} ·{" "}
-              {formatInstant(run.createdAt, state.timePreferences)}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </>
+    <section aria-labelledby="past-imports" className="section">
+      <h2 id="past-imports">Past imports</h2>
+      <Runs member={member} runs={shown} />
+      {aside.length === 0 ? null : (
+        <details className="folded">
+          <summary className="add-more">
+            Files you never imported <Icon path={chevronDownIcon} />
+          </summary>
+          <Runs member={member} runs={aside} />
+        </details>
+      )}
+    </section>
   );
 }
 
-/** Mounts the history over the region `import/index.astro` drew. */
-export function mountImportHistory(
-  root: ParentNode = document,
-): Promise<() => void> {
-  return mountSettingsSurface(
-    root,
-    "[data-import-history-surface]",
-    IMPORT_HISTORY_ISLAND,
-    (onSettled) => <ImportHistory onSettled={onSettled} />,
+function Runs(
+  props: { readonly member: Member; readonly runs: readonly ImportSummary[] },
+) {
+  return (
+    <ul className="rows">
+      {props.runs.map((run) => (
+        <li key={run.importId}>
+          <a className="row-link" href={importHref(run)}>
+            <span className="row-main">
+              <b>{fileKind(run)}</b>
+              <span className="row-note block">
+                {run.status === "failed"
+                  ? "Nothing came in"
+                  : run.preview
+                  ? rowCount(run.preview.rowCount)
+                  : reportSummary(run.report)} ·{" "}
+                <Ago instant={run.createdAt} member={props.member} />
+              </span>
+            </span>
+            {isWaiting(run)
+              ? <span className="tag">Not finished</span>
+              : run.status === "failed"
+              ? <span className="tag">Didn’t work</span>
+              : null}
+            <Icon path={chevronRightIcon} />
+          </a>
+        </li>
+      ))}
+    </ul>
   );
+}
+
+/** Mounts the list over the region `import/index.astro` drew. */
+export function mountImportHistory(root: ParentNode = document): () => void {
+  const container = root.querySelector<HTMLElement>(
+    "[data-import-history-surface]",
+  );
+  if (!container) return () => undefined;
+  return mountIsland(container, IMPORT_HISTORY_ISLAND, <ImportHistory />);
 }

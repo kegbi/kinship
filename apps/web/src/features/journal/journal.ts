@@ -1,266 +1,173 @@
 /**
- * The journal as one pure state (JOURNAL-001, GAP-033): the timeline of
- * posts, day ratings, and linked activities, its paging, and the one editor
- * that adds an item or changes a post. `Journal` (`journal.tsx`) owns the
- * reads and writes; this reducer is everything it does with their answers.
+ * The journal as its reader sees it (JOURNAL-001): days, newest first, each
+ * with what was written, how the day was, and what was linked to it.
  *
- * Saves are never optimistic: a save or a removal refreshes the timeline and
- * only then shows it, and while one is in flight (`saving`, `removing`) the
- * controls it guards are disabled and Load more hides.
+ * The API lists posts, ratings, and linked activities one by one, by the clock
+ * in UTC; here they come together under the member's own day. Nothing in this
+ * module touches the page or the network.
  */
 
 import type {
-  JournalItemType,
-  JournalLinkableActivity,
+  JournalDayRatingInput,
+  JournalStoredDayRating,
+  JournalStoredPost,
   JournalTimelineItem,
 } from "../../../../../packages/contracts/generated/auth-client.ts";
-import {
-  formatCalendarDate,
-  formatInstant,
-  type TimePreferences,
-} from "../../lib/time-presentation.ts";
+import { dayOf } from "../../lib/when.ts";
+import { splitWords } from "../add/contact-draft.ts";
 
-type PostItem = Extract<JournalTimelineItem, { type: "post" }>;
+type Item = JournalTimelineItem;
+export type PostItem = Extract<Item, { type: "post" }>;
+export type RatingItem = Extract<Item, { type: "day-rating" }>;
+export type ActivityItem = Extract<Item, { type: "activity" }>;
 
-/** The editor, fresh (`generation`) each time it opens. */
-export interface JournalEditor {
-  readonly generation: number;
-  readonly type: JournalItemType;
-  /** The post being changed; a new item has none. */
-  readonly post?: PostItem | undefined;
+export interface JournalDay {
+  readonly activities: readonly ActivityItem[];
+  readonly day: string;
+  readonly posts: readonly PostItem[];
+  /** A day has one rating at most. */
+  readonly rating?: RatingItem | undefined;
 }
 
-export type JournalFocus = "type" | "body" | "add";
-
-/** A request to move focus, fresh (`sequence`) each time it is made. */
-export interface JournalFocusRequest {
-  readonly target: JournalFocus;
-  readonly sequence: number;
-}
-
-function focusRequest(
-  previous: JournalFocusRequest | undefined,
-  target: JournalFocus,
-): JournalFocusRequest {
-  return { sequence: (previous?.sequence ?? 0) + 1, target };
-}
-
-export interface JournalState {
-  readonly status: "loading" | "ready" | "failed" | "no-session";
-  /** Why the last read failed, in the server's words. */
-  readonly problem?: string | undefined;
-  /** Why the last removal was refused, until the next read. */
-  readonly notice?: string | undefined;
-  readonly items: readonly JournalTimelineItem[];
-  readonly nextCursor?: string | undefined;
-  /** The activities a new item may link, once a timeline read named them. */
-  readonly activities?: readonly JournalLinkableActivity[] | undefined;
-  readonly workspaceId?: string | undefined;
-  readonly preferences?: TimePreferences | undefined;
-  readonly editor?: JournalEditor | undefined;
-  readonly generation: number;
-  readonly formNotice: string;
-  readonly saving: boolean;
-  /** The item a removal is in flight for. */
-  readonly removing?: string | undefined;
-  readonly focus?: JournalFocusRequest | undefined;
-}
-
-export type JournalAction =
-  | { readonly type: "loading" }
-  | {
-    readonly type: "loaded";
-    readonly items: readonly JournalTimelineItem[];
-    readonly append: boolean;
-    readonly nextCursor?: string | undefined;
-    readonly activities?: readonly JournalLinkableActivity[] | undefined;
-    readonly workspaceId: string;
-    readonly preferences: TimePreferences | undefined;
+/** The items by day, both newest first. */
+export function journalDays(
+  items: readonly Item[],
+  timeZone: string,
+): readonly JournalDay[] {
+  const days = new Map<string, Item[]>();
+  for (const item of items) {
+    const day = item.type === "day-rating"
+      ? item.dayRating.ratedOn
+      : dayOf(item.occurredAt, timeZone);
+    days.set(day, [...days.get(day) ?? [], item]);
   }
-  | { readonly type: "failed"; readonly problem: string }
-  | { readonly type: "no-session" }
-  | { readonly type: "open"; readonly post?: PostItem }
-  | { readonly type: "close" }
-  | { readonly type: "item-type"; readonly itemType: JournalItemType }
-  | { readonly type: "form-notice"; readonly text: string }
-  | { readonly type: "saving"; readonly saving: boolean }
-  | { readonly type: "saved" }
-  | { readonly type: "removing"; readonly itemId: string | undefined }
-  | { readonly type: "remove-refused"; readonly notice: string };
-
-export const initialJournalState: JournalState = {
-  formNotice: "",
-  generation: 0,
-  items: [],
-  saving: false,
-  status: "loading",
-};
-
-export function journalReducer(
-  state: JournalState,
-  action: JournalAction,
-): JournalState {
-  switch (action.type) {
-    case "loading":
-      return { ...state, notice: undefined, status: "loading" };
-    case "loaded":
-      return {
-        ...state,
-        activities: action.activities ?? state.activities,
-        items: action.append ? [...state.items, ...action.items] : action.items,
-        nextCursor: action.nextCursor,
-        notice: undefined,
-        preferences: action.preferences,
-        problem: undefined,
-        status: "ready",
-        workspaceId: action.workspaceId,
-      };
-    case "failed":
-      return {
-        ...state,
-        items: [],
-        nextCursor: undefined,
-        problem: action.problem,
-        status: "failed",
-      };
-    case "no-session":
-      return {
-        ...state,
-        items: [],
-        nextCursor: undefined,
-        status: "no-session",
-        workspaceId: undefined,
-      };
-    case "open": {
-      const generation = state.generation + 1;
-      return {
-        ...state,
-        editor: {
-          generation,
-          post: action.post,
-          type: "post",
-        },
-        focus: focusRequest(state.focus, action.post ? "body" : "type"),
-        formNotice: "",
-        generation,
-      };
-    }
-    case "close":
-      return {
-        ...state,
-        editor: undefined,
-        focus: focusRequest(state.focus, "add"),
-        formNotice: "",
-      };
-    case "item-type":
-      return state.editor && !state.editor.post
-        ? { ...state, editor: { ...state.editor, type: action.itemType } }
-        : state;
-    case "form-notice":
-      return { ...state, formNotice: action.text };
-    case "saving":
-      return { ...state, saving: action.saving };
-    case "saved":
-      return { ...state, editor: undefined, formNotice: "" };
-    case "removing":
-      return { ...state, removing: action.itemId };
-    case "remove-refused":
-      return { ...state, notice: action.notice, removing: undefined };
-  }
+  return [...days].map(([day, all]) => ({
+    activities: all.filter((item) => item.type === "activity"),
+    day,
+    posts: all.filter((item) => item.type === "post"),
+    rating: all.find((item) => item.type === "day-rating"),
+  })).sort((one, other) => other.day.localeCompare(one.day));
 }
 
-/** What the timeline's status says. */
-export function journalStatus(
-  state: JournalState,
-  loading = "Loading journal…",
-): string {
-  if (state.status === "loading") return loading;
-  if (state.status === "no-session") {
-    return "Your journal session could not be confirmed.";
-  }
-  if (state.status === "failed") return state.problem ?? "";
-  if (state.notice) return state.notice;
-  const count = state.items.length;
-  return count === 0
-    ? "No journal items yet."
-    : `${count} journal item${count === 1 ? "" : "s"}.`;
+/** That day, or an empty one when nothing of it is shown. */
+export function dayIn(
+  days: readonly JournalDay[],
+  day: string,
+): JournalDay {
+  return days.find((candidate) => candidate.day === day) ??
+    { activities: [], day, posts: [] };
 }
 
-/** Whether a write owns the timeline, so no page may extend it. */
-export function journalBusy(state: JournalState): boolean {
-  return state.saving || state.removing !== undefined ||
-    state.status === "loading";
-}
-
-/** An item's title. */
-export function journalHeading(item: JournalTimelineItem): string {
-  if (item.type === "post") return item.post.title ?? "Journal post";
-  if (item.type === "day-rating") {
-    return `Day rating: ${item.dayRating.rating}/5`;
-  }
-  return item.activity.summary;
-}
-
-/** When an item happened: a rating's calendar day, anything else's instant. */
-export function journalWhen(
-  item: JournalTimelineItem,
-  preferences: TimePreferences | undefined,
-): { readonly dateTime: string; readonly text: string } {
-  return item.type === "day-rating"
-    ? {
-      dateTime: item.dayRating.ratedOn,
-      text: formatCalendarDate(
-        item.dayRating.ratedOn,
-        preferences?.locale ?? "en",
-      ),
-    }
-    : {
-      dateTime: item.occurredAt,
-      text: formatInstant(item.occurredAt, preferences),
-    };
-}
-
-/** The text under an item's title. */
-export function journalBody(item: JournalTimelineItem): string {
-  return item.type === "post"
-    ? item.post.body
-    : item.type === "day-rating"
-    ? item.dayRating.comment ?? ""
-    : "Activity linked to this timeline.";
-}
-
-/** An activity as the link choice names it. */
-export function activityChoice(
-  activity: JournalLinkableActivity,
-  preferences: TimePreferences | undefined,
-): string {
-  return `${activity.summary} · ${
-    formatInstant(activity.happenedAt, preferences)
-  }`;
-}
-
-/** The value a `datetime-local` field shows for `value`, in local time. */
-export function localDateTimeValue(value: Date): string {
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${
-    pad(value.getDate())
-  }T${pad(value.getHours())}:${pad(value.getMinutes())}`;
+/** Adds items or puts them in the place of their older selves. */
+export function withItems(
+  items: readonly Item[],
+  changed: readonly Item[],
+): readonly Item[] {
+  const replaced = (item: Item) =>
+    changed.some((other) =>
+      other.id === item.id ||
+      other.type === "day-rating" && item.type === "day-rating" &&
+        other.dayRating.ratedOn === item.dayRating.ratedOn
+    );
+  return [...items.filter((item) => !replaced(item)), ...changed]
+    .sort((one, other) =>
+      Date.parse(other.occurredAt) - Date.parse(one.occurredAt)
+    );
 }
 
 /**
- * The instant a `datetime-local` value names in local time, or `undefined`
- * when it names no real minute (an empty field, 24:00, 31 February, or a
- * minute a daylight-saving jump skips).
+ * Whether a day without a rating really has none. The list comes in pages, and
+ * a rating stands at the start of its day in UTC, so one may still be to come
+ * when the last item read is not older than that.
  */
-export function parseLocalDateTime(value: string): string | undefined {
-  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
-  if (!match) return undefined;
-  const [, year, month, day, hour, minute] = match.map(Number);
-  const parsed = new Date(year!, month! - 1, day, hour, minute);
-  if (
-    parsed.getFullYear() !== year || parsed.getMonth() !== month! - 1 ||
-    parsed.getDate() !== day || parsed.getHours() !== hour ||
-    parsed.getMinutes() !== minute
-  ) return undefined;
-  return parsed.toISOString();
+export function ratingIsKnown(
+  day: string,
+  /** When the last item read was, while there are more. */
+  reached: string | undefined,
+): boolean {
+  return !reached || Date.parse(`${day}T00:00Z`) > Date.parse(reached);
+}
+
+export interface PostWords {
+  readonly body: string;
+  readonly title?: string;
+}
+
+/** What new words send: their first line names them when more follows. */
+export function newPostWords(words: string): PostWords {
+  const { rest, title } = splitWords(words);
+  // One line, or a first line too long for a title: all of it is the text.
+  return rest && rest !== words.trim()
+    ? { body: rest, title }
+    : { body: words.trim() };
+}
+
+export interface RatingChange {
+  /** The item that goes away. */
+  readonly gone?: string;
+  readonly input?: JournalDayRatingInput;
+  /** The item that shows that day's rating by now. */
+  readonly itemId?: string;
+}
+
+/**
+ * What saving an entry of `from` asks of the ratings, or nothing.
+ *
+ * A rating belongs to a day, yet an entry and its rating are one thing to
+ * whoever wrote them. So words that move to another day take the rating along,
+ * unless it still says something about the old day, or the new one has its own.
+ * A rating with a remark is an entry too: it never goes without being asked.
+ */
+export function ratingChange(
+  from: JournalDay,
+  to: { readonly day: string; readonly rating: number | undefined },
+  days: readonly JournalDay[],
+): RatingChange | undefined {
+  const was = from.rating?.dayRating;
+  const there = dayIn(days, to.day).rating;
+  const moved = to.day !== from.day;
+  const gone = from.rating && !was?.comment &&
+      (moved ? !there && from.posts.length < 2 : to.rating === undefined)
+    ? { gone: from.rating.id }
+    : {};
+  if (to.rating === undefined) return "gone" in gone ? gone : undefined;
+  if (to.rating === was?.rating && !("gone" in gone)) return undefined;
+  return {
+    ...gone,
+    ...(there ? { itemId: there.id } : {}),
+    input: {
+      ...(there?.dayRating.comment ? { comment: there.dayRating.comment } : {}),
+      ratedOn: to.day,
+      rating: to.rating,
+    },
+  };
+}
+
+/**
+ * A saved post as the list has it. What was there before keeps its `itemId`,
+ * which is not the post's own when it was imported; the same goes for ratings.
+ */
+export function postItem(
+  { body, id, occurredAt, title, updatedAt }: JournalStoredPost,
+  itemId = id,
+): PostItem {
+  return {
+    id: itemId,
+    occurredAt,
+    post: { body, id, ...(title ? { title } : {}), updatedAt },
+    type: "post",
+  };
+}
+
+/** A saved rating as the list has it. */
+export function ratingItem(
+  { comment, id, ratedOn, rating }: JournalStoredDayRating,
+  itemId = id,
+): RatingItem {
+  return {
+    dayRating: { ...(comment ? { comment } : {}), id, ratedOn, rating },
+    id: itemId,
+    occurredAt: `${ratedOn}T00:00:00.000Z`,
+    type: "day-rating",
+  };
 }

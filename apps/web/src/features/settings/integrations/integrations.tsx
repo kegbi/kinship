@@ -1,294 +1,192 @@
 /**
- * The DAV integrations page (GAP-033): adding a CardDAV or CalDAV
- * collection, and synchronizing or disabling each connection.
- *
- * One read slot owns the list. DAV operations run one at a time: while one
- * runs, every DAV control is disabled, and it settles only after the list it
- * changed has been read again. The form is wired from its first render; a
- * connection added before the page is ready is held, never submitted
- * natively (REL-041), and added once it is. The secret never reaches the
- * page after it is sent.
+ * Integrations: the address books (CardDAV) and task lists (CalDAV) people and
+ * tasks come in from. A connection is added in a dialog, syncs when somebody
+ * asks it to, and is turned off for good from its menu. One thing runs at a
+ * time, and the password never comes back to the page.
  */
 
-import { useEffect, useEffectEvent, useReducer, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
-  type ApiResult,
-  createDavSubscription,
   type DavSubscription,
   disableDavSubscription,
   getDavSubscriptions,
   synchronizeDavSubscription,
 } from "../../../../../../packages/contracts/generated/auth-client.ts";
-import { buttonVariants } from "@/components/ui/variants.ts";
-import { settle, useLatestRequest } from "../../../islands/core/index.ts";
-import { mountSettingsSurface } from "../form/settings-form.tsx";
-import { managesWorkspace, resolveSettingsContext } from "../shared/context.ts";
-import { useHeldSubmit } from "../shared/hooks.ts";
+import { Button } from "@/components/ui/button.tsx";
+import { Failed, Loading } from "@/components/ui/states.tsx";
 import {
-  initialIntegrations,
-  integrationsReducer,
-  needsRetry,
-  subscriptionStatus,
-} from "./integrations.ts";
+  mountIsland,
+  settle,
+  useApi,
+  useMember,
+} from "../../../islands/core/index.ts";
+import type { Member } from "../../../lib/member.ts";
+import { Ago } from "../ago.tsx";
+import { useOnDemand } from "../../../islands/core/on-demand.ts";
+import { RowMenu } from "../row-menu.tsx";
+import { focusRow } from "../shared/hooks.ts";
+import { connectionProblem, syncProblem } from "./integrations.ts";
 
 export const INTEGRATIONS_ISLAND = "settings-integrations";
 
-export function Integrations(props: { readonly onSettled?: () => void }) {
-  const [state, dispatch] = useReducer(
-    integrationsReducer,
-    initialIntegrations,
+export function Integrations() {
+  const member = useMember();
+  if (member === "failed") return <Failed>This page didn’t load.</Failed>;
+  return member ? <Connections member={member} /> : <Loading />;
+}
+
+function Connections({ member }: { readonly member: Member }) {
+  const { workspaceId } = member;
+  const read = useApi(
+    useCallback(() => getDavSubscriptions(workspaceId), [workspaceId]),
   );
-  const request = useLatestRequest();
-  const workspace = useRef<string | undefined>(undefined);
-  const busy = useRef(false);
-  const settled = useRef(props.onSettled);
+  // What the page changed since it read them.
+  const [kept, keep] = useState<readonly DavSubscription[] | undefined>();
+  const [adding, setAdding] = useState(false);
+  const [ConnectionDialog, askForDialog] = useOnDemand(async () =>
+    (await import("./connection-dialog.tsx")).ConnectionDialog
+  );
+  const list = useRef<HTMLUListElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const [syncing, setSyncing] = useState("");
+  const [problem, setProblem] = useState<
+    { readonly id: string; readonly text: string } | undefined
+  >();
 
-  const load = async () => {
-    const workspaceId = workspace.current!;
-    const answer = await request(() => getDavSubscriptions(workspaceId));
-    if (!answer) return;
-    if (answer.status !== "ready" || !answer.data) {
-      dispatch({
-        message: answer.problem?.detail ?? "Integrations could not be loaded.",
-        type: "status",
-      });
-      return;
-    }
-    dispatch({ subscriptions: answer.data.subscriptions, type: "loaded" });
-  };
-
-  const first = useEffectEvent(async () => {
-    const context = await resolveSettingsContext({ timePreferences: true });
-    if (!context) {
-      dispatch({ type: "no-session" });
-      return;
-    }
-    if (!managesWorkspace(context.role)) {
-      dispatch({ type: "member" });
-      return;
-    }
-    workspace.current = context.workspaceId;
-    dispatch({
-      timePreferences: context.timePreferences,
-      type: "context",
-    });
-    await load();
-  });
-  useEffect(() => {
-    void first().finally(() => {
-      settled.current?.();
-      settled.current = undefined;
-    });
-  }, []);
-
-  /** Runs one DAV operation; the controls stay held until the list is read. */
-  const operate = async (
-    message: string,
-    call: (workspaceId: string) => Promise<ApiResult<unknown>>,
-    outcome: { readonly done: string; readonly failed: string },
-    onDone?: () => void,
-  ) => {
-    const workspaceId = workspace.current!;
-    if (busy.current) return;
-    busy.current = true;
-    dispatch({ busy: true, message, type: "busy" });
-    const result = await settle(() => call(workspaceId));
-    if (result.status === "ready") {
-      dispatch({ message: outcome.done, type: "status" });
-      onDone?.();
-      await load();
-    } else {
-      dispatch({
-        message: result.problem?.detail ?? outcome.failed,
-        type: "status",
-      });
-    }
-    busy.current = false;
-    dispatch({ busy: false, type: "busy" });
-  };
-
-  const add = (form: HTMLFormElement) => {
-    if (busy.current) return;
-    const data = new FormData(form);
-    const name = data.get("name")?.toString().trim();
-    const remoteUrl = data.get("remoteUrl")?.toString().trim();
-    const username = data.get("username")?.toString().trim();
-    const password = data.get("password")?.toString();
-    if (!name || !remoteUrl || !password) {
-      dispatch({
-        message: "Enter a name, public HTTPS DAV URL, and secret.",
-        type: "status",
-      });
-      return;
-    }
-    void operate(
-      "Adding DAV connection…",
-      (workspaceId) =>
-        createDavSubscription(
-          { name, password, remoteUrl, ...(username ? { username } : {}) },
-          workspaceId,
-        ),
-      {
-        done: "DAV connection added.",
-        failed: "The DAV connection could not be added.",
-      },
-      () => form.reset(),
-    );
-  };
-  const submit = useHeldSubmit(state.phase === "ready", add);
-
-  const synchronize = (subscription: DavSubscription) =>
-    void operate(
-      "Synchronizing DAV…",
-      (workspaceId) => synchronizeDavSubscription(subscription.id, workspaceId),
-      {
-        done: "DAV synchronization finished.",
-        failed: "The DAV operation could not finish.",
-      },
-    );
-  const disable = (subscription: DavSubscription) =>
-    void operate(
-      "Disabling DAV…",
-      (workspaceId) => disableDavSubscription(subscription.id, workspaceId),
-      {
-        done: "DAV connection disabled.",
-        failed: "The DAV operation could not finish.",
-      },
+  if (read.status === "loading" || read.status === "idle") return <Loading />;
+  if (!read.data) {
+    return <Failed onRetry={read.reload}>Your connections didn’t load.</Failed>;
+  }
+  const { subscriptions } = read.data;
+  const connections = kept ?? subscriptions;
+  const replace = (changed: DavSubscription) =>
+    keep((now = subscriptions) =>
+      now.map((one) => one.id === changed.id ? changed : one)
     );
 
-  const subscriptions = state.subscriptions ?? [];
-  const managing = state.phase !== "member";
+  const sync = async ({ id }: DavSubscription) => {
+    setProblem(undefined);
+    setSyncing(id);
+    const answer = await settle(() =>
+      synchronizeDavSubscription(id, workspaceId)
+    );
+    setSyncing("");
+    if (answer.data) replace(answer.data.subscription);
+    else setProblem({ id, text: connectionProblem(answer.problem) });
+  };
+  const turnOff = async (
+    { id }: DavSubscription,
+  ): Promise<string | undefined> => {
+    setProblem(undefined);
+    const answer = await settle(() => disableDavSubscription(id, workspaceId));
+    if (!answer.data) return connectionProblem(answer.problem);
+    const { subscription } = answer.data;
+    flushSync(() => replace(subscription));
+    const row = connections.findIndex((one) => one.id === id);
+    focusRow(list.current, row, add.current);
+    return undefined;
+  };
+
   return (
     <>
-      <p
-        aria-live="polite"
-        className="api-access-state"
-        data-integration-state=""
-        role="status"
-      >
-        {state.status}
+      <p className="mb-6 max-w-[64ch]">
+        Bring in people from another address book (CardDAV) or tasks from
+        another app (CalDAV). They come in when you sync; nothing is sent back.
       </p>
-
-      <section
-        aria-labelledby="configure-dav-heading"
-        className="api-access-section"
+      {connections.length === 0
+        ? null
+        : (
+          <ul aria-label="Connections" className="rows mb-6" ref={list}>
+            {connections.map((connection) => {
+              const { id, isActive, lastSyncedAt, name } = connection;
+              const trouble = problem?.id === id
+                ? problem.text
+                : isActive
+                ? syncProblem(connection)
+                : undefined;
+              return (
+                <li key={id}>
+                  <div className="row-main">
+                    <p className="row-title">{name}</p>
+                    <p className="row-note">{connection.remoteUrl}</p>
+                    <p className="row-note" role="status">
+                      {syncing === id
+                        ? "Syncing…"
+                        : !isActive
+                        ? "Turned off"
+                        : trouble
+                        ? <span className="late">{trouble}</span>
+                        : lastSyncedAt
+                        ? (
+                          <>
+                            Synced{" "}
+                            <Ago instant={lastSyncedAt} member={member} />
+                          </>
+                        )
+                        : "Not synced yet"}
+                    </p>
+                  </div>
+                  {isActive
+                    ? (
+                      <div className="row-end">
+                        <Button
+                          disabled={syncing !== ""}
+                          focusableWhenDisabled
+                          onClick={() => void sync(connection)}
+                          size="small"
+                          variant="outline"
+                        >
+                          Sync now
+                        </Button>
+                        <RowMenu
+                          act="Turn off"
+                          disabled={syncing !== ""}
+                          name={name}
+                          onEnd={() => turnOff(connection)}
+                        >
+                          Nothing more comes in from it, and to use it again you
+                          add it again. The people and tasks it brought stay.
+                        </RowMenu>
+                      </div>
+                    )
+                    : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      <Button
+        onClick={() => {
+          setAdding(true);
+          askForDialog();
+        }}
+        ref={add}
+        variant={connections.length === 0 ? "default" : "outline"}
       >
-        <header>
-          <p className="scope-label">Workspace connection</p>
-          <h2 id="configure-dav-heading">Add DAV collection</h2>
-        </header>
-        {managing
-          ? (
-            <form
-              className="api-token-form"
-              data-integration-create=""
-              method="post"
-              noValidate
-              onSubmit={submit}
-            >
-              <label>
-                Connection name<input
-                  maxLength={100}
-                  name="name"
-                  required
-                  type="text"
-                />
-              </label>
-              <label>
-                DAV collection URL<input
-                  inputMode="url"
-                  name="remoteUrl"
-                  placeholder="https://dav.example.com/collection/"
-                  required
-                  type="url"
-                />
-              </label>
-              <label>
-                Username<input
-                  autoComplete="username"
-                  maxLength={255}
-                  name="username"
-                  type="text"
-                />
-              </label>
-              <label>
-                Secret<input
-                  autoComplete="new-password"
-                  maxLength={4096}
-                  name="password"
-                  required
-                  type="password"
-                />
-              </label>
-              <button disabled={state.busy} type="submit">
-                Add connection
-              </button>
-            </form>
-          )
-          : null}
-      </section>
-
-      <section
-        aria-labelledby="dav-list-heading"
-        className="api-access-section"
-      >
-        <header>
-          <p className="scope-label">Durable checkpoint</p>
-          <h2 id="dav-list-heading">DAV connections</h2>
-        </header>
-        <p
-          data-integration-empty=""
-          hidden={state.subscriptions === undefined || subscriptions.length > 0}
-        >
-          No DAV connections yet.
-        </p>
-        <ul
-          aria-label="DAV connections"
-          className="api-token-list"
-          data-integration-list=""
-        >
-          {subscriptions.map((subscription) => (
-            <li key={subscription.id}>
-              <div>
-                <strong>{subscription.name}</strong>
-                <span>{subscription.remoteUrl}</span>
-                <small>
-                  {subscriptionStatus(subscription, state.timePreferences)}
-                </small>
-              </div>
-              <div>
-                <button
-                  disabled={!subscription.isActive || state.busy}
-                  onClick={() => synchronize(subscription)}
-                  type="button"
-                >
-                  {needsRetry(subscription) ? "Retry" : "Sync now"}
-                </button>
-                <button
-                  className={buttonVariants({ variant: "outline" })}
-                  disabled={!subscription.isActive || state.busy}
-                  onClick={() => disable(subscription)}
-                  type="button"
-                >
-                  {subscription.isActive ? "Disable" : "Disabled"}
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+        Add a connection
+      </Button>
+      {adding && ConnectionDialog
+        ? (
+          <ConnectionDialog
+            onAdded={(added) => {
+              keep((now = subscriptions) => [...now, added]);
+              setAdding(false);
+            }}
+            onClose={() => setAdding(false)}
+            workspaceId={workspaceId}
+          />
+        )
+        : null}
     </>
   );
 }
 
 /** Mounts the page over the region `integrations.astro` drew. */
-export function mountIntegrations(
-  root: ParentNode = document,
-): Promise<() => void> {
-  return mountSettingsSurface(
-    root,
+export function mountIntegrations(root: ParentNode = document): () => void {
+  const container = root.querySelector<HTMLElement>(
     "[data-integrations-surface]",
-    INTEGRATIONS_ISLAND,
-    (onSettled) => <Integrations onSettled={onSettled} />,
   );
+  if (!container) return () => undefined;
+  return mountIsland(container, INTEGRATIONS_ISLAND, <Integrations />);
 }

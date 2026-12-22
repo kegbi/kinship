@@ -33,8 +33,8 @@ export function applyTheme(theme: Theme): void {
   }
 
   if (forcedTheme) {
-    const surface = getComputedStyle(document.documentElement)
-      .getPropertyValue("--surface-page").trim();
+    // The page's own background: the token itself answers for both themes.
+    const surface = getComputedStyle(document.body).backgroundColor;
     for (const meta of themeColorMetas) meta.content = surface;
   } else {
     themeColorMetas.forEach((meta, index) => {
@@ -54,10 +54,6 @@ function reconcileTheme(resolution: WorkspaceSessionResolution): void {
 export async function mountThemeSync(): Promise<void> {
   reconcileTheme(await resolveWorkspaceSession());
   onSessionRevalidated(reconcileTheme);
-}
-
-export function themeLabel(theme: Theme): string {
-  return `${theme.charAt(0).toUpperCase()}${theme.slice(1)}`;
 }
 
 /** What one theme control hears from the page's single saver. */
@@ -89,8 +85,8 @@ export interface ThemeSaver {
 let pageSaver: Promise<ThemeSaver | undefined> | undefined;
 
 /**
- * The page's one theme saver, shared by the header toggle and the
- * preferences select so their saves never overlap. Rapid changes coalesce:
+ * The page's one theme saver, shared by the member menu and the preferences
+ * page so their saves never overlap. Rapid changes coalesce:
  * at most one save is in flight, and only the latest choice follows it. A
  * failed save restores the last durable theme. Answers `undefined` when the
  * session has no workspace to save into.
@@ -145,7 +141,7 @@ function createSaver(
         updateCachedSessionUiState(durableUiState);
         emit({
           detail: result?.problem.detail ??
-            "Your theme preference could not be saved.",
+            "Your theme wasn’t saved. Check your connection and try again.",
           phase: "failed",
           theme: durableTheme,
         });
@@ -177,32 +173,4 @@ function createSaver(
       listeners.add(listener);
     },
   };
-}
-
-export async function mountThemePreferenceControl(): Promise<void> {
-  const select = document.querySelector<HTMLSelectElement>("#theme-preference");
-  const status = document.querySelector<HTMLElement>("#theme-status");
-  if (!select || !status) return;
-
-  const saver = await themeSaver();
-  if (!saver) {
-    status.textContent = "Your theme preference could not be loaded.";
-    return;
-  }
-
-  saver.subscribe((event) => {
-    select.value = event.theme;
-    if (event.phase === "adopted") return;
-    status.textContent = event.phase === "saving"
-      ? `Saving ${themeLabel(event.theme)} theme…`
-      : event.phase === "saved"
-      ? `${themeLabel(event.theme)} theme saved.`
-      : event.detail;
-  });
-  select.value = saver.current();
-  select.addEventListener("change", () => {
-    saver.choose(select.value as Theme);
-  });
-  select.disabled = false;
-  status.textContent = "";
 }

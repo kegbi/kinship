@@ -1,154 +1,146 @@
 /**
- * The member's active sessions (GAP-033), each revocable. Revoking the
- * current session signs the member out at once; revoking another refreshes
- * the list. One read slot owns the list; each revocation holds only its own
- * control.
+ * Where the member is signed in, and until when. Signing another browser out
+ * takes its row away; signing this one out leaves the page. A session that is
+ * gone already counts as signed out.
  */
 
-import { useEffect, useEffectEvent, useReducer, useRef } from "react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   listMemberSessions,
   revokeMemberSession,
 } from "../../../../../../packages/contracts/generated/auth-client.ts";
-import { badgeVariants, buttonVariants } from "@/components/ui/variants.ts";
-import { settle, useLatestRequest } from "../../../islands/core/index.ts";
-import { formatInstant } from "../../../lib/time-presentation.ts";
-import {
-  mountSettingsSurface,
-  SESSION_UNCONFIRMED,
-} from "../form/settings-form.tsx";
-import {
-  browserNavigate,
-  type Navigate,
-  resolveSettingsContext,
-} from "../shared/context.ts";
-import {
-  initialSessions,
-  sessionDetail,
-  sessionsReducer,
-} from "./security-sessions.ts";
+import { Button } from "@/components/ui/button.tsx";
+import { Failed, Loading } from "@/components/ui/states.tsx";
+import { mountIsland, settle, useApi } from "../../../islands/core/index.ts";
+import { loadMember } from "../../../lib/member.ts";
+import { Ago, Until } from "../ago.tsx";
+import { browserNavigate, type Navigate } from "../shared/context.ts";
+import { focusRow } from "../shared/hooks.ts";
+import { deviceName, sessionAddress } from "./security-sessions.ts";
 
 export const SECURITY_SESSIONS_ISLAND = "settings-security";
 
-export function SecuritySessions(
-  props: { readonly navigate: Navigate; readonly onSettled?: () => void },
-) {
-  const [state, dispatch] = useReducer(sessionsReducer, initialSessions);
-  const request = useLatestRequest();
-  const workspace = useRef<string | undefined>(undefined);
-  const settled = useRef(props.onSettled);
-  const { navigate } = props;
+async function readSessions() {
+  const member = await loadMember();
+  if (!member) throw new Error("No session answered.");
+  const listed = await listMemberSessions(member.workspaceId);
+  return listed.ok
+    ? { ok: true, value: { member, sessions: listed.value.sessions } } as const
+    : listed;
+}
 
-  const load = async () => {
-    const workspaceId = workspace.current!;
-    const answer = await request(() => listMemberSessions(workspaceId));
-    if (!answer) return;
-    if (answer.status !== "ready" || !answer.data) {
-      dispatch({
-        message: "Your sessions could not be loaded.",
-        type: "status",
-      });
-      return;
+export function SecuritySessions(props: { readonly navigate: Navigate }) {
+  const { data, reload, status } = useApi(readSessions);
+  const [ended, setEnded] = useState<readonly string[]>([]);
+  const [ending, setEnding] = useState<readonly string[]>([]);
+  const [problem, setProblem] = useState("");
+  const list = useRef<HTMLUListElement>(null);
+  if (status === "loading") return <Loading />;
+  if (!data) {
+    return <Failed onRetry={reload}>Your sessions could not be loaded.</Failed>;
+  }
+
+  const { member } = data;
+  const sessions = data.sessions.filter(({ id }) => !ended.includes(id));
+  const elsewhere = sessions.filter(({ current }) => !current);
+
+  const signOut = async (ids: readonly string[]) => {
+    const row = sessions.findIndex(({ id }) => id === ids[0]);
+    setProblem("");
+    setEnding(ids);
+    for (const id of ids) {
+      const answer = await settle(() =>
+        revokeMemberSession(id, member.workspaceId)
+      );
+      if (answer.data?.current) return props.navigate("/auth/sign-in");
+      if (answer.status !== "ready" && answer.problem?.status !== 404) {
+        setEnding([]);
+        setProblem(
+          answer.problem
+            ? "That browser is still signed in. Try again."
+            : "The connection dropped before the answer came, so that browser may be signed out already. Try again to be sure.",
+        );
+        return;
+      }
+      setEnded((before) => [...before, id]);
     }
-    dispatch({ sessions: answer.data.sessions, type: "loaded" });
+    flushSync(() => setEnding([]));
+    focusRow(list.current, row);
   };
 
-  const first = useEffectEvent(async () => {
-    const resolved = await resolveSettingsContext({ timePreferences: true });
-    if (!resolved) {
-      dispatch({ message: SESSION_UNCONFIRMED, type: "status" });
-      return;
-    }
-    workspace.current = resolved.workspaceId;
-    dispatch({ timePreferences: resolved.timePreferences, type: "context" });
-    await load();
-  });
-  useEffect(() => {
-    void first().finally(() => {
-      settled.current?.();
-      settled.current = undefined;
-    });
-  }, []);
-
-  const revoke = async (id: string) => {
-    const workspaceId = workspace.current!;
-    if (state.revoking.includes(id)) return;
-    dispatch({ id, type: "revoking" });
-    const result = await settle(() => revokeMemberSession(id, workspaceId));
-    if (result.status !== "ready" || !result.data) {
-      dispatch({
-        id,
-        message: result.problem?.detail ?? "Session could not be revoked.",
-        type: "revoked",
-      });
-      return;
-    }
-    if (result.data.current) {
-      navigate("/auth/sign-in");
-      return;
-    }
-    dispatch({ id, message: "Session revoked.", type: "revoked" });
-    await load();
-  };
-
-  const { sessions } = state;
   return (
     <>
-      <div className="section-heading">
-        <h2>Active sessions</h2>
-        <span
-          className={badgeVariants({ variant: "secondary" })}
-          id="session-count"
-        >
-          {sessions ? `${sessions.length} active` : "Loading…"}
-        </span>
-      </div>
-      <p aria-live="polite" id="settings-status" role="status">
-        {state.status}
-      </p>
-      <ul className="member-list" id="session-list">
-        {sessions?.map((session) => (
-          <li key={session.id}>
-            <span>
-              <strong>
-                {session.current
-                  ? "This session"
-                  : session.userAgent ?? "Browser session"}
-              </strong>
-              <small>
-                {sessionDetail(
-                  session,
-                  formatInstant(session.lastSeenAt, state.timePreferences),
-                  formatInstant(session.expiresAt, state.timePreferences),
-                )}
-              </small>
-            </span>
-            <button
-              className={buttonVariants()}
-              disabled={state.revoking.includes(session.id)}
-              onClick={() => void revoke(session.id)}
-              type="button"
-            >
-              {session.current ? "Revoke and sign out" : "Revoke"}
-            </button>
-          </li>
-        ))}
+      <ul aria-label="Where you are signed in" className="rows" ref={list}>
+        {sessions.map((session) => {
+          const name = deviceName(session.userAgent);
+          const address = sessionAddress(session);
+          return (
+            <li key={session.id}>
+              <div className="row-main">
+                <p className="row-title" title={session.userAgent}>
+                  {name}
+                  {session.current
+                    ? <span className="tag ml-2">This one</span>
+                    : null}
+                </p>
+                <p className="row-note">
+                  {session.current ? "Active now" : (
+                    <>
+                      Last active{" "}
+                      <Ago instant={session.lastSeenAt} member={member} />
+                    </>
+                  )}
+                  {address ? `, from ${address}` : null}
+                  {" · signed in until "}
+                  <Until instant={session.expiresAt} member={member} />
+                </p>
+              </div>
+              <Button
+                aria-label={`Sign out ${name}${
+                  session.current ? ", this one" : ""
+                }`}
+                disabled={ending.length > 0}
+                focusableWhenDisabled
+                onClick={() => void signOut([session.id])}
+                size="small"
+                variant="outline"
+              >
+                Sign out
+              </Button>
+            </li>
+          );
+        })}
       </ul>
+      {problem ? <p className="problem mt-3" role="alert">{problem}</p> : null}
+      {elsewhere.length > 0
+        ? (
+          <div className="settings-end">
+            <Button
+              disabled={ending.length > 0}
+              focusableWhenDisabled
+              onClick={() => void signOut(elsewhere.map(({ id }) => id))}
+              variant="outline"
+            >
+              Sign out everywhere else
+            </Button>
+          </div>
+        )
+        : null}
     </>
   );
 }
 
-/** Mounts the sessions list over the section `security.astro` drew. */
+/** Mounts the sessions over the lines `security.astro` drew. */
 export function mountSecuritySettings(
   root: ParentNode = document,
   navigate: Navigate = browserNavigate,
-): Promise<() => void> {
-  return mountSettingsSurface(
-    root,
-    "[data-settings-security]",
+): () => void {
+  const container = root.querySelector<HTMLElement>("[data-settings-security]");
+  if (!container) return () => undefined;
+  return mountIsland(
+    container,
     SECURITY_SESSIONS_ISLAND,
-    (onSettled) => (
-      <SecuritySessions navigate={navigate} onSettled={onSettled} />
-    ),
+    <SecuritySessions navigate={navigate} />,
   );
 }

@@ -1,25 +1,23 @@
 ---
+import { buttonVariants } from "../../components/ui/variants.ts";
 import AuthLayout from "../../layouts/AuthLayout.astro";
 export const prerender = true;
 ---
 
-<AuthLayout description="Sign in to your private Kinship workspace." pageId="auth.sign-in" title="Sign in — Kinship">
-  <main id="main-content" class="auth-main" tabindex="-1">
-    <section class="auth-intro" aria-labelledby="signin-heading">
-      <p class="eyebrow">Welcome back</p>
-      <h1 id="signin-heading">Return to your circle.</h1>
-      <p>Sign in with your verified Kinship password. If you configured a second factor, we’ll ask for it before creating a session.</p>
-    </section>
-    <section class="auth-card" aria-label="Sign in">
-      <form method="post" id="sign-in-form" novalidate>
-        <label>Email address<input name="email" type="email" autocomplete="username" maxlength="254" required /></label>
+<AuthLayout description="Sign in to Kinship." pageId="auth.sign-in" title="Sign in — Kinship">
+  <main id="main-content" tabindex="-1">
+    <h1>Sign in</h1>
+    <div id="auth-status" role="status" aria-live="polite" tabindex="-1"></div>
+    <form method="post" id="sign-in-form" novalidate>
+      <label>Email<input name="email" type="email" autocomplete="username" maxlength="254" required /></label>
+      <div class="sign-password">
         <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required /></label>
-        <label class="remember-device"><input name="remember" type="checkbox" checked />Keep me signed in on this device</label>
-        <button type="submit" disabled>Sign in</button>
-      </form>
-      <div id="auth-status" class="form-status" role="status" aria-live="polite" tabindex="-1"></div>
-      <p class="auth-links"><a href="/auth/forgot-password">Forgot your password?</a> <a href="/auth/sign-up">Create a workspace</a></p>
-    </section>
+        <a href="/auth/forgot-password" tabindex="0">Forgot it?</a>
+      </div>
+      <label class="remember-device"><input name="remember" type="checkbox" checked />Keep me signed in</label>
+      <button class={buttonVariants()} type="submit" disabled>Sign in</button>
+    </form>
+    <p class="sign-other">New here? <a href="/auth/sign-up" tabindex="0">Create an account</a></p>
   </main>
 </AuthLayout>
 

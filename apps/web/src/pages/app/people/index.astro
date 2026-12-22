@@ -1,22 +1,26 @@
 ---
-import PeopleDirectory from "../../../components/PeopleDirectory.astro";
 import ApplicationLayout from "../../../layouts/ApplicationLayout.astro";
-import "../../../styles/page-people.css";
+import "../../../styles/people.css";
+import Loading from "../../../components/Loading.astro";
+
 export const prerender = true;
 ---
 
 <ApplicationLayout
   current="people"
-  description="Search and browse people in your active Kinship workspace."
+  description="Everybody you know, and when you were last in touch."
   pageId="people.index"
   title="People — Kinship"
 >
-  <PeopleDirectory lifecycle="active" />
+  <main id="main-content" class="page" tabindex="-1">
+    <div data-people="active">
+      <header class="page-head"><h1>People</h1></header>
+      <Loading lines={9} />
+    </div>
+  </main>
 </ApplicationLayout>
 
 <script>
-  import { mountPeopleDirectory } from "../../../features/people/directory/people-directory.tsx";
-  import { mountPeopleDuplicates } from "../../../features/people/duplicates/people-duplicates.tsx";
-  void mountPeopleDirectory();
-  void mountPeopleDuplicates();
+  import { mountPeople } from "../../../features/people/directory/people-page.tsx";
+  void mountPeople();
 </script>

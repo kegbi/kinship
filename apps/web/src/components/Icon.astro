@@ -1,0 +1,11 @@
+---
+/** One of `lib/icons.ts`, drawn like `components/ui/icon.tsx` draws it. */
+interface Props {
+  readonly class?: string;
+  readonly path: string;
+}
+
+const { class: className, path } = Astro.props;
+---
+
+<svg class:list={["icon", className]} viewBox="0 0 24 24" aria-hidden="true" focusable="false" set:html={path} />

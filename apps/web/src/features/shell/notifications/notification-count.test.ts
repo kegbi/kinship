@@ -1,270 +1,104 @@
 // @vitest-environment happy-dom
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => ({
-  idle: [] as (() => void)[],
-  notifications: vi.fn(),
-}));
-vi.mock("../../../lib/idle.ts", () => ({
-  whenIdle: (task: () => void) => mocks.idle.push(task),
-}));
-vi.mock(
-  "../../../../../../packages/contracts/generated/auth-client.ts",
-  async (original) => ({
-    ...await original<
-      typeof import("../../../../../../packages/contracts/generated/auth-client.ts")
-    >(),
-    listNotifications: mocks.notifications,
-  }),
-);
-
-import { deferred } from "../../../testing/api.ts";
+import { screen } from "@testing-library/react";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import {
+  type ApiAnswer,
+  deferred,
+  jsonResponse,
+  problemResponse,
+  stubApi,
+} from "../../../testing/api.ts";
 import { drawShell, element } from "../../../testing/render.tsx";
-import { TOAST_REGION } from "../../../testing/shell.ts";
+import { shellMarkup } from "../../../testing/shell.ts";
 import {
   mountNotificationCount,
   type NotificationPanelModule,
 } from "./notification-count.ts";
 
-const WORKSPACE = "11111111-1111-4111-8111-111111111111";
-
-/** The header slot as ApplicationLayout.astro draws it. */
-function markup(): void {
-  drawShell(
-    `<div class="notification-bell" data-notification-bell><button class="notification-bell-button" type="button" aria-label="Notifications" disabled><span class="desktop-action-label">Notifications</span><span class="notification-bell-badge" aria-hidden="true" hidden></span></button></div>${TOAST_REGION}`,
-  );
-}
-
+// The faked interval is also what Testing Library polls with.
+const { waitFor } = vi;
+const MINUTE = 60_000;
 const page = (unreadCount: number) => ({
   items: [],
-  status: "ready" as const,
+  status: "ready",
   unreadCount,
 });
+const unread = (count: number) => jsonResponse(page(count));
 
-const answer = (unreadCount: number) => ({
-  ok: true,
-  value: page(unreadCount),
-});
-
-const toasts = () =>
-  [...document.querySelectorAll("#app-toasts .app-toast-message")].map((item) =>
-    item.textContent
-  );
-
-const bell = () => element<HTMLButtonElement>(".notification-bell-button");
-const badge = () => element(".notification-bell-badge");
-
-/** Runs the reads the count left for an idle moment. */
-async function idle(): Promise<void> {
-  for (const task of mocks.idle.splice(0)) task();
-  await vi.waitFor(() => undefined);
+function start(answers: ApiAnswer | readonly ApiAnswer[]) {
+  const api = stubApi({ "GET /api/v1/notifications": answers });
+  drawShell(shellMarkup());
+  element("#protected-shell").hidden = false;
+  const mountNotificationBell = vi.fn(() => () => undefined);
+  const load = vi.fn<() => Promise<NotificationPanelModule>>()
+    .mockResolvedValue({ mountNotificationBell });
+  onTestFinished(mountNotificationCount("circle", load));
+  return { api, load, mountNotificationBell };
 }
 
-function panel(): NotificationPanelModule & {
-  mountNotificationBell: ReturnType<typeof vi.fn>;
-} {
-  return { mountNotificationBell: vi.fn(() => () => undefined) };
-}
-
-let stop = (): void => undefined;
+const bell = () => screen.getByRole("button", { name: /^Notifications/ });
+const says = (name: string) =>
+  waitFor(() => expect(bell().getAttribute("aria-label")).toBe(name));
+const minutes = (count: number) => vi.advanceTimersByTimeAsync(count * MINUTE);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-  mocks.idle.length = 0;
-  mocks.notifications.mockReset();
+  onTestFinished(() => void vi.useRealTimers());
 });
 
-afterEach(() => {
-  stop();
-  vi.useRealTimers();
+it("counts what is unread each minute, but not while nobody looks", async () => {
+  const { api } = start([unread(3), unread(100)]);
+  await says("Notifications, 3 unread");
+  expect(bell().textContent).toBe("3");
+  await minutes(1);
+  await says("Notifications, more than 99 unread");
+  expect(bell().textContent).toBe("99+");
   Object.defineProperty(document, "visibilityState", {
     configurable: true,
-    value: "visible",
+    value: "hidden",
   });
+  onTestFinished(() =>
+    void Reflect.deleteProperty(document, "visibilityState")
+  );
+  await minutes(3);
+  expect(api.calls()).toHaveLength(2);
 });
 
-describe("FER-01 the bell's count before its panel loads", () => {
-  it("enables the bell at once and reads the count when the browser is idle", async () => {
-    markup();
-    mocks.notifications.mockResolvedValue(answer(3));
-    stop = mountNotificationCount(WORKSPACE, () => Promise.resolve(panel()));
-    expect(bell().disabled).toBe(false);
-    expect(mocks.notifications).not.toHaveBeenCalled();
-    await idle();
-    expect(mocks.notifications).toHaveBeenCalledWith(undefined, WORKSPACE);
-    await vi.waitFor(() =>
-      expect(bell().getAttribute("aria-label")).toBe("Notifications, 3 unread")
-    );
-    expect(badge().textContent).toBe("3");
-    expect(badge().hidden).toBe(false);
-  });
+it("keeps the last count when it cannot be read", async () => {
+  const { api } = start([unread(2), problemResponse(503)]);
+  await says("Notifications, 2 unread");
+  await minutes(1);
+  await waitFor(() => expect(api.calls()).toHaveLength(2));
+  await says("Notifications, 2 unread");
+});
 
-  it.each([
-    [0, "Notifications", ""],
-    [100, "Notifications, more than 99 unread", "99+"],
-  ])(
-    "shows %i unread as %s",
-    async (unread, label, text) => {
-      markup();
-      mocks.notifications.mockResolvedValue(answer(unread));
-      stop = mountNotificationCount(WORKSPACE, () => Promise.resolve(panel()));
-      await idle();
-      await vi.waitFor(() =>
-        expect(bell().getAttribute("aria-label")).toBe(label)
-      );
-      expect(badge().textContent).toBe(text);
-      expect(badge().hidden).toBe(text === "");
-    },
+it("hands the bell over on the first press, with what it last read", async () => {
+  const late = deferred<Response>();
+  const { api, load, mountNotificationBell } = start([unread(4), late.promise]);
+  await says("Notifications, 4 unread");
+  await minutes(1);
+  bell().click();
+  bell().click();
+  await waitFor(() => expect(mountNotificationBell).toHaveBeenCalled());
+  expect(mountNotificationBell.mock.calls).toEqual([
+    [document, { initialPage: page(4), openOnReady: true }],
+  ]);
+  expect(load).toHaveBeenCalledOnce();
+  // From here the panel reads; an answer still on its way changes nothing.
+  late.resolve(unread(9));
+  await minutes(3);
+  expect(api.calls()).toHaveLength(2);
+  await says("Notifications, 4 unread");
+});
+
+it("says so when the panel did not load, and tries again on the next press", async () => {
+  const { load, mountNotificationBell } = start(unread(0));
+  load.mockRejectedValueOnce(new Error("offline"));
+  bell().click();
+  await waitFor(() =>
+    expect(screen.getAllByRole("button", { name: "Dismiss" })).toHaveLength(1)
   );
-
-  it("reads again each refresh while the page is visible, and not while it is hidden", async () => {
-    markup();
-    mocks.notifications.mockResolvedValue(answer(1));
-    stop = mountNotificationCount(
-      WORKSPACE,
-      () => Promise.resolve(panel()),
-      1_000,
-    );
-    await idle();
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(mocks.notifications).toHaveBeenCalledTimes(2);
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      value: "hidden",
-    });
-    await vi.advanceTimersByTimeAsync(3_000);
-    expect(mocks.notifications).toHaveBeenCalledTimes(2);
-  });
-
-  it("keeps only the latest read's answer, and the last count when a read fails", async () => {
-    markup();
-    const older = deferred<ReturnType<typeof answer>>();
-    mocks.notifications
-      .mockReturnValueOnce(older.promise)
-      .mockResolvedValueOnce(answer(2))
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({ ok: false });
-    stop = mountNotificationCount(
-      WORKSPACE,
-      () => Promise.resolve(panel()),
-      1_000,
-    );
-    await idle();
-    await vi.advanceTimersByTimeAsync(1_000);
-    await vi.waitFor(() =>
-      expect(bell().getAttribute("aria-label")).toBe("Notifications, 2 unread")
-    );
-    older.resolve(answer(7));
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(mocks.notifications).toHaveBeenCalledTimes(4);
-    expect(bell().getAttribute("aria-label")).toBe("Notifications, 2 unread");
-    expect(badge().textContent).toBe("2");
-  });
-
-  it("hands the bell to its island on the first click and stops reading", async () => {
-    markup();
-    mocks.notifications.mockResolvedValueOnce(answer(4));
-    const inFlight = deferred<ReturnType<typeof answer>>();
-    mocks.notifications.mockReturnValueOnce(inFlight.promise);
-    const island = panel();
-    const load = vi.fn(() => Promise.resolve(island));
-    stop = mountNotificationCount(WORKSPACE, load, 1_000);
-    await idle();
-    await vi.waitFor(() =>
-      expect(bell().getAttribute("aria-label")).toBe("Notifications, 4 unread")
-    );
-    await vi.advanceTimersByTimeAsync(1_000);
-    bell().click();
-    expect(bell().getAttribute("aria-busy")).toBe("true");
-    bell().click();
-    await vi.waitFor(() =>
-      expect(island.mountNotificationBell).toHaveBeenCalledWith(document, {
-        initialPage: page(4),
-        openOnReady: true,
-      })
-    );
-    expect(load).toHaveBeenCalledTimes(1);
-    inFlight.resolve(answer(9));
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(mocks.notifications).toHaveBeenCalledTimes(2);
-    expect(bell().getAttribute("aria-label")).toBe("Notifications, 4 unread");
-  });
-
-  it("hands over with no page when the bell is clicked before its first read", async () => {
-    markup();
-    const island = panel();
-    stop = mountNotificationCount(WORKSPACE, () => Promise.resolve(island));
-    bell().click();
-    await vi.waitFor(() =>
-      expect(island.mountNotificationBell).toHaveBeenCalledWith(document, {
-        initialPage: undefined,
-        openOnReady: true,
-      })
-    );
-    await idle();
-    expect(mocks.notifications).not.toHaveBeenCalled();
-  });
-
-  it("keeps the bell and tries again on the next click when the island cannot load", async () => {
-    markup();
-    mocks.notifications.mockResolvedValue(answer(1));
-    const island = panel();
-    const load = vi.fn<() => Promise<NotificationPanelModule>>()
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValue(island);
-    stop = mountNotificationCount(WORKSPACE, load, 1_000);
-    bell().click();
-    await vi.waitFor(() =>
-      expect(bell().hasAttribute("aria-busy")).toBe(false)
-    );
-    expect(toasts()).toEqual([
-      "Notifications could not load. Check your connection and try again.",
-    ]);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(mocks.notifications).toHaveBeenCalledTimes(1);
-    bell().click();
-    await vi.waitFor(() =>
-      expect(island.mountNotificationBell).toHaveBeenCalled()
-    );
-  });
-
-  it("says once that the island could not load however many times the bell is clicked", async () => {
-    markup();
-    const load = vi.fn<() => Promise<NotificationPanelModule>>()
-      .mockRejectedValue(new Error("offline"));
-    stop = mountNotificationCount(WORKSPACE, load, 1_000);
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      bell().click();
-      await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(attempt));
-      await vi.waitFor(() =>
-        expect(bell().hasAttribute("aria-busy")).toBe(false)
-      );
-    }
-    expect(toasts()).toEqual([
-      "Notifications could not load. Check your connection and try again.",
-    ]);
-  });
-
-  it("stays stopped when the island fails to load after the count was stopped", async () => {
-    markup();
-    const failed = deferred<NotificationPanelModule>();
-    stop = mountNotificationCount(WORKSPACE, () => failed.promise, 1_000);
-    bell().click();
-    stop();
-    failed.reject(new Error("offline"));
-    await vi.waitFor(() =>
-      expect(bell().hasAttribute("aria-busy")).toBe(false)
-    );
-    await vi.advanceTimersByTimeAsync(3_000);
-    expect(mocks.notifications).not.toHaveBeenCalled();
-    expect(toasts()).toEqual([]);
-  });
-
-  it("does nothing on a page without the bell", async () => {
-    drawShell("<header></header>");
-    stop = mountNotificationCount(WORKSPACE, () => Promise.resolve(panel()));
-    await idle();
-    expect(mocks.notifications).not.toHaveBeenCalled();
-  });
+  bell().click();
+  await waitFor(() => expect(mountNotificationBell).toHaveBeenCalled());
 });

@@ -127,20 +127,6 @@ and the history; do not add either here.
       closed for lock waits only. Add a client-side request or statement
       deadline that answers 503 within about 15 s, and prove it with an
       integration test that pauses the server mid-request.
-- [ ] **REL-114 — The console-based CSP violation helper is redundant.** Found
-      in the AUD-G3 review during the 2026-11-07 audit-remediation run on a
-      Windows host; the redundancy was created by AUD-G3's fixture and does not
-      predate the remediation tickets. `tests/e2e/support/page-checks.ts:84`
-      still exports `recordPolicyViolations`, which matches console text, and
-      six specs call it: `favorites.PEOPLE-010`, `notifications.TODAY-002`,
-      `people-bulk.PEOPLE-009`, `public-home`, `settings.AUTH-004`, and
-      `sign-in.AUTH-003`. AUD-G3's `securitypolicyviolation` fixture in
-      `tests/e2e/support/test.ts` now fails every test on any refusal in any of
-      its contexts, including those a spec opens through `browser.newContext`.
-      Remove the helper and its call sites without weakening any other assertion
-      those specs make. Optionally add a second positive control beside
-      `tests/e2e/content-security-policy.spec.ts` in a page opened through
-      `browser.newContext`.
 - [ ] **REL-115 — PostgreSQL error logs can carry CRM values.** Found in the
       AUD-G4 review during the 2026-11-07 audit-remediation run on a Windows
       host; the exposure predates the remediation tickets. The PostgreSQL
@@ -165,35 +151,6 @@ and the history; do not add either here.
       later. After its commit, the import job runs `analyze` on the tables it
       bulk-loaded; prove that the worker's claim plan uses
       `reminder_occurrences_due_idx` right after an import.
-- [ ] **REL-119 — Firefox fails one E2E case on the Windows host.** Found during
-      AUD-V2's all-browser E2E run in the 2026-11-07 audit-remediation run on a
-      Windows host, and reproduced at `54a9b31c`, before AUD-V2. Firefox fails
-      "[PEOPLE-006] PRF-001 scans profile blocks and edits long facts across
-      screen sizes" (`tests/e2e/profile-facts.PEOPLE-006.spec.ts`) at its
-      section-menu bound. Firefox passes it on Linux, in CI and in Playwright's
-      container. Diagnose it; do not weaken the assertion. The WebKit style
-      refusals first recorded here were Playwright's own screenshot preparation,
-      which the policy guard now leaves out, and WebKit's `API-002` download on
-      that host is REL-104.
-- [ ] **REL-121 — Some web remount and failure tests no longer discriminate.**
-      Found in the AUD-F1 review and the AUD-F5 final re-check during the
-      2026-11-07 audit-remediation run on a Windows host. Since AUD-F1's
-      single-flight reads a remounted island joins the read its predecessor left
-      on the wire, so "forgets an unmounted island's pending completion and
-      read; a remount starts fresh"
-      (`apps/web/src/features/today/attention/today-attention.test.tsx:973–1008`)
-      and "makes a pending old mount inert after the page draws again"
-      (`apps/web/src/features/today/reminders/today-reminders.test.tsx:265–290`)
-      resolve one shared answer for both islands and cannot tell a stale island
-      from the new one. Separately, nothing pins that a zone, rail, or card
-      owner's failure still rejects the person workspace's `settled()`: the
-      registry's internal `mount`
-      (`apps/web/src/features/person/workspace.ts:295–303`) absorbs failures
-      only for `tolerated` owners, which AUD-F5 introduced for the summaries
-      (`:325–329`), and making every owner tolerated breaks no test. Send a
-      write before the remount so the new island reads on its own and give the
-      late answer a distinct body, and add a case in which a non-summary owner's
-      failure rejects the settle.
 - [ ] **REL-122 — Signing out with two session cookies leaves the live session
       live.** Found in the AUD-K4 review during the 2026-11-07 audit-remediation
       run on a Windows host. The sign-out route
@@ -209,36 +166,6 @@ and the history; do not add either here.
       `__Host-` cookie cannot be duplicated in one browser. Revoke each distinct
       token in the header, and prove with an HTTP test that a two-cookie
       sign-out leaves neither session usable.
-- [ ] **REL-123 — Firefox PEOPLE-005 asserts a loading state its route hold does
-      not control.** Found during AUD-V2's all-browser E2E run in the 2026-11-07
-      audit-remediation run on a Windows host, and in its one bounded Firefox
-      reproduction, in which two of three runs passed; it is not a database or
-      product failure. The spec's hold is unchanged since AUD-G3 and GAP-036,
-      but the person read it waits on was reworked by AUD-F3 (`54a9b31c`),
-      AUD-F5 (`af6a5390`), and AUD-Q3, and whether it reproduces before them was
-      not checked. "[PEOPLE-005] manages honest important dates on the person
-      profile" (`tests/e2e/important-dates.PEOPLE-005.spec.ts:9`) installs its
-      route before saving the new person and holds only the first
-      `GET …/people/*/dates` it sees (`:25–36`), then waits for `load` (`:41`),
-      opens the profile again (`:42`), and expects `data-section-state` to be
-      `loading` and "Loading important dates…" to show (`:45–46`) before it
-      releases the hold (`:47`). At AUD-V2's candidate `9ab36e91` the dates
-      island read its own dates (`important-dates.tsx:157` there) only after the
-      deferred person read answered, which can be after `load`, so the held
-      request could belong to the profile the app opened after the save, and the
-      profile the spec opened reached `ready` at once. Since AUD-Q3 (`6e8b0329`)
-      the island takes its first answer from
-      `GET /api/v1/people/{id}?include=rail`
-      (`apps/web/src/features/person/workspace.ts:1115`) and reads `…/dates`
-      only when the rail is missing
-      (`apps/web/src/features/person/important-dates/important-dates.tsx:181–195`),
-      so the hold matches nothing the profile sends at open. The loading state
-      is the prerendered shell's
-      (`apps/web/src/components/person/PersonSection.astro:50`, `:74`) and lasts
-      only until the composed person read answers, on every browser. Hold the
-      request that drives the asserted page's loading state, now the
-      `?include=rail` read of the profile the spec opens, rather than the first
-      request seen, and keep both assertions.
 - [ ] **REL-124 — Firefox context teardown sometimes fails with a protocol
       error.** Seen in AUD-F5-fix's Firefox runs of the person specs during the
       2026-11-07 audit-remediation run on a Windows host; a test-infrastructure
@@ -254,58 +181,16 @@ and the history; do not add either here.
       report it upstream with the trace, or pin or upgrade to a Playwright
       release whose Firefox build closes contexts cleanly. Keep the failure
       visible: do not add retries or swallow teardown errors.
-- [ ] **REL-126 — The composed person rail trades requests for statements and
-      couples two sections.** Found in the AUD-Q3 review's Low notes during the
-      2026-11-07 audit-remediation run on a Windows host; AUD-Q3 introduced all
-      three. First, the relationships section needs both its list and its types
-      (`packages/backend/read-models/person-profile/application/compose_person_rail.ts:146–158`,
-      read at `:181–190`), so a failed or thrown types read makes the whole
-      section `unavailable`, which the island draws as "This relationship
-      section is temporarily unavailable. Try again."
-      (`apps/web/src/features/person/relationships/person-relationships.tsx:348`,
-      `relationships.ts:292–293`) with no control to try again; it recovers only
-      on reload or a lifecycle change (`person-relationships.tsx:424`). Before
-      AUD-Q3 the island's own `readAll` settled the two reads apart
-      (`:225–239`), so the list still showed and only the editor's vocabulary
-      failed. Second, the rail reads every section whatever the summary the same
-      read already counted (`get_person_profile.ts:318–333`): the seven facts,
-      the relationships, their types (8 statements through
-      `ensureDefaultRelationshipTypes`, which takes the seeding advisory lock
-      only when a default is missing,
-      `packages/backend/modules/workspaces/adapters/postgres/relationship_workspace_boundary.ts:49–61`),
-      the dates, and the reminders, while most islands' own reads skip a section
-      the summary counted empty (FEQ-04,
-      `apps/web/src/features/person/section-mounts.ts:79–91`).
-      `RAIL_STATEMENT_BUDGET` = 91
-      (`tests/integration/people_profile_postgres_test.ts:929–943`) is measured
-      for a filled rail; a blank person's open sends the same section reads in
-      one request, and its count is not measured. Third, the page now waits for
-      `include=rail` instead of `include=summary` before it draws the hero
-      (`apps/web/src/features/person/workspace.ts:1115`; `:1114` at `9ab36e91`),
-      and the server runs the section reads one after another
-      (`compose_person_rail.ts:176–200`). Answer zero-count sections from the
-      profile's counts, skip the types read when the list is empty (the island
-      then reads the vocabulary itself when the editor first needs it,
-      `person-relationships.tsx:571–579`, so adding a first relationship keeps
-      working), return the list with only the vocabulary marked unavailable, and
-      measure the hero's time at the release checkpoint; AUD-P1's budgets
-      (`tests/e2e/perf.PERF-002.spec.ts`) must stay green.
-- [ ] **REL-128 — WebKit loses window focus in a PEOPLE-006 local-editor step.**
-      Seen in AUD-Q3-fix's WebKit runs during the 2026-11-07 audit-remediation
-      run on a Windows host, which passed one of three; the reviewer judged it
-      environmental, and it is distinct from REL-119's CSP refusals. Whether it
-      reproduces before AUD-Q3-fix or the remediation was not checked.
-      "[PEOPLE-006] maintains enabled profile facts in local person sections"
-      (`tests/e2e/profile-facts.PEOPLE-006.spec.ts:1576`) failed at the
-      first-meeting add (`:1792` at `90b25fd2`) and the tags edit (`:1847`),
-      `:1826` and `:1881` in AUD-Q3-fix, with `toBeFocused` receiving "inactive"
-      because the WebKit window had lost focus. Both are `openLocalEditor`'s
-      focus check (`:34`), before any line AUD-Q3-fix changed. The repository
-      pins `@playwright/test` 1.62.1 (`package.json:16`) with `retries: 0`
-      (`playwright.config.ts:20`). Reproduce it on the pinned WebKit build, then
-      make the focus assertions robust to an inactive window without hiding a
-      real focus regression, for example by asserting `document.activeElement`
-      within the page or bringing the page to the front. Do not add retries.
+- [ ] **REL-126 — A blank person's page reads as much as a full one's.** The
+      person read composes every section whatever the counts of the same read
+      say (`compose_person_rail.ts`): the seven facts, the relationships with
+      their types, the dates, the reminders, the open tasks, and the pinned
+      notes, one after another. `RAIL_STATEMENT_BUDGET`
+      (`tests/integration/people_profile_postgres_test.ts`) is measured for a
+      filled person; a blank one's count is not measured. Answer the sections
+      whose count is zero from the counts, skip the types when there is no
+      relationship, and keep AUD-P1's budgets
+      (`tests/e2e/perf.PERF-002.spec.ts`) green.
 - [ ] **REL-130 — Two migrate jobs started together on a brand-new database: one
       fails.** Found while testing REL-129 and reproduced at `2cee1b76`, before
       it. Each job builds its expected catalogs before it takes the advisory
@@ -318,20 +203,44 @@ and the history; do not add either here.
       before the first scratch build, as a session lock released in a `finally`,
       and keep the five-second wait in mind: a second job would then wait
       through the first one's builds.
+- [ ] **REL-141 — A save repeated after a lost answer can add a detail twice.**
+      A contact detail, an address, a job, a pet, a date, a relationship, a life
+      event, and a file are created without a request key. When the answer is
+      lost and the person presses Save again, the workspace can hold the same
+      detail twice. People, notes, calls, messages, meetings, tasks, reminders,
+      gifts, debts, and journal entries carry a `requestId` and cannot. Give the
+      others one with the same replay rules, and let their dialogs use
+      `useSaveOnce`.
+- [ ] **REL-142 — The person read does not name who introduced them.** It
+      answers an id, so the page asks a second time for the name, and an
+      introducer who was archived since stays "somebody". Answer the name beside
+      the id.
+- [ ] **REL-143 — Five settings change nothing.** The short name, the default
+      language, and the default gender of a workspace, and a member's
+      temperature and measurements, are saved and read by nothing. Use each of
+      them, or take it off the screen.
+- [ ] **REL-144 — The only owner of their only workspace cannot delete their
+      account.** The server refuses while a workspace has no other owner.
+      Deleting that workspace first does not help: an account that is in no
+      workspace cannot sign in
+      (`packages/backend/modules/workspaces/application/protected_session.ts`),
+      so until somebody invites it to another workspace it can be neither used
+      nor deleted, and signing up with the same address only mails that there is
+      an account. Leaving one's only workspace ends the same way. The settings
+      say so now, and offer to empty the workspace instead. Delete the account
+      together with a workspace that has nobody else in it, and let somebody who
+      is in no workspace sign in far enough to make one or to delete their
+      account.
+- [ ] **REL-145 — A reminder moved to later on the same day is not shown
+      again.** A reminder that comes once and was already delivered today keeps
+      that delivery when it is moved to a later time today, because only
+      cancelled copies are taken up again (`reminder_repository.ts`). Deliver it
+      once more at its new time.
 
 ## Watches
 
 These were seen once or twice and recorded so that a recurrence has a trail.
 
-- [ ] **REL-020 — Watch the `app-002c` header keyboard walk.** One full-suite
-      run during `UXD-002C` failed `keyboardReachMemberMenuToggle` at
-      `tests/e2e/app-002c.spec.ts:127`: the brand link never took focus after
-      the first Tab. The candidate touched neither the application shell nor the
-      header, the same suite had passed that spec three times that day, and it
-      passed again on the very next run with no change to that surface. Recorded
-      rather than diagnosed, so a recurrence has a trail. This walk has been
-      wrong twice before for real reasons — `REL-001` and `REL-014` — so treat a
-      second occurrence as a stale walk before assuming flake.
 - [ ] **REL-025 — Watch the `auth-002` invitation acceptance.** One full-suite
       run during `UXD-009` failed after `Accept invitation`: the invitee page
       was the public home rather than the `Welcome to <workspace>` heading, so
@@ -354,10 +263,6 @@ These were seen once or twice and recorded so that a recurrence has a trail.
         a tight expectation under sustained load, not an ordering defect the
         client can fix. A third occurrence should consider the expectation
         budget on this step before anything else.
-- [ ] **The `app-004e` spec cannot be run with `--repeat-each`.** Its
-      `E2E chromium companion category` fixture insert is not idempotent and
-      collides on a unique name. That blocks the cheapest way to measure a flake
-      in this spec.
 
 ## Known Limitations
 
@@ -400,22 +305,12 @@ decision before it changes.
 Nothing here is queued. Each entry needs a product decision before it becomes a
 ticket.
 
-- [ ] **Redesign.**
-      [`docs/product/redesign/README.md`](../product/redesign/README.md)
-      proposes three looks and ten numbered concepts, with mockups, and lists
-      seven defects that need fixing under any of them. Nothing of it is built
-      before a look and the concepts are approved.
 - [ ] **AI-mediated CRM data interaction is deferred.** It is not part of the
       active delivery queue or a prerequisite for core, optional-platform, or
       production-readiness completion. Revisit it only when the product is ready
       to define how a user should interact with CRM data through AI; DG-08 must
       then establish the product, privacy, authorization, safety, evaluation,
       and persistence contract before implementation begins.
-- [ ] **Compact relationship rail.** Deliberately not attempted: removing the
-      inline relationship editor from the rail. The 2026-08-29 UX review wanted
-      the rail compact and a type `<select>` plus two buttons per row is not
-      that, but four `app-004d` assertions drive those controls and replacing
-      them is a product decision, not a formatting one.
 - [ ] **Token issuance by members.** Only owners and admins issue personal API
       tokens (decided 2026-11-23). Member-issued tokens need a new product and
       authorization decision.

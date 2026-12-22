@@ -269,10 +269,7 @@ flows:
     testLayers: [unit, integration, e2e]
     e2e: {
       required: true,
-      testRefs: [
-        tests/e2e/personalization.WORKSPACE-003.spec.ts,
-        tests/e2e/identity.PEOPLE-004.spec.ts,
-      ],
+      testRefs: [tests/e2e/personalization.WORKSPACE-003.spec.ts],
     }
 
   - id: TODAY-001
@@ -283,10 +280,10 @@ flows:
     trigger: The member enters the authenticated application.
     preconditions: [active-membership, valid-member-timezone]
     steps:
-      - Load overdue, today, and next-seven-day attention items for the active workspace.
-      - Show due stay-in-touch people with last-interaction context.
+      - Read one agenda by date - what is late, today, the next seven days, and the rest of the month in a line that opens.
+      - See whose turn it is to hear from the member, and log contact with them.
       - Complete a task, dismiss an undelivered reminder, or navigate to the owning person section.
-      - Open each Recent activity participant or note author's canonical person workspace from their name.
+      - Open the canonical person workspace of anybody in the recent activity from their name.
       - Refresh only affected projections while preserving the rest of the page.
     # Dismiss acknowledges the reader's own reminder occurrence whose delivery
     # failed or needs manual attention through planning's use case; it becomes
@@ -298,6 +295,9 @@ flows:
       midnight-boundary,
       daylight-saving-transition,
       undelivered-reminder-dismissed,
+      # A reminder stays in the day's agenda after it was shown, until the
+      # day is over.
+      reminder-shown-today-stays,
     ]
     result: The member can identify and advance the most important current relationship work.
     auditEffect: only-the-invoked-owning-use-case
@@ -405,7 +405,7 @@ flows:
     steps:
       - Query only the active workspace.
       - Apply search, tag, archive, and sort criteria.
-      - Append more results automatically near the end, with a Load more people fallback and an inline accessible count.
+      - Append more results automatically near the end, with a button as the fallback and the count beside the title.
       - Open the selected person workspace.
     alternateOutcomes: [empty-result, archived-result, not-found, stale-cursor]
     result: Results never reveal another workspace's people.
@@ -430,9 +430,9 @@ flows:
     trigger: The member opens a person.
     preconditions: [person-in-active-workspace]
     steps:
-      - Load the identity and due-information summary first.
+      - Read who the person is, what is known about them, and what is coming up in one request.
       - Compose enabled person sections through approved read models.
-      - Load heavy sections independently without losing page context.
+      - Load the history, the gifts and money, and the files independently without losing page context.
       - Deep-link and focus a requested section when present.
     alternateOutcomes: [
       archived-read-only,
@@ -457,11 +457,7 @@ flows:
     testLayers: [integration, contract, e2e]
     e2e: {
       required: true,
-      testRefs: [
-        tests/e2e/person-workspace.PEOPLE-003.spec.ts,
-        tests/e2e/person-shell.PEOPLE-003.spec.ts,
-        tests/e2e/identity.PEOPLE-004.spec.ts,
-      ],
+      testRefs: [tests/e2e/person-workspace.PEOPLE-003.spec.ts],
     }
 
   - id: PEOPLE-004
@@ -473,8 +469,8 @@ flows:
     preconditions: [person-in-active-workspace]
     steps:
       - Check the action-specific permission and current lifecycle state.
-      - Edit every identity state the workspace shows — names, nickname, description, gender from the workspace vocabulary, partial, and deceased — in the one hero editor at the revision it was opened with.
-      - On marking the person deceased, open the important dates on the date of death, which is written through their own route.
+      - Edit every identity state the workspace shows — names, nickname, description, gender from the workspace vocabulary, partial, and deceased — in one dialog, at the revision the page shows; a change made elsewhere meanwhile is named, and saving again goes ahead.
+      - On marking the person deceased, ask for the day they died, which is written through the dates' own route and may stay open.
       - Apply the state transition atomically.
       - Refresh the profile and relevant people list.
     alternateOutcomes: [
@@ -494,10 +490,7 @@ flows:
     testLayers: [unit, integration, e2e]
     e2e: {
       required: true,
-      testRefs: [
-        tests/e2e/person-lifecycle.PEOPLE-004.spec.ts,
-        tests/e2e/identity.PEOPLE-004.spec.ts,
-      ],
+      testRefs: [tests/e2e/person-lifecycle.PEOPLE-004.spec.ts],
     }
 
   - id: PEOPLE-005
@@ -508,7 +501,7 @@ flows:
     trigger: The member records a birthday, first meeting, death, or custom date.
     preconditions: [person-in-active-workspace]
     steps:
-      - Select known components and explicit precision.
+      - Write as much of the date as is known; what is left empty stays unknown, and the precision follows from it.
       - Reject contradictory components.
       - Persist the partial date without invented values.
       - Regenerate associated future reminder state when required.
@@ -530,7 +523,7 @@ flows:
       required: true,
       testRefs: [
         tests/e2e/important-dates.PEOPLE-005.spec.ts,
-        tests/e2e/identity.PEOPLE-004.spec.ts,
+        tests/e2e/person-lifecycle.PEOPLE-004.spec.ts,
       ],
     }
 
@@ -545,8 +538,8 @@ flows:
       - Validate the owning workspace vocabulary and target person.
       - Apply the local profile change through its owning use case.
       - Keep a pending or failed save protected as an unsaved draft until acknowledged success or explicit discard.
-      - Confirm before replacing a dirty local editor; declining retains its values and focus.
-      - Keep mobile fact sheets modal with contained keyboard focus, local scrolling, guarded Escape, explicit Cancel, and focus restored to the opener; preserve drafts across viewport changes.
+      - Confirm before a dialog with unsaved words closes; declining keeps them.
+      - Keep each dialog modal with contained keyboard focus, guarded Escape, explicit Cancel, and focus restored to the opener or, when that is gone, to its block; preserve drafts across viewport changes.
       - Retry a failed fact read within its block while preserving neighboring values and drafts; stop retrying on access denial.
       - Respect disabled profile modules without treating hidden data as deleted.
       - Refresh only the affected profile section.
@@ -557,8 +550,7 @@ flows:
       failed-save-retry,
       failed-read-retry,
       declined-draft-navigation,
-      declined-editor-switch,
-      declined-sheet-dismissal,
+      declined-dialog-dismissal,
     ]
     result: Profile facts remain available from the single person workspace and use current workspace terminology.
     auditEffect: person-profile-fact-updated
@@ -576,13 +568,13 @@ flows:
     deliveryStatus: delivered
     priority: P1
     actor: crm-writer
-    trigger: The member changes the avatar from the person workspace hero.
+    trigger: The member changes the picture from the person's menu.
     preconditions: [active-membership, person-in-active-workspace]
     steps:
-      - Choose a JPEG, PNG, or WebP image of 1 MB or less from the hero's avatar editor.
+      - Choose a JPEG, PNG, or WebP image of 1 MB or less in the picture dialog.
       - Store it as the files module's avatar upload kind, scanned before it is kept.
       - Link it as the person's avatar through the people facade and discard the image it replaced.
-      - Draw the same avatar descriptor in the hero, directory rows, people palette rows, and Quick capture's chosen participants.
+      - Draw the same avatar descriptor in the head of the page, directory rows, search results, and the chosen people of Log contact.
       - Serve the image only through the authorized person-file download route.
       - Remove the avatar to return to the person's initials on their colour, also removing any image held for review.
     alternateOutcomes: [
@@ -713,15 +705,14 @@ flows:
     trigger: The member selects people in the directory and chooses a bulk action.
     preconditions: [active-membership]
     steps:
-      - Select people on the directory, one row at a time or the whole visible page, up to 100.
-      - Keep selected people when another page is appended; clear selection when search, filter, sort, or lifecycle changes.
-      - Choose an action from the bulk bar - add or remove a tag, archive or restore, delete, or export a vCard.
-      - Confirm the action; archiving asks first, while deletion previews the people and requires typing DELETE before using each previewed revision.
-      - Review the results - how many were done, unchanged, and failed, with each failed person named and why - while the directory refreshes once.
+      - Choose Select and tick people, one at a time or everybody shown, up to 100; whoever is ticked stays so when more are appended.
+      - Choose an action from the bar in the place of the filters - add or remove a tag, archive or restore, delete, or export a vCard.
+      - Undo archiving from the message that says it happened. Only deleting asks first, naming who goes, and uses each previewed revision.
+      - Review the results - how many were done and each person it did not reach, who stays ticked, with the reason - while the directory refreshes once.
     alternateOutcomes: [
       partial-failure,
       selection-cap,
-      selection-cleared-on-filter-change,
+      archive-undone,
       already-archived-unchanged,
       deletion-preview-unavailable,
       deletion-stale,
@@ -747,9 +738,9 @@ flows:
     trigger: The member stars a person from their workspace, or browses the people directory.
     preconditions: [active-membership]
     steps:
-      - Star or unstar a person from the person workspace hero; the star is shared by the whole workspace, not kept per member.
+      - Star or unstar a person beside their name; the star is shared by the whole workspace, not kept per member.
       - See starred people marked in the directory, list only starred people, or list them first.
-      - See the view's most carried tags with their person counts and choose one to filter by it.
+      - Open the Tag menu with the view's most carried tags and their person counts, or find another by name, and choose one to filter by it.
       - Order the directory by given name, family name, recently added, last contacted, or recently updated, and page through it.
     alternateOutcomes: [
       star-and-unstar,
@@ -773,7 +764,7 @@ flows:
     testLayers: [unit, integration, e2e]
     e2e: {
       required: true,
-      testRefs: [tests/e2e/favorites.PEOPLE-010.spec.ts],
+      testRefs: [tests/e2e/people-directory.PEOPLE-002.spec.ts],
     }
 
   - id: RELATIONSHIP-001
@@ -810,7 +801,7 @@ flows:
     deliveryStatus: delivered
     priority: P0
     actor: crm-writer
-    trigger: The member records an interaction from quick capture or a person workspace.
+    trigger: The member records an interaction with Log contact or in a person's history.
     preconditions: [active-membership]
     steps:
       - Select participants and the actual occurrence time.
@@ -875,6 +866,7 @@ flows:
     alternateOutcomes: [
       no-person,
       archived-person-read-only,
+      deleted-person-task-still-changeable,
       repeated-completion,
     ]
     result: Person and workspace task projections agree.
@@ -1001,10 +993,10 @@ flows:
       - Validate any recipient or attachment in the active workspace.
       - Save and display the item inside the person workspace.
       - Transition gift or debt state without losing history.
-      - Settling a debt opens a viewport-bounded dialog for an optional settlement reason and uploaded JPEG, PNG, or WebP photo. Cancel or Escape makes no debt change; pending save blocks dismissal. Upload failure or quarantine keeps the debt open. Successful settlement saves its original date, reason, and optional photo in paged inline History, surviving reload, reopening, and later settlement. Uploaded photos also appear in Photos; unavailable or explicitly removed photos retain their historical filename and explanation. An uncertain save keeps its uploaded photo for a safe retry.
-      - New debt forms offer open or cancelled; settled creation remains supported through the API/import boundary and records an initial history event, with optional metadata on the API.
+      - Settling a debt opens a viewport-bounded dialog for an optional settlement reason and uploaded JPEG, PNG, or WebP photo. Cancel or Escape makes no debt change; pending save blocks dismissal. Upload failure or quarantine keeps the debt open. Successful settlement saves its original date, reason, and optional photo in the debt's details, surviving reload, reopening, and later settlement. Uploaded photos also appear in Photos; unavailable or explicitly removed photos retain their historical filename and explanation. An uncertain save keeps its uploaded photo for a safe retry.
+      - New debts are open; cancelled and settled creation remain supported through the API/import boundary and record an initial history event, with optional metadata on the API.
       - Reopen a settled debt, clearing its settlement time; cancelled debts remain terminal.
-      - Confirm permanent removal of an individual debt in any state through a viewport-bounded modal. Keep it or Escape cancels and returns focus to Delete; pending deletion disables both confirmation actions. Removing one recurring charge leaves its schedule and future charges intact. Ordinary pause/resume preserves removal, including ended rules; later explicit schedule changes may charge deleted periods again.
+      - Confirm permanent removal of an individual debt in any state through a viewport-bounded modal. Cancel or Escape changes nothing and returns focus to the debt; pending deletion disables both confirmation actions. Removing one recurring charge leaves its schedule and future charges intact. Ordinary pause/resume preserves removal, including ended rules; later explicit schedule changes may charge deleted periods again.
       - Create, edit, pause, resume, or delete a recurring debt; every due period becomes its own open debt.
       - Moving a recurring debt's start earlier backfills uncharged due months while preserving existing debts, including when its scheduled day changes.
     alternateOutcomes: [
@@ -1033,7 +1025,7 @@ flows:
       - Select a calendar date and item type.
       - Save text, rating, or an allowed linked activity.
       - Display the chronological journal without crossing workspaces.
-      - Show linked activity participants by name on the timeline and item detail, with canonical person profile links.
+      - Show linked activity participants by name in the journal and item detail, with canonical person profile links.
     alternateOutcomes: [
       partial-linked-event,
       deleted-linked-activity,
@@ -1052,13 +1044,13 @@ flows:
     deliveryStatus: delivered
     priority: P1
     actor: crm-writer
-    trigger: The member adds, edits, or removes a life event from the person workspace's Life events section.
+    trigger: The member adds, edits, or removes a life event on the person workspace.
     preconditions: [person-in-active-workspace, life-events-module-enabled]
     steps:
-      - Open the person workspace's Life events section.
+      - Open the person's history, or Add a detail.
       - Enter a name, a current workspace life-event type, or both, with the known date components and explicit precision.
       - Save a new event, edit one at its current revision, or remove one after confirmation, through the journal module.
-      - Show the change in the section and the person's timeline without leaving the workspace.
+      - Show the change in the person's history without leaving the workspace.
     alternateOutcomes: [
       missing-name-and-type,
       contradictory-date-components,

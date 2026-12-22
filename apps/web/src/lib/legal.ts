@@ -10,7 +10,7 @@
  */
 
 import { legalDocumentReady } from "../../../../packages/contracts/schemas/governance.ts";
-import { formatInstant } from "./time-presentation.ts";
+import { dayOf, formatDay } from "./when.ts";
 
 export type LegalDocumentType = "privacy" | "terms";
 
@@ -56,7 +56,7 @@ export async function readPublicLegalPage(
   const unavailable = {
     status: 503,
     title,
-    message: "This legal document is temporarily unavailable.",
+    message: "It can’t be shown right now. Try again in a moment.",
   } as const;
   const headers = new Headers({ accept: "application/json" });
   if (options.requestId && REQUEST_ID.test(options.requestId)) {
@@ -74,7 +74,7 @@ export async function readPublicLegalPage(
       return {
         status: 404,
         title,
-        message: `This ${title.toLowerCase()} has not been published yet.`,
+        message: "Nothing has been published here yet.",
       };
     }
     if (!response.ok) return unavailable;
@@ -86,11 +86,8 @@ export async function readPublicLegalPage(
       title,
       version: `Version ${version}${
         publishedAt
-          ? ` · Published ${
-            formatInstant(publishedAt, {
-              locale: "en",
-              effectiveTimezone: "UTC",
-            })
+          ? `, published ${
+            formatDay(dayOf(publishedAt, "UTC"), "en", { dateStyle: "long" })
           }`
           : ""
       }`,

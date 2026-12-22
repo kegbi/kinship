@@ -1,48 +1,25 @@
 ---
-import Breadcrumb from "../../../../components/Breadcrumb.astro";
-import SettingsNavigation from "../../../../components/SettingsNavigation.astro";
-import ApplicationLayout from "../../../../layouts/ApplicationLayout.astro";
-import "../../../../styles/page-settings.css";
-import { buttonVariants } from "../../../../components/ui/variants.ts";
+import Icon from "../../../../components/Icon.astro";
+import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { fileIcon } from "../../../../lib/icons.ts";
+
 export const prerender = true;
+
+/* The island draws the same area, and takes over a file chosen before it. */
 ---
-<ApplicationLayout current="settings" description="Validate and commit a Monica JSON or SQL export, a vCard file, or a CSV file." pageId="settings.import-new" title="New import — Kinship">
-  <main id="main-content" class="page-frame settings-page" tabindex="-1" data-requires-workspace-admin data-import-new>
-    <div class="settings-layout">
-      <SettingsNavigation currentPage="settings.import-new" />
-      <div class="settings-content import-page">
-    <Breadcrumb trail={[
-      { href: "/app/settings", label: "Settings" },
-      { href: "/app/settings/import", label: "Import" },
-      { label: "New import" },
-    ]} />
-    <header class="settings-heading"><div><p class="eyebrow">Data settings</p><h1>New import</h1><p>Monica JSON version 1 or SQL data export, vCard 3.0 or 4.0, or CSV.</p></div></header>
-    <div class="contents" data-import-new-surface>
-    <form method="post" data-import-form class="import-form">
-      <div class="import-field">
-        <label for="import-source">Monica JSON or SQL export</label>
-        <input id="import-source" name="source" type="file" accept="application/json,application/sql,text/plain,.json,.sql" required />
-        <p data-import-detection class="section-state" role="status" aria-live="polite">Choose an export to detect its format.</p>
-      </div>
-      <button type="submit">Validate dry run</button>
-    </form>
-    <p data-import-state class="section-state" role="status" aria-live="polite"></p>
-    <section data-import-report hidden aria-labelledby="import-report-heading">
-      <h2 id="import-report-heading">Dry-run report</h2>
-      <dl class="import-counts"><div><dt>Contacts</dt><dd data-import-contacts></dd></div><div><dt>Orphans</dt><dd data-import-orphans></dd></div><div><dt>Missing files</dt><dd data-import-missing></dd></div><div><dt>Legacy identities discarded</dt><dd data-import-credentials></dd></div><div><dt>Unsupported records</dt><dd data-import-unsupported></dd></div></dl>
-      <ul data-import-diagnostics class="import-diagnostics"></ul>
-      <label class="confirmation-control"><input data-import-confirm type="checkbox" /> I confirm this validated import</label>
-      <button data-import-commit class={buttonVariants({ className: "import-action" })} type="button" disabled>Commit import</button>
-    </section>
-    </div>
-      </div>
-    </div>
-  </main>
-</ApplicationLayout>
+
+<SettingsLayout access="admin" back={{ href: "/app/settings/import", label: "Import" }} description="Import people from a Monica export, a vCard, or a CSV." heading="Import a file" pageId="settings.import-new">
+  <div data-import-new-surface>
+    <label class="file-drop">
+      <Icon path={fileIcon} />
+      <b>Choose a file, or drop it here</b>
+      <span class="hint" id="import-kinds">From Monica (SQL or JSON), an address book (vCard), or a spreadsheet (CSV). Up to 500 people and 1.5 MB.</span>
+      <input type="file" aria-label="Choose a file" aria-describedby="import-kinds" accept=".sql,.json,.vcf,.vcard,.csv,application/sql,application/json,text/vcard,text/x-vcard,text/csv,text/plain" />
+    </label>
+  </div>
+</SettingsLayout>
+
 <script>
-  // The new-import flow is an island (`features/settings/imports/`, GAP-033)
-  // that takes over the region drawn above; a validation submitted before it
-  // knows its workspace is held, never submitted natively.
   import { mountNewImport } from "../../../../features/settings/imports/import-new.tsx";
-  void mountNewImport();
+  mountNewImport();
 </script>

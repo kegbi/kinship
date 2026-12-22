@@ -8,9 +8,7 @@
  * `<link rel="modulepreload">` into each built page's `<head>` for every chunk
  * in the static import closure of the page's scripts. Dynamic imports stay
  * lazy: the header's islands (FER-01) and every other on-demand chunk are not
- * preloaded, so a page that loads no React eagerly preloads none either. A page
- * may name extra dynamic entries it always loads (the person shell's hero,
- * rail, and fact sections); their static closures are preloaded too.
+ * preloaded, so a page that loads no React eagerly preloads none either.
  *
  * Every link names a same-origin fingerprinted `/_astro/` chunk, so the CSP's
  * `script-src 'self'` covers it and no inline script is added. It runs inside
@@ -25,38 +23,18 @@ export interface OutputEntry {
   readonly type: string;
   readonly fileName: string;
   readonly imports?: readonly string[];
-  readonly facadeModuleId?: string | null;
 }
 
-/** The client bundle's static import graph, by output file name. */
-export interface ChunkGraph {
-  readonly imports: ReadonlyMap<string, readonly string[]>;
-  readonly facades: ReadonlyMap<string, string>;
-}
+/** Every chunk of the client bundle and the chunks it imports statically. */
+export type ChunkGraph = ReadonlyMap<string, readonly string[]>;
 
-export interface ModulePreloadOptions {
-  /**
-   * Per built page (its path under the client output, such as
-   * `internal/person-profile-shell/index.html`), the source modules (paths
-   * relative to the Astro root) of the dynamic entries it always loads.
-   */
-  readonly extraEntries?: Readonly<Record<string, readonly string[]>>;
-}
-
-/** Records each chunk's static imports and the module it is the facade of. */
 export function chunkGraph(
   bundle: Readonly<Record<string, OutputEntry>>,
 ): ChunkGraph {
-  const imports = new Map<string, readonly string[]>();
-  const facades = new Map<string, string>();
-  for (const entry of Object.values(bundle)) {
-    if (entry.type !== "chunk") continue;
-    imports.set(entry.fileName, [...entry.imports ?? []]);
-    if (entry.facadeModuleId) {
-      facades.set(entry.facadeModuleId.replaceAll("\\", "/"), entry.fileName);
-    }
-  }
-  return { imports, facades };
+  return new Map(
+    Object.values(bundle).filter(({ type }) => type === "chunk")
+      .map(({ fileName, imports }) => [fileName, imports ?? []]),
+  );
 }
 
 /** The `_astro/` chunks a page's module scripts load, in document order. */
@@ -71,20 +49,6 @@ export function pageScripts(html: string): string[] {
   return scripts;
 }
 
-/** The chunk whose facade is the source module ending in `module`. */
-export function facadeChunk(graph: ChunkGraph, module: string): string {
-  const suffix = `/${module.replace(/^\.?\//, "")}`;
-  const matches = [...graph.facades].filter(([id]) =>
-    id.split("?")[0]!.endsWith(suffix)
-  );
-  if (matches.length !== 1) {
-    throw new Error(
-      `module preload: ${module} is the entry of ${matches.length} chunks, not one`,
-    );
-  }
-  return matches[0]![1];
-}
-
 /** `entries` and every chunk they import statically, transitively. */
 export function staticClosure(
   entries: readonly string[],
@@ -95,7 +59,7 @@ export function staticClosure(
   while (pending.length > 0) {
     const chunk = pending.shift()!;
     if (seen.includes(chunk)) continue;
-    const imports = graph.imports.get(chunk);
+    const imports = graph.get(chunk);
     if (!imports) {
       throw new Error(`module preload: ${chunk} is not in the client bundle`);
     }
@@ -138,23 +102,15 @@ async function htmlFiles(dir: URL, prefix = ""): Promise<string[]> {
 export async function preloadPages(
   dir: URL,
   graph: ChunkGraph,
-  extraEntries: Readonly<Record<string, readonly string[]>> = {},
 ): Promise<number> {
-  const pages = await htmlFiles(dir);
-  for (const page of Object.keys(extraEntries)) {
-    if (!pages.includes(page)) {
-      throw new Error(`module preload: the build wrote no ${page}`);
-    }
-  }
   let rewritten = 0;
-  for (const page of pages) {
+  for (const page of await htmlFiles(dir)) {
     const file = new URL(page, dir);
     const html = await readFile(file, "utf8");
-    const entries = [
-      ...pageScripts(html),
-      ...(extraEntries[page] ?? []).map((module) => facadeChunk(graph, module)),
-    ];
-    const preloaded = withModulePreloads(html, staticClosure(entries, graph));
+    const preloaded = withModulePreloads(
+      html,
+      staticClosure(pageScripts(html), graph),
+    );
     if (preloaded === html) continue;
     await writeFile(file, preloaded);
     rewritten += 1;
@@ -163,9 +119,7 @@ export async function preloadPages(
 }
 
 /** The Astro integration: record the client graph, then rewrite the pages. */
-export function modulePreload(
-  options: ModulePreloadOptions = {},
-): AstroIntegration {
+export function modulePreload(): AstroIntegration {
   let graph: ChunkGraph | undefined;
   const recorder: Plugin = {
     name: "kinship-module-preload-graph",
@@ -185,7 +139,7 @@ export function modulePreload(
         if (!graph) {
           throw new Error("module preload: the client bundle was not recorded");
         }
-        const rewritten = await preloadPages(dir, graph, options.extraEntries);
+        const rewritten = await preloadPages(dir, graph);
         logger.info(`preloaded the module graph of ${rewritten} pages`);
       },
     },

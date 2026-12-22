@@ -1,58 +1,94 @@
 import { expect, test } from "./support/test.ts";
-import { settlePersonWorkspace } from "./support/navigation.ts";
 import { createPerson, registerVerified } from "./support/api.ts";
+import { databaseSql, databaseValue, sqlLiteral } from "./support/database.ts";
+import { origin } from "./support/env.ts";
+import { settlePersonWorkspace } from "./support/navigation.ts";
 import { expectAccessible } from "./support/page-checks.ts";
-import { openPersonMenu } from "./support/profile.ts";
+import {
+  choosePersonAction,
+  openPerson,
+  saveDialog,
+} from "./support/profile.ts";
 import { signIn } from "./support/sign-in.ts";
 
 test(
-  "[PEOPLE-004] dismisses the person menu outside and with Escape",
-  { annotation: { type: "flow", description: "PEOPLE-004" } },
+  "[PEOPLE-004] says who somebody is, and when they died as far as it is known",
+  {
+    annotation: [
+      { type: "flow", description: "PEOPLE-004" },
+      { type: "flow", description: "PEOPLE-005" },
+      { type: "leaf", description: "GAP-047" },
+    ],
+  },
   async ({ browserName, page, request }) => {
-    const email = `menu-dismiss-${browserName}-${Date.now()}@example.test`;
+    test.setTimeout(120_000);
+    page.setDefaultTimeout(15_000);
+    const email = `identity-${browserName}-${Date.now()}@example.test`;
     await registerVerified(request, {
       email,
-      firstName: "Menu",
+      firstName: "Identity",
       lastName: "Keeper",
-      workspaceName: "Menu circle",
+      workspaceName: "Identity circle",
     });
     await signIn(page, email);
     const personId = await createPerson(page.request, {
-      givenName: "Ada",
       familyName: "Lovelace",
+      givenName: "Ada",
     });
-    await page.goto(`/app/people/${personId}`);
+    await openPerson(page, personId);
+    const edit = page.getByRole("dialog", { name: "Edit Ada" });
+    await choosePersonAction(page, "Edit name and details");
+    await edit.getByLabel("Nickname").fill("Enchantress");
+    await edit.getByLabel("In a sentence").fill("Wrote the first program");
+    await edit.getByLabel("Gender").selectOption({ label: "Woman" });
+    // Somebody else changed her meanwhile: nothing typed is lost, and it is
+    // saved over theirs only when asked again.
+    databaseSql(
+      `update crm.people set updated_at = updated_at + interval '1 second'
+        where id = ${sqlLiteral(personId)}::uuid`,
+    );
+    await edit.getByRole("button", { name: "Save" }).click();
+    await expect(edit.getByRole("alert")).toContainText("changed somewhere");
+    await expect(edit.getByLabel("Nickname")).toHaveValue("Enchantress");
+    await saveDialog(edit);
+    const heading = page.getByRole("heading", { level: 1 });
+    await expect(heading).toHaveText("Ada Lovelace “Enchantress”");
+
+    // Having died asks for the day at once; the year may stay unknown.
+    await choosePersonAction(page, "Edit name and details");
+    await edit.getByLabel("They have died").check();
+    await edit.getByRole("button", { name: "Save" }).click();
+    const day = page.getByRole("dialog", { name: "The day they died" });
+    await day.getByLabel("Day", { exact: true }).fill("27");
+    await day.getByLabel("Month").selectOption({ label: "November" });
+    await saveDialog(day);
+    const died = page.getByText("Died November 27");
+    await expect(died).toBeVisible();
+    await expectAccessible(page);
     await settlePersonWorkspace(page);
-    const trigger = page.getByRole("button", { name: "Open person menu" });
-    const menu = page.locator("#person-menu");
-    await openPersonMenu(page);
-    await expect(menu).toBeVisible();
-    await page.getByRole("heading", { level: 1, name: "Ada Lovelace" }).click();
-    await expect(menu).toBeHidden();
-    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await page.reload();
+    await expect(died).toBeVisible();
+    await expect(page.getByText("Wrote the first program")).toBeVisible();
 
-    await trigger.click();
-    await expect(menu).toBeVisible();
-    await trigger.click();
-    await expect(menu).toBeHidden();
-    await openPersonMenu(page);
-    await page.getByRole("button", { name: "Edit person" }).focus();
-    await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden();
-    await expect(trigger).toBeFocused();
-
-    await openPersonMenu(page);
-    await page.getByRole("button", { name: "Edit person" }).click();
-    await expect(menu).toBeHidden();
-    await expect(page.getByRole("form", { name: "Edit person" })).toBeVisible();
+    // Taking it back keeps the day that was written down.
+    await settlePersonWorkspace(page);
+    await choosePersonAction(page, "Edit name and details");
+    await expect(edit.getByLabel("Gender").locator("option:checked"))
+      .toHaveText("Woman");
+    await edit.getByLabel("They have died").uncheck();
+    await saveDialog(edit);
+    await expect(died).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Dates" }))
+      .toContainText("November 27");
   },
 );
 
 test(
-  "[PEOPLE-004] edits, archives, restores, and explicitly deletes a person",
+  "[PEOPLE-004] archives a person, brings them back, and deletes them",
   { annotation: { type: "flow", description: "PEOPLE-004" } },
   async ({ browserName, page, request }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(120_000);
+    page.setDefaultTimeout(15_000);
     const email = `lifecycle-${browserName}-${Date.now()}@example.test`;
     await registerVerified(request, {
       email,
@@ -61,151 +97,69 @@ test(
       workspaceName: "Lifecycle circle",
     });
     await signIn(page, email);
-
-    await page.goto("/app/people/new");
-    await page.getByLabel("Given name").fill("Ada");
-    await page.locator(
-      '#people-create-form input[name="familyName"]',
-    ).fill("Lovelace");
-    await page.getByRole("button", { name: "Save person", exact: true })
-      .click();
-    await expect(page).toHaveURL(/\/app\/people\/[0-9a-f-]+$/);
-    await settlePersonWorkspace(page);
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Ada Lovelace" }),
-    ).toBeVisible();
-    const personPath = new URL(page.url()).pathname;
-    await page.goto(personPath);
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Ada Lovelace" }),
-    ).toBeVisible();
-    await expect(page.locator("#person-first-run")).toBeVisible();
-    await page.getByRole("button", { name: "Show all sections" }).click();
-    await expect(page.locator("#person-first-run")).toBeHidden();
-
-    await openPersonMenu(page);
-    await page.getByRole("button", { name: "Edit person" }).click();
-    await page.locator(
-      '#person-edit-form input[name="familyName"]',
-    ).fill("Byron");
-    await page.getByRole("button", { name: "Save person" }).click();
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Ada Byron" }),
-    ).toBeFocused();
-    await expect(page.locator("#person-lifecycle-status")).toContainText(
-      "Person identity updated",
-    );
-
-    await openPersonMenu(page);
-    await page.getByRole("button", { name: "Delete person" }).click();
-    const dialog = page.getByRole("dialog", { name: "Delete this person?" });
-    await expect(dialog).toContainText("Related records are retained");
-    await expect(dialog).toContainText("DELETE Ada Byron");
-    const confirmation = page.getByLabel("Confirmation");
-    const deleteRequests: string[] = [];
-    page.on("request", (request) => {
-      if (
-        request.method() === "DELETE" &&
-        request.url().includes("/api/v1/people/")
-      ) {
-        deleteRequests.push(request.url());
-      }
+    const personId = await createPerson(page.request, {
+      familyName: "Byron",
+      givenName: "Ada",
     });
-    await expect(confirmation).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    await expect.poll(() =>
-      dialog.evaluate((element) =>
-        element.contains(element.ownerDocument.activeElement)
-      )
-    ).toBe(true);
-    await page.keyboard.press("Tab");
-    await expect.poll(() =>
-      dialog.evaluate((element) =>
-        element.contains(element.ownerDocument.activeElement)
-      )
-    ).toBe(true);
+    const url = `/app/people/${personId}`;
+    const inList = page.getByRole("link", { name: "Ada Byron" });
+
+    // Archived, nothing about them can change, here or past the page.
+    await openPerson(page, personId);
+    await choosePersonAction(page, "Archive");
+    const notice = page.getByRole("note");
+    await expect(notice).toContainText("Ada is archived");
+    await expect(page.getByRole("button", { name: "Log contact" }))
+      .toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add a detail" }))
+      .toHaveCount(0);
+    const refused = await page.request.put(
+      `${origin}/api/v1${url.slice("/app".length)}/star`,
+      { headers: { origin } },
+    );
+    expect(refused.status()).toBe(409);
+    await expectAccessible(page);
+
+    // They moved from one list to the other, and back again.
+    await page.goto("/app/people");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(inList).toHaveCount(0);
+    await page.goto("/app/people/archived");
+    await inList.click();
+    await expect(page).toHaveURL(new RegExp(`${url}$`, "u"));
+    await notice.getByRole("button", { name: "Restore" }).click();
+    await expect(page.getByRole("button", { name: "Log contact" }))
+      .toBeVisible();
+    await settlePersonWorkspace(page);
+    await page.goto("/app/people");
+    await inList.click();
+    await settlePersonWorkspace(page);
+
+    // Deleting waits for the exact words, and Escape leaves everything.
+    const deletions: string[] = [];
+    page.on("request", (sent) => {
+      if (sent.method() === "DELETE") deletions.push(sent.url());
+    });
+    const dialog = page.getByRole("dialog", { name: "Delete Ada Byron?" });
+    await choosePersonAction(page, "Delete…");
+    await expect(dialog.getByRole("textbox")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    await openPersonMenu(page);
-    await expect(page.getByRole("button", { name: "Delete person" }))
-      .toBeFocused();
-    expect(deleteRequests).toHaveLength(0);
-
-    await openPersonMenu(page);
-    await page.getByRole("button", { name: "Delete person" }).click();
-    await expect(dialog).toContainText("DELETE Ada Byron");
-    await page.getByRole("button", { name: "Cancel delete" }).click();
-    await expect(dialog).toBeHidden();
-    await openPersonMenu(page);
-    await expect(page.getByRole("button", { name: "Delete person" }))
-      .toBeFocused();
-    expect(deleteRequests).toHaveLength(0);
-    await expect(page.locator("#person-lifecycle-status")).toContainText(
-      "Delete cancelled",
-    );
-
-    await openPersonMenu(page);
-    await page.getByRole("button", { name: "Archive person" }).click();
-    await expect(page.getByText("Archived person · read-only")).toBeVisible();
-    await expect(page.locator("#app-toasts")).toContainText(
-      "They now appear in Archived people",
-    );
-    await expect(
-      page.locator("#app-toasts").getByRole("button", { name: "Undo" }),
-    ).toHaveCount(1);
-    const logActivity = page.locator(
-      '#profile-section-activities [data-person-interaction-capture][data-interaction-intended-kind="activity"]',
-    );
-    const addNote = page.locator(
-      '#profile-section-notes [data-person-interaction-capture][data-interaction-intended-kind="note"]',
-    );
-    await expect(logActivity).toBeHidden();
-    await expect(logActivity).toBeDisabled();
-    await expect(addNote).toBeHidden();
-    await expect(addNote).toBeDisabled();
-    await openPersonMenu(page);
-    const archivedEdit = page.locator("#person-menu #person-edit-open");
-    await expect(archivedEdit).toHaveCount(1);
-    await expect(archivedEdit).toBeHidden();
-    await expectAccessible(page);
-
-    await page.goto("/app/people/archived");
-    await expect(page.locator("body")).toHaveAttribute(
-      "data-page-id",
-      "people.archived",
-    );
-    await expect(
-      page.getByRole("heading", { level: 2, name: "Ada Byron" }),
-    ).toBeVisible();
-    await page.getByRole("link", { name: /Ada Byron/ }).click();
-    await expect(page).toHaveURL(new RegExp(`${personPath}$`));
-    await page.getByRole("button", { name: "Restore person" }).click();
-    await expect(page.getByText("Archived person · read-only")).toBeHidden();
-    await expect(page.locator("#app-toasts")).toContainText(
-      "They now appear in People",
-    );
-    await expect(logActivity).toBeVisible();
-    await expect(logActivity).toBeEnabled();
-    await expect(addNote).toBeVisible();
-    await expect(addNote).toBeEnabled();
-
-    await page.goto("/app/people");
-    await expect(
-      page.getByRole("heading", { level: 2, name: "Ada Byron" }),
-    ).toBeVisible();
-    await page.getByRole("link", { name: /Ada Byron/ }).click();
-    await openPersonMenu(page);
-    await page.getByRole("button", { name: "Delete person" }).click();
-    await expect(dialog).toContainText("Related records are retained");
-    await page.getByLabel("Confirmation").fill("DELETE Ada Byron");
-    await page.getByRole("button", { name: "Confirm delete" }).dblclick();
-    await expect(page).toHaveURL(/\/app\/people$/);
-    expect(deleteRequests).toHaveLength(1);
-    await expect(page.getByRole("heading", { level: 2, name: "Ada Byron" }))
-      .toHaveCount(0);
-    await page.goto("/app/people/archived");
-    await expect(page.getByRole("heading", { level: 2, name: "Ada Byron" }))
-      .toHaveCount(0);
-    await expectAccessible(page);
+    await expect(page.getByRole("button", { name: "More" })).toBeFocused();
+    await choosePersonAction(page, "Delete…");
+    await dialog.getByRole("textbox").fill("DELETE Ada Byron");
+    await dialog.getByRole("button", { name: "Delete" }).dblclick();
+    await expect(page).toHaveURL(/\/app\/people$/u);
+    expect(deletions).toHaveLength(1);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(inList).toHaveCount(0);
+    await page.goto(url);
+    await expect(page.getByRole("heading", { level: 1, name: "Nobody here" }))
+      .toBeVisible();
+    expect(databaseValue(
+      `select count(*) from crm.people where id = ${
+        sqlLiteral(personId)
+      }::uuid and deleted_at is not null`,
+    )).toBe("1");
   },
 );

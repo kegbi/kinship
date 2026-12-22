@@ -1,104 +1,124 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { createPerson, post, registerVerified } from "./support/api.ts";
+import { openPerson } from "./support/profile.ts";
+import { signIn } from "./support/sign-in.ts";
 import { expect, test } from "./support/test.ts";
-import { createPerson, registerVerified } from "./support/api.ts";
-import { bareToken } from "./support/mail.ts";
 
-async function tabTo(page: Page, target: Locator): Promise<void> {
-  await expect(target).toBeVisible();
-  if (page.context().browser()?.browserType().name() === "webkit") {
-    // Exercise focus presentation and activation with explicit WebKit tab stops;
-    // this does not assert its default implicit-anchor keyboard reachability.
-    await target.evaluate((element) => {
-      if (element instanceof HTMLAnchorElement) element.tabIndex = 0;
-    });
-  }
-  // Set a nearby starting point; actual Tab traversal must return to the target.
-  // Avoid wrapping through browser chrome or the development toolbar.
-  await target.focus();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab");
-  await expect(target).toBeFocused();
-  expect(await target.evaluate((element) => element.matches(":focus-visible")))
-    .toBe(true);
+/** Where the Tab key stopped, and what keeps one from seeing that it did. */
+interface Stop {
+  readonly faults: readonly string[];
+  readonly name: string;
 }
 
 /**
- * A focused button or link draws the 2px focus ring 2px outside itself. A
- * focused text field or select instead keeps its outline flush and
- * transparent and shows a soft halo, except in forced colours, where the
- * system paints that outline in Highlight.
+ * What has the focus, unless the page has run out of it: a line around it, or
+ * a field's darker edge, that is wide enough to see, cut off by nothing, and
+ * neither it nor what it goes around lies under the header or a phone's bar.
  */
-async function expectControlFocus(target: Locator): Promise<void> {
-  await expect(target).toBeFocused();
-  const field = await target.evaluate((element) =>
-    element instanceof HTMLSelectElement ||
-    element instanceof HTMLTextAreaElement ||
-    (element instanceof HTMLInputElement &&
-      !["checkbox", "radio", "range", "color", "file", "submit", "button"]
-        .includes(element.type))
-  );
-  await expect(target).toHaveCSS("outline-style", "solid");
-  await expect(target).toHaveCSS("outline-width", "2px");
-  await expect(target).toHaveCSS("outline-offset", field ? "0px" : "2px");
-  const boxShadow = await target.evaluate((element) =>
-    getComputedStyle(element).boxShadow
-  );
-  expect(boxShadow).not.toContain("inset");
-  const forced = await target.evaluate(() =>
-    matchMedia("(forced-colors: active)").matches
-  );
-  if (field && !forced) expect(boxShadow).toMatch(/ 0px 0px 0px 3px$/);
-  const expectedColor = await target.evaluate((_, transparent) => {
-    const probe = document.createElement("span");
-    probe.style.forcedColorAdjust = "none";
-    probe.style.color = matchMedia("(forced-colors: active)").matches
-      ? "Highlight"
-      : transparent
-      ? "transparent"
-      : getComputedStyle(document.documentElement).getPropertyValue(
-        "--focus-ring",
-      );
-    document.body.append(probe);
-    const color = getComputedStyle(probe).color;
-    probe.remove();
-    return color;
-  }, field);
-  await expect(target).toHaveCSS("outline-color", expectedColor);
+function stop(): Stop | null {
+  const focused = document.activeElement as HTMLElement | null;
+  if (!focused || focused === document.body) return null;
+  const name = focused.getAttribute("aria-label") ??
+    (focused.textContent?.trim() || focused.getAttribute("name")) ??
+    focused.tagName;
+  // It is on a part of a date the browser itself draws.
+  if (!focused.matches(":focus")) return { faults: [], name };
+
+  const transparent = (colour: string) =>
+    /^rgba\(.*, 0\)$|^transparent$/.test(colour);
+  /** How far the line reaches past `element`, if there is one. */
+  const line = (element: Element, pseudo?: string): number | undefined => {
+    const style = getComputedStyle(element, pseudo);
+    const width = Number.parseFloat(style.outlineWidth);
+    if (
+      style.outlineStyle !== "none" && width >= 2 &&
+      !transparent(style.outlineColor)
+    ) return width + Number.parseFloat(style.outlineOffset);
+    return style.boxShadow !== "none" && !pseudo &&
+        Number.parseFloat(style.borderTopWidth) >= 1 &&
+        !transparent(style.borderTopColor)
+      ? 0
+      : undefined;
+  };
+  // What is around a small control may wear its line for it.
+  const wearer = [
+    focused,
+    focused.parentElement!,
+    focused.parentElement!.parentElement!,
+  ].map((element) => ({
+    element,
+    reach: line(element) ?? line(element, "::after"),
+  })).find(({ reach }) => reach !== undefined);
+  if (!wearer) return { faults: ["shows no focus"], name };
+
+  const faults: string[] = [];
+  const box = wearer.element.getBoundingClientRect();
+  const reach = wearer.reach!;
+  for (
+    let around = wearer.element.parentElement;
+    around && around !== document.body;
+    around = around.parentElement
+  ) {
+    const { overflowX, overflowY } = getComputedStyle(around);
+    if (overflowX === "visible" && overflowY === "visible") continue;
+    const port = around.getBoundingClientRect();
+    const missing = Math.max(
+      port.left - box.left,
+      box.right - port.right,
+      port.top - box.top,
+      box.bottom - port.bottom,
+    ) + reach;
+    if (missing > 0.5) {
+      faults.push(`is cut off by ${around.className || around.tagName}`);
+    }
+  }
+
+  const inset = 3;
+  const corners = [
+    [box.left + inset, box.top + inset],
+    [box.right - inset, box.top + inset],
+    [box.left + inset, box.bottom - inset],
+    [box.right - inset, box.bottom - inset],
+  ] as const;
+  for (const [x, y] of corners) {
+    if (y < 0 || y > innerHeight || x < 0 || x > innerWidth) {
+      faults.push("is out of the window");
+      break;
+    }
+    const top = document.elementFromPoint(x, y);
+    const over = top?.closest<HTMLElement>("header, nav, aside, [role=region]");
+    if (
+      over && !over.contains(focused) &&
+      ["fixed", "sticky"].includes(getComputedStyle(over).position)
+    ) {
+      faults.push(`lies under ${over.className || over.tagName}`);
+      break;
+    }
+  }
+  return { faults, name };
 }
 
-async function expectDestination(target: Locator, cue: Locator): Promise<void> {
-  await expect(target).toBeFocused();
-  await expect(target).toHaveCSS("outline-style", "none");
-  expect(
-    await target.evaluate((element) => getComputedStyle(element).boxShadow),
-  )
-    .not.toContain("inset");
-  await expect(cue).toHaveCSS("text-decoration-line", "underline");
-  await expect(cue).toHaveCSS("text-decoration-thickness", "2px");
-}
-
-async function expectUnclipped(
-  target: Locator,
-  scrollport: string,
-): Promise<void> {
-  // Read both rectangles together while keyboard scrolling and snapping settle.
-  await expect.poll(() =>
-    target.evaluate((element, selector) => {
-      const targetBox = element.getBoundingClientRect();
-      const portBox = element.closest(selector)!.getBoundingClientRect();
-      // Both the two-pixel gap and the outline must fit on every side.
-      return Math.min(
-        targetBox.top - 4 - portBox.top,
-        portBox.bottom - targetBox.bottom - 4,
-        targetBox.left - 4 - portBox.left,
-        portBox.right - targetBox.right - 4,
-      );
-    }, scrollport)
-  ).toBeGreaterThanOrEqual(0);
+/** Presses `key` from one end of the page to the other. */
+async function walk(page: Page, key: "Shift+Tab" | "Tab"): Promise<string[]> {
+  const faults: string[] = [];
+  // The page puts right in the next frame where WebKit leaves the focus.
+  const waits = page.context().browser()?.browserType().name() === "webkit";
+  let stops = 0;
+  for (; stops < 250; stops += 1) {
+    await page.keyboard.press(key);
+    if (waits) await page.evaluate(() => new Promise(requestAnimationFrame));
+    const at = await page.evaluate(stop);
+    if (!at) break;
+    faults.push(
+      ...at.faults.map((fault) => `${key}: ${at.name.slice(0, 60)} ${fault}`),
+    );
+  }
+  expect(stops, "controls the keyboard reached").toBeGreaterThan(10);
+  return faults;
 }
 
 test(
-  "[PEOPLE-002] [PRF-002] keeps focus visible without covering controls or page destinations",
+  "[PEOPLE-002] [PRF-002] the keyboard always shows where it is",
   {
     annotation: [{ type: "flow", description: "PEOPLE-002" }, {
       type: "leaf",
@@ -107,198 +127,106 @@ test(
   },
   async ({ browserName, page, request }) => {
     test.setTimeout(180_000);
-    page.setDefaultTimeout(15_000);
     const email = `focus-${browserName}-${Date.now()}@example.test`;
-    const password = "correct horse battery staple";
     await registerVerified(request, {
       email,
       firstName: "Focus",
       lastName: "Reviewer",
       workspaceName: "Focus circle",
-    }, bareToken);
-    await page.goto("/auth/sign-in");
-    await page.getByLabel("Email address").fill(email);
-    await page.getByLabel("Password").fill(password);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(/\/app$/);
-    const personId = await createPerson(page.request, {
-      givenName: "Ada",
+    });
+    await signIn(page, email);
+    const api = page.request;
+    const ada = await createPerson(api, {
       familyName: "Focus",
+      givenName: "Ada",
     });
-    const personPath = `/app/people/${personId}`;
-
-    // Pointer navigation still moves accessible focus to the new page heading.
-    await page.goto("/app/people");
-    await page.locator(`.person-directory-link[href="${personPath}"]`).click();
-    const heading = page.locator("#person-profile-name");
-    await expect(heading).toHaveText("Ada Focus");
-    await expect(heading).toBeFocused();
-    await expect(heading).toHaveCSS("outline-style", "none");
-    expect(
-      await heading.evaluate((element) => getComputedStyle(element).boxShadow),
-    ).toBe("none");
-
-    for (const theme of ["light", "dark", "forced-colors"] as const) {
-      await page.goto("/app/tasks");
-      await expect(page.getByRole("heading", { level: 1, name: "Tasks" }))
-        .toBeVisible();
-      await expect(page.locator("[data-task-state]"))
-        .toHaveText("No tasks in this view.");
-      await page.emulateMedia({
-        forcedColors: theme === "forced-colors" ? "active" : "none",
+    for (let person = 1; person <= 12; person += 1) {
+      await createPerson(api, {
+        familyName: String.fromCodePoint(65 + person * 2),
+        givenName: "Someone",
       });
-      await page.evaluate((value) => {
-        document.documentElement.dataset.theme = value;
-      }, theme === "dark" ? "dark" : "light");
+    }
+    await post(api, `/people/${ada}/dates`, {
+      day: 4,
+      isAgeBased: false,
+      isYearApproximate: false,
+      kind: "birthday",
+      month: 3,
+      precision: "month_day",
+    });
+    for (let day = 1; day <= 6; day += 1) {
+      const requestId = crypto.randomUUID();
+      await post(api, "/tasks", {
+        personId: ada,
+        requestId,
+        title: `Task ${day}`,
+      });
+      await post(api, "/interactions", {
+        body: `Note ${day}`,
+        isFavorited: false,
+        kind: "note",
+        personId: ada,
+        requestId,
+      });
+      await post(api, "/journal/posts", {
+        body: `Entry ${day}`,
+        occurredAt: new Date(Date.now() - day * 86_400_000).toISOString(),
+        requestId,
+      });
+    }
 
-      const add = page.getByRole("button", { name: "Add task", exact: true });
-      await add.click();
-      await expect(add).toHaveCSS("outline-style", "none");
-      const title = page.getByRole("textbox", { name: "Title", exact: true });
-      await title.click();
-      await expectControlFocus(title);
-      await page.keyboard.press("Tab");
-      await expectControlFocus(
-        page.getByRole("textbox", { name: "Description (optional)" }),
-      );
-      await page.getByRole("button", { name: "Cancel", exact: true }).click();
-
-      const state = page.locator("[data-task-status-filter]");
-      await state.click();
-      await page.keyboard.press("Escape");
-      expect(
-        await state.evaluate((element) => getComputedStyle(element).boxShadow),
-      ).not.toContain("inset");
-      await page.keyboard.press("Tab");
-      await expectControlFocus(page.locator("[data-task-person-filter]"));
-      await page.keyboard.press("Shift+Tab");
-      await expectControlFocus(state);
-
-      await page.locator(".brand").focus();
-      await page.keyboard.press("Shift+Tab");
-      await expectControlFocus(page.locator(".skip-link"));
-      await expect(page.locator(".skip-link")).toBeInViewport();
-      await page.keyboard.press("Enter");
-      await expectDestination(
-        page.locator("#main-content"),
-        page.getByRole("heading", { level: 1, name: "Tasks" }),
-      );
-
-      for (
-        const [path, selectors] of [
-          ["/app/people/new", ['.person-form input[name="givenName"]']],
-          ["/app/settings/preferences", [
-            '.settings-form input[name="locale"]',
-            '.settings-form select[name="temperatureScale"]',
-          ]],
-        ] as const
-      ) {
-        await page.goto(path);
-        await expect(page.locator(selectors[0])).toBeEnabled();
-        await page.evaluate((value) => {
-          document.documentElement.dataset.theme = value;
-        }, theme === "dark" ? "dark" : "light");
-        for (const selector of selectors) {
-          const invalid = page.locator(selector);
-          // Exercise rendered invalid-state styling independently of validation rules.
-          await invalid.evaluate((element) =>
-            element.setAttribute("aria-invalid", "true")
-          );
-          await tabTo(page, invalid);
-          await expectControlFocus(invalid);
-        }
+    const pages = [
+      "/app",
+      "/app/people",
+      `/app/people/${ada}`,
+      "/app/tasks",
+      "/app/journal",
+      "/app/settings/preferences",
+    ];
+    const visit = async (path: string) => {
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      // WebKit's Tab passes over links unless they ask for it.
+      if (browserName === "webkit") {
+        await page.locator("a[href]").evaluateAll((links) => {
+          for (const link of links) (link as HTMLElement).tabIndex = 0;
+        });
       }
-
-      await page.goto(`${personPath}?section=important-dates`);
-      const section = page.locator("#profile-section-important-dates");
-      await expect(section).toBeFocused();
-      await page.evaluate((value) => {
-        document.documentElement.dataset.theme = value;
-      }, theme === "dark" ? "dark" : "light");
-      await expectDestination(
-        section,
-        section.getByRole("heading", { name: "Important dates", exact: true }),
-      );
-      const addDate = page.getByRole("button", {
-        name: "Add important date",
-        exact: true,
-      });
-      await expect(addDate).toBeVisible();
-      await expect(section).toBeFocused();
-      await page.keyboard.press("Tab");
-      await expectControlFocus(addDate);
+    };
+    const check = async (paths: readonly string[], how: string) => {
+      for (const path of paths) {
+        await test.step(`${path} ${how}`, async () => {
+          await visit(path);
+          const faults = [
+            ...await walk(page, "Tab"),
+            ...await walk(page, "Shift+Tab"),
+          ];
+          expect.soft(faults, `${path} ${how}`).toEqual([]);
+        });
+      }
+    };
+    await check(pages, "on a desktop");
+    // Safari has no such mode, and WebKit's stand-in for it paints no lines.
+    if (browserName !== "webkit") {
+      await page.emulateMedia({ forcedColors: "active" });
+      await check([pages[2]!, pages[5]!], "in forced colours");
+      await page.emulateMedia({ forcedColors: "none" });
     }
-    await page.emulateMedia({ forcedColors: "none" });
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = "light";
-    });
+    await page.setViewportSize({ height: 844, width: 390 });
+    await check(pages, "on a phone");
 
-    // A keyboard section jump and history restoration cue its heading, not its card.
-    const directory = page.locator(".profile-section-directory summary");
-    await tabTo(page, directory);
-    await page.keyboard.press("Enter");
-    await tabTo(page, page.locator('[data-section-link="contact-methods"]'));
-    await page.keyboard.press("Enter");
-    const contact = page.locator("#profile-section-contact-methods");
-    await expectDestination(
-      contact,
-      contact.getByRole("heading", { name: "Contact methods", exact: true }),
-    );
-    await page.goBack();
-    const dates = page.locator("#profile-section-important-dates");
-    await expectDestination(
-      dates,
-      dates.getByRole("heading", { name: "Important dates", exact: true }),
-    );
-    await page.goForward();
-    await expectDestination(
-      contact,
-      contact.getByRole("heading", { name: "Contact methods", exact: true }),
-    );
-    await directory.click();
-    await page.locator('[data-section-link="important-dates"]').click();
-    await expect(dates).toBeFocused();
-    await expect(dates).toHaveCSS("outline-style", "none");
-    expect(
-      await dates.evaluate((element) => getComputedStyle(element).boxShadow),
-    ).not.toContain("inset");
-    await expect(
-      dates.getByRole("heading", { name: "Important dates", exact: true }),
-    ).toHaveCSS("text-decoration-line", "none");
-
-    // Scrollable navigation keeps enough room for the whole external outline.
-    await page.getByRole("button", { name: "Show all sections", exact: true })
-      .click();
-    await page.setViewportSize({ width: 390, height: 844 });
-    const people = page.locator('.primary-nav a[href="/app/people"]');
-    await tabTo(page, people);
-    await expectControlFocus(people);
-    await expectUnclipped(people, ".primary-nav");
-    const all = page.locator('[data-zone-filter="all"]');
-    await tabTo(page, all);
-    await expectControlFocus(all);
-    await expectUnclipped(all, ".zone-switcher");
-
-    // A disabled section's status remains a focused destination with a local cue.
-    await page.route(`**/api/v1/people/${personId}?*`, async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      body.person.profileSections = [{
-        id: "important-dates",
-        status: "hidden",
-      }];
-      await route.fulfill({ response, json: body });
-    });
-    await page.goto(`${personPath}?section=important-dates`);
-    const notice = page.locator("#person-profile-section-notice");
-    await expectDestination(notice, notice);
-    const personalization = notice.getByRole("link", {
-      name: "Open personalization",
-    });
-    if (browserName === "webkit") {
-      await personalization.evaluate((element) => element.tabIndex = 0);
-    }
+    // Two ways past what every page repeats: to its content, or to a section.
+    await visit("/app/tasks");
     await page.keyboard.press("Tab");
-    await expectControlFocus(personalization);
+    await expect(page.getByRole("link", { name: "Skip to main content" }))
+      .toBeInViewport();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("main")).toBeFocused();
+    await expect(page.getByRole("heading", { level: 1 }))
+      .toHaveCSS("text-decoration-line", "underline");
+    await openPerson(page, ada, "important-dates");
+    const dates = page.getByRole("heading", { name: "Dates" });
+    await expect(dates).toBeFocused();
+    await expect(dates).toHaveCSS("text-decoration-line", "underline");
   },
 );

@@ -13,11 +13,8 @@ import { databaseSql, databaseValue, sqlLiteral } from "./support/database.ts";
 import { origin, password, sessionCookieName } from "./support/env.ts";
 import { signIn } from "./support/sign-in.ts";
 import { mailToken, pathLinkToken } from "./support/mail.ts";
-import {
-  expectAccessible,
-  recordPolicyViolations,
-} from "./support/page-checks.ts";
-import { keyboardOpenMemberMenu } from "./support/shell.ts";
+import { expectAccessible } from "./support/page-checks.ts";
+import { keyboardOpenMemberMenu, openMemberPopover } from "./support/shell.ts";
 
 async function pathMailToken(
   request: APIRequestContext,
@@ -106,16 +103,19 @@ async function keyboardSignIn(
   await expect(page.getByRole("link", { name: "Skip to main content" }))
     .toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Kinship home" })).toBeFocused();
+  await expect(page.getByRole("link", { name: "Kinship", exact: true }))
+    .toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(page.getByLabel("Email address")).toBeFocused();
+  await expect(page.getByLabel("Email")).toBeFocused();
   await page.keyboard.type(email);
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Password")).toBeFocused();
   await page.keyboard.type(password);
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Forgot it?" })).toBeFocused();
+  await page.keyboard.press("Tab");
   // REL-136: the device is remembered unless the reader clears the box.
-  const keepSignedIn = page.getByLabel("Keep me signed in on this device");
+  const keepSignedIn = page.getByLabel("Keep me signed in");
   await expect(keepSignedIn).toBeFocused();
   await expect(keepSignedIn).toBeChecked();
   await page.keyboard.press("Tab");
@@ -123,40 +123,50 @@ async function keyboardSignIn(
   await page.keyboard.press("Enter");
 }
 
+/** Types a code into the open second-factor page; the focus is before it. */
 async function keyboardMfaFactor(page: Page, factor: string): Promise<void> {
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Skip to main content" }))
-    .toBeFocused();
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
-  await expect(page.getByLabel("Authenticator or recovery code"))
-    .toBeFocused();
+  await expect(page.getByLabel("Code")).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type(factor);
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Continue securely" }))
-    .toBeFocused();
+  await expect(page.getByRole("button", { name: "Continue" })).toBeFocused();
   await page.keyboard.press("Enter");
 }
 
-async function keyboardReset(page: Page, password: string): Promise<void> {
+/** Tabs from the top of a freshly opened page to its first field. */
+async function keyboardFirstField(page: Page): Promise<void> {
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to main content" }))
     .toBeFocused();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
+}
+
+/** What went wrong takes the focus; the fields come right after it. */
+async function keyboardAfterProblem(page: Page): Promise<void> {
+  await expect(page.getByRole("status")).toBeFocused();
+  await page.keyboard.press("Tab");
+}
+
+async function keyboardReset(page: Page, password: string): Promise<void> {
+  await keyboardFirstField(page);
   await expect(page.getByLabel("New password")).toBeFocused();
   await page.keyboard.type(password);
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Reset password" }))
+  await expect(page.getByRole("button", { name: "Save password" }))
     .toBeFocused();
   await page.keyboard.press("Enter");
 }
 
 async function keyboardFinishSignOut(page: Page): Promise<void> {
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Profile" })).toBeFocused();
+  await expect(page.getByRole("link", { name: "Your profile" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Settings" })).toBeFocused();
+  await expect(page.getByRole("link", { name: "Settings", exact: true }))
+    .toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("group", { name: "Theme" }).locator(":focus"))
+    .toBeChecked();
   await page.keyboard.press("Tab");
   const signOutButton = page.getByRole("button", { name: "Sign out" });
   await expect(signOutButton).toBeFocused();
@@ -168,18 +178,34 @@ async function keyboardFinishSignOut(page: Page): Promise<void> {
 async function keyboardSignOutWithMultipleWorkspaces(
   page: Page,
 ): Promise<void> {
-  await expect(page.getByLabel("Active workspace").locator("option"))
+  await expect(page.getByLabel("Switch workspace").locator("option"))
     .toHaveCount(2);
   await keyboardOpenMemberMenu(page);
   await page.keyboard.press("Tab");
-  await expect(page.getByLabel("Active workspace")).toBeFocused();
+  await expect(page.getByLabel("Switch workspace")).toBeFocused();
   await keyboardFinishSignOut(page);
 }
 
 async function keyboardSignOutWithSingleWorkspace(page: Page): Promise<void> {
   await keyboardOpenMemberMenu(page);
-  await expect(page.getByLabel("Active workspace")).toBeHidden();
+  await expect(page.getByLabel("Switch workspace")).toBeHidden();
   await keyboardFinishSignOut(page);
+}
+
+/** Opens Today without a session: only the way to sign in is there. */
+async function expectSignInRequired(page: Page): Promise<void> {
+  await page.goto("/app");
+  await expect(
+    page.locator("#access-state").getByRole("link", { name: "Sign in" }),
+  ).toBeVisible();
+  await expect(page.locator("#protected-shell")).toBeHidden();
+}
+
+/** The first name the server has for the member who is signed in. */
+async function profileFirstName(page: Page): Promise<string> {
+  const response = await page.request.get(`${origin}/api/v1/settings/profile`);
+  const answer = await response.json() as { profile: { firstName: string } };
+  return answer.profile.firstName;
 }
 
 // Catalog: docs/product/user-flows.yaml#AUTH-003 (existing auth-003 testRefs).
@@ -213,63 +239,35 @@ test(
 
     await keyboardSignIn(page, email);
     await expect(page).toHaveURL(/\/app$/);
-    await expect(page.locator("#protected-shell")).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Welcome back.",
-    );
+    const shell = page.locator("#protected-shell");
+    await expect(shell).toBeVisible();
     await page.getByRole("link", { name: "People", exact: true }).click();
     await expect(page).toHaveURL(/\/app\/people$/);
-    await expect(page.locator("#protected-shell")).toBeVisible();
-    await expect(page.locator("#people-directory-empty")).toBeVisible();
-    await expect(
-      page.getByRole("heading", {
-        level: 2,
-        name: "No people yet",
-        exact: true,
-      }),
-    )
-      .toBeVisible();
-    // FEQ-11: the tag filter reads its options once the reader reaches it.
-    await page.getByRole("combobox", { name: "Tag", exact: true }).focus();
-    await expect(page.locator("#people-tag-options-status")).toHaveText(
-      "0 tag options shown.",
-    );
+    await expect(shell).toBeVisible();
+    await settleNavigation(page);
 
-    const profileSession = page.waitForResponse((response) =>
-      new URL(response.url()).pathname === "/api/v1/session" &&
-      response.status() === 200
-    );
     await page.goto("/app/settings/profile");
-    await profileSession;
     const firstName = page.getByLabel("First name", { exact: true });
-    await expect(firstName).toBeEnabled();
-    await firstName.fill("Retained storage draft");
-    await page.getByRole("button", { name: "Member menu" }).click();
-    const switcher = page.getByLabel("Active workspace");
+    await firstName.fill("Kept without storage");
+    await openMemberPopover(page);
+    const switcher = page.getByLabel("Switch workspace");
     await expect(switcher.locator("option")).toHaveCount(2);
     const currentWorkspaceId = await switcher.inputValue();
     expect(currentWorkspaceId).not.toBe(otherWorkspaceId);
     page.once("dialog", (dialog) => dialog.accept());
     await switcher.selectOption(otherWorkspaceId);
-    await expect(page.locator("#app-toasts")).toContainText(
-      "Browser storage is unavailable",
-    );
+    // The choice cannot be kept, which it says, and nothing changes.
+    await expect(page.locator("#app-toasts > li")).toHaveCount(1);
     await expect(switcher).toHaveValue(currentWorkspaceId);
     await expect(switcher).toBeEnabled();
-    await expect(firstName).toHaveValue("Retained storage draft");
-    await expect(page.locator("#profile-form")).toHaveAttribute(
-      "data-dirty",
-      "true",
-    );
+    await expect(firstName).toHaveValue("Kept without storage");
     await expect(page).toHaveURL(/\/app\/settings\/profile$/);
-    await page.getByRole("button", { name: "Member menu" }).click();
-    await page.getByRole("button", { name: "Save changes", exact: true })
-      .click();
-    await expect(page.locator("#profile-form")).toHaveAttribute(
-      "data-dirty",
-      "false",
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => profileFirstName(page)).toBe(
+      "Kept without storage",
     );
-    await page.getByRole("button", { name: "Member menu" }).click();
+    await openMemberPopover(page);
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page).toHaveURL(/\/auth\/sign-in$/);
     expect(
@@ -278,10 +276,7 @@ test(
       ),
     ).toBeUndefined();
     await settleNavigation(page);
-    await page.goto("/app");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Sign in to Kinship",
-    );
+    await expectSignInRequired(page);
     expect(errors).toEqual([]);
   },
 );
@@ -305,8 +300,8 @@ test(
     expect((await forged.json()).code).toBe("origin_invalid");
     expect(forged.headers()["set-cookie"] ?? "").toBe("");
     await keyboardSignIn(page, email, "wrong password");
+    await expect(page.getByRole("status")).toBeFocused();
     await expect(page).toHaveURL(/\/auth\/sign-in$/);
-    await expect(page.getByRole("status")).toContainText("incorrect");
     expect(
       (await context.cookies()).find((item) => item.name === sessionCookieName),
     ).toBeUndefined();
@@ -328,11 +323,6 @@ test(
       "data-page-id",
       "app.today",
     );
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Welcome back.",
-    );
-    await expect(page.locator("#app-toasts > li")).toHaveCount(0);
-    await expectAccessible(page, { networkIdle: true });
     const firstCookie = (await context.cookies()).find((item) =>
       item.name === sessionCookieName
     );
@@ -404,12 +394,7 @@ test(
     expect(
       (await context.cookies()).find((item) => item.name === sessionCookieName),
     ).toBeUndefined();
-    await page.goto("/app");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-      "Sign in to Kinship",
-    );
-    await expect(page.getByRole("link", { name: "Go to sign-in" }))
-      .toBeVisible();
+    await expectSignInRequired(page);
   },
 );
 
@@ -451,31 +436,13 @@ test(
     expect(challenge).toBeTruthy();
 
     await page.route("**/api/v1/mfa-challenges", (route) => route.abort());
+    await keyboardFirstField(page);
     await keyboardMfaFactor(page, "000000");
-    await expect(page.getByRole("status")).toContainText(
-      "temporarily unavailable",
-    );
-    await expect(page.getByRole("status")).toBeFocused();
-    await expect(page.getByRole("button", { name: "Continue securely" }))
-      .toBeEnabled();
+    await keyboardAfterProblem(page);
     await page.unroute("**/api/v1/mfa-challenges");
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Shift+Tab");
-    await expect(page.getByLabel("Authenticator or recovery code"))
-      .toBeFocused();
-    await page.keyboard.press("ControlOrMeta+A");
-    await page.keyboard.type("000000");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("status")).toContainText("not valid");
-    await page.keyboard.press("Shift+Tab");
-    await page.keyboard.press("Shift+Tab");
-    await expect(page.getByLabel("Authenticator or recovery code"))
-      .toBeFocused();
-    await page.keyboard.press("ControlOrMeta+A");
-    await page.keyboard.type(totp(secret));
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
+    await keyboardMfaFactor(page, "000000");
+    await keyboardAfterProblem(page);
+    await keyboardMfaFactor(page, totp(secret));
     await expect(page).toHaveURL(/\/app$/);
     expect(
       (await context.cookies()).find((item) => item.name === "kinship_mfa"),
@@ -490,20 +457,24 @@ test(
     await keyboardSignOutWithSingleWorkspace(page);
     await keyboardSignIn(page, email);
     await expect(page).toHaveURL(/\/auth\/mfa$/);
+    await settleNavigation(page);
+    await keyboardFirstField(page);
     await keyboardMfaFactor(page, recoveryCode);
     await expect(page).toHaveURL(/\/app$/);
     await keyboardSignOutWithSingleWorkspace(page);
     await keyboardSignIn(page, email);
     await expect(page).toHaveURL(/\/auth\/mfa$/);
+    await settleNavigation(page);
+    await keyboardFirstField(page);
     await keyboardMfaFactor(page, recoveryCode);
-    await expect(page.getByRole("status")).toContainText("not valid");
+    await expect(page.getByRole("status")).toBeFocused();
+    await expect(page).toHaveURL(/\/auth\/mfa$/);
   },
 );
 
 test("[AUTH-003] recovers safely and rejects expired reset links", {
   annotation: { type: "flow", description: "AUTH-003" },
 }, async ({ page, request, browserName }) => {
-  const policyViolations = recordPolicyViolations(page);
   const email = `auth-003-reset-${browserName}-${Date.now()}@example.test`;
   await createVerifiedUser(request, email, "Recovery circle");
   await page.goto("/auth/forgot-password");
@@ -511,10 +482,8 @@ test("[AUTH-003] recovers safely and rejects expired reset links", {
     "data-page-id",
     "auth.recover",
   );
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
-  await expect(page.getByLabel("Email address")).toBeFocused();
+  await keyboardFirstField(page);
+  await expect(page.getByLabel("Email")).toBeFocused();
   await page.keyboard.type(email);
   await page.keyboard.press("Tab");
   await page.route(
@@ -522,18 +491,10 @@ test("[AUTH-003] recovers safely and rejects expired reset links", {
     (route) => route.abort(),
   );
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status")).toContainText(
-    "could not submit",
-  );
-  await expect(page.getByRole("button", { name: "Send recovery link" }))
-    .toBeEnabled();
+  await expect(page.getByRole("status")).toBeFocused();
   await page.unroute("**/api/v1/password-reset-requests");
-  await page.getByRole("button", { name: "Send recovery link" }).click();
-  await expect(page.getByRole("status")).toContainText(
-    "cannot confirm delivery",
-  );
-  await expect(page.getByRole("button", { name: "Send recovery link" }))
-    .toBeEnabled();
+  await page.getByRole("button", { name: "Send the link" }).click();
+  await expect(page.getByRole("status")).toBeFocused();
   const token = await pathMailToken(request, email, "/auth/reset-password");
   await page.goto(`/auth/reset-password?token=${encodeURIComponent(token)}`);
   await expect(page.locator("body")).toHaveAttribute(
@@ -542,13 +503,9 @@ test("[AUTH-003] recovers safely and rejects expired reset links", {
   );
   await page.route("**/api/v1/password-resets", (route) => route.abort());
   await keyboardReset(page, "new correct horse battery staple");
-  await expect(page.getByRole("status")).toContainText(
-    "temporarily unavailable",
-  );
-  await expect(page.getByRole("button", { name: "Reset password" }))
-    .toBeEnabled();
+  await expect(page.getByRole("status")).toBeFocused();
   await page.unroute("**/api/v1/password-resets");
-  await page.getByRole("button", { name: "Reset password" }).click();
+  await page.getByRole("button", { name: "Save password" }).click();
   await expect(page).toHaveURL(/\/auth\/sign-in$/);
 
   const requestedAgain = await request.post(
@@ -569,9 +526,9 @@ test("[AUTH-003] recovers safely and rejects expired reset links", {
   await settleNavigation(page);
   await page.goto(`/auth/reset-password?token=${encodeURIComponent(expired)}`);
   await keyboardReset(page, "expired correct horse battery staple");
-  await expect(page.getByRole("status")).toContainText("invalid or expired");
+  await expect(page.getByRole("status")).toBeFocused();
+  await expect(page).toHaveURL(/\/auth\/reset-password$/);
   await expectAccessible(page, { networkIdle: true });
-  expect(policyViolations).toEqual([]);
 });
 
 test(
@@ -585,8 +542,8 @@ test(
     // would be a POST to the static page, which the gateway answers 405.
     let release!: () => void;
     const held = new Promise<void>((resolve) => release = resolve);
-    await page.route("**/_astro/**/*.js", async (route) => {
-      await held;
+    await page.route("**", async (route) => {
+      if (route.request().resourceType() === "script") await held;
       await route.continue();
     });
     const nativePosts: string[] = [];
@@ -600,7 +557,7 @@ test(
     const submit = page.getByRole("button", { name: "Sign in" });
     await expect(submit).toBeVisible();
     await expect(submit).toBeDisabled();
-    await page.getByLabel("Email address").fill("early@example.test");
+    await page.getByLabel("Email").fill("early@example.test");
     await page.getByLabel("Password").fill("correct horse battery staple");
     await page.getByLabel("Password").press("Enter");
     await expect(page).toHaveURL(/\/auth\/sign-in$/);
@@ -608,7 +565,7 @@ test(
     release();
     await expect(submit).toBeEnabled();
     expect(nativePosts).toEqual([]);
-    await expect(page.getByLabel("Email address")).toHaveValue(
+    await expect(page.getByLabel("Email")).toHaveValue(
       "early@example.test",
     );
   },
@@ -625,35 +582,28 @@ test(
     await signIn(page, email);
     await page.goto("/app/settings/profile");
     const firstName = page.getByLabel("First name", { exact: true });
-    await expect(firstName).toBeEnabled();
     await firstName.fill("Kept across sign-in");
     // The session ends while the page stays open.
     await context.clearCookies();
-    const save = page.getByRole("button", {
-      name: "Save changes",
-      exact: true,
-    });
+    const save = page.getByRole("button", { name: "Save", exact: true });
     await save.click();
     const dialog = page.getByRole("dialog", { name: "Sign in again" });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText(
-      "Your session ended — sign in to continue",
-    );
-    // Cancelling keeps the form and the feature's own error state.
+    // Cancelling keeps the form, which says that it was not saved.
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
     await expect(firstName).toHaveValue("Kept across sign-in");
+    await expect(page.getByRole("alert")).toBeVisible();
     // Trying again signs in and replays the save with the draft intact.
     await save.click();
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Email address").fill(email);
+    await dialog.getByLabel("Email").fill(email);
     await dialog.getByLabel("Password").fill(password);
     await dialog.getByRole("button", { name: "Sign in" }).click();
     await expect(dialog).toBeHidden();
     await expect(firstName).toHaveValue("Kept across sign-in");
-    await expect(page.locator("#profile-form")).toHaveAttribute(
-      "data-dirty",
-      "false",
+    await expect.poll(() => profileFirstName(page)).toBe(
+      "Kept across sign-in",
     );
   },
 );

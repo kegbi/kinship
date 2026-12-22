@@ -1,151 +1,33 @@
 /**
- * The API access page's state (GAP-033): every personal API token of the
- * workspace, each with who created it (SECT-07), the one-time secret of the
- * token just created, the page's one status line, and the one token change
- * that may run at a time. A pure reducer with the words the page shows;
- * `api-access.tsx` renders it.
- *
- * The secret lives only here, in memory, until it is dismissed or the page
- * is left; it never reaches the list.
+ * What a token may do, in words: every permission by area, the two ready-made
+ * choices, what a token's row says about its own, and how an AI assistant is
+ * set up to use one. The public API and assistant guides read the same list.
  */
 
-import type {
-  ApiTokenListEntry,
-  ApiTokenRecord,
-  ApiTokenScope,
-} from "../../../../../../packages/contracts/generated/auth-client.ts";
-import {
-  formatInstant,
-  type TimePreferences,
-} from "../../../lib/time-presentation.ts";
+import type { ApiTokenScope } from "../../../../../../packages/contracts/generated/auth-client.ts";
+import { sentence } from "../../../lib/when.ts";
 
-export interface ApiAccessState {
-  /**
-   * Whether the create form draws the current-password field (REL-137): shown
-   * until the session says it has just authenticated, and once the server
-   * asks.
-   */
-  readonly passwordRequired: boolean;
-  readonly phase: "loading" | "ready" | "no-session" | "member";
-  readonly records: readonly ApiTokenListEntry[] | undefined;
-  readonly scopes: readonly ApiTokenScope[] | undefined;
-  readonly timePreferences: TimePreferences | undefined;
-  readonly secret: string | undefined;
-  readonly status: string;
-  readonly busy: boolean;
-}
-
-export type ApiAccessAction =
-  | {
-    readonly type: "context";
-    readonly passwordRequired: boolean;
-    readonly timePreferences: TimePreferences | undefined;
-  }
-  | { readonly type: "password-required" }
-  | { readonly type: "no-session" }
-  | { readonly type: "member" }
-  | {
-    readonly type: "loaded";
-    readonly records: readonly ApiTokenListEntry[];
-    readonly scopes: readonly ApiTokenScope[];
-  }
-  | { readonly type: "status"; readonly message: string }
-  | { readonly type: "busy"; readonly busy: boolean; readonly message?: string }
-  | { readonly type: "created"; readonly secret: string }
-  | { readonly type: "dismissed" };
-
-export const initialApiAccess: ApiAccessState = {
-  busy: false,
-  passwordRequired: true,
-  phase: "loading",
-  records: undefined,
-  scopes: undefined,
-  secret: undefined,
-  status: "",
-  timePreferences: undefined,
-};
-
-export function apiAccessReducer(
-  state: ApiAccessState,
-  action: ApiAccessAction,
-): ApiAccessState {
-  switch (action.type) {
-    case "context":
-      return {
-        ...state,
-        passwordRequired: action.passwordRequired,
-        phase: "ready",
-        timePreferences: action.timePreferences,
-      };
-    case "password-required":
-      return { ...state, passwordRequired: true };
-    case "no-session":
-      return {
-        ...state,
-        phase: "no-session",
-        status: "Your session could not be confirmed.",
-      };
-    case "member":
-      return {
-        ...state,
-        phase: "member",
-        status:
-          "API token management requires workspace owner or administrator access.",
-      };
-    case "loaded":
-      return {
-        ...state,
-        records: action.records,
-        scopes: action.scopes,
-        status: "API tokens are current.",
-      };
-    case "status":
-      return { ...state, status: action.message };
-    case "busy":
-      return {
-        ...state,
-        busy: action.busy,
-        ...(action.message === undefined ? {} : { status: action.message }),
-      };
-    case "created":
-      return {
-        ...state,
-        secret: action.secret,
-        status: "API token created. Copy the secret now.",
-      };
-    case "dismissed":
-      return {
-        ...state,
-        secret: undefined,
-        status: "The one-time secret has been dismissed.",
-      };
-  }
-}
-
-/** The areas the token form groups its grants by, in the order it shows them. */
+/** The areas permissions are grouped by, in the order they are shown. */
 export const API_TOKEN_SCOPE_GROUPS = [
   { id: "people", title: "People" },
   { id: "relationships", title: "Relationships" },
-  { id: "interactions", title: "Interactions" },
+  { id: "interactions", title: "Notes and contact" },
   { id: "planning", title: "Tasks and reminders" },
   { id: "journal", title: "Journal" },
   { id: "gifts", title: "Gifts and debts" },
   { id: "files", title: "Files" },
   { id: "overview", title: "Search and Today" },
-  { id: "vocabularies", title: "Vocabularies" },
+  { id: "vocabularies", title: "Lists and labels" },
 ] as const;
 
 export type ScopeGroupId =
   | (typeof API_TOKEN_SCOPE_GROUPS)[number]["id"]
   | "other";
 
-/**
- * What a grant lets a token do with what it admits: read it, or change it.
- * A grant the server offers that this page does not describe is `unknown`.
- */
+/** `unknown`: the server offers it, and this list does not describe it yet. */
 export type ScopeAccess = "read" | "write" | "unknown";
 
-/** Why a grant deserves a second look, said in words beside its checkbox. */
+/** Why a permission deserves a second look. */
 export type ScopeCaution =
   | "destructive"
   | "broad"
@@ -166,49 +48,48 @@ interface KnownScope extends Omit<ScopeChoice, "scope" | "access"> {
 }
 
 /**
- * Every grant the contract defines, keyed so the compiler refuses a scope
- * without a description. Within a group, reads come before writes.
+ * Keyed by scope, so the compiler refuses one without a description. No
+ * permission implies another, and the words say where one stops. Within an
+ * area, reading comes before changing.
  */
 const SCOPES = {
   "people:read": {
     access: "read",
-    detail: "The people directory and its tag filters; names and list entries.",
+    detail: "The list of people, with their names and tags.",
     group: "people",
     label: "Read people",
   },
   "people:profile:read": {
     access: "read",
     detail:
-      "Identity, profile facts, important dates, life events, and their lookup options.",
+      "What a person’s page says about them: contact details, work, dates, life events, and what can be chosen there.",
     group: "people",
     label: "Read person profiles",
   },
   "people:write": {
     access: "write",
     detail:
-      "Create, rename, archive, restore, and star people, and add, change, and delete their profile facts, important dates, and life events; no deleting or merging people.",
+      "Add, rename, star, archive, and restore people, and change what their page says about them. Not delete or merge them.",
     group: "people",
     label: "Edit people",
   },
   "people:delete": {
     access: "write",
     caution: "destructive",
-    detail:
-      "Preview and permanently delete a person and everything recorded about them.",
+    detail: "Delete a person for good, with everything written about them.",
     group: "people",
     label: "Delete people",
   },
   "people:merge": {
     access: "write",
     caution: "destructive",
-    detail:
-      "Review possible duplicates, dismiss them, and merge two people into one.",
+    detail: "Find people who are here twice, and make two into one for good.",
     group: "people",
     label: "Merge people",
   },
   "relationships:read": {
     access: "read",
-    detail: "Person relationships and relationship types.",
+    detail: "Who is whose partner, parent, or friend, and the kinds there are.",
     group: "relationships",
     label: "Read relationships",
   },
@@ -221,73 +102,73 @@ const SCOPES = {
   "interactions:read": {
     access: "read",
     detail:
-      "A person's notes, activities, calls, and conversations, and the activity report.",
+      "Notes, activities, calls, and conversations with a person, and the activity report.",
     group: "interactions",
     label: "Read interactions",
   },
   "interactions:create": {
     access: "write",
     detail:
-      "Record notes, activities, calls, and conversations, with their capture options; no reading, editing, or deleting historic content.",
+      "Write down new notes, activities, calls, and conversations. Not read, change, or delete earlier ones.",
     group: "interactions",
     label: "Record interactions",
   },
   "interactions:write": {
     access: "write",
     detail:
-      "Edit and delete existing notes, activities, calls, and conversations; no recording new ones.",
+      "Change and delete earlier notes, activities, calls, and conversations. Not add new ones.",
     group: "interactions",
     label: "Edit interactions",
   },
   "tasks:read": {
     access: "read",
-    detail: "Task lists and individual task details.",
+    detail: "The list of tasks and the details of each.",
     group: "planning",
     label: "Read tasks",
   },
   "reminders:read": {
     access: "read",
-    detail: "A person's reminders.",
+    detail: "The reminders about a person.",
     group: "planning",
     label: "Read reminders",
   },
   "tasks:create": {
     access: "write",
-    detail: "New tasks only; no reading or editing existing tasks.",
+    detail: "Add new tasks. Not read or change the ones that are there.",
     group: "planning",
     label: "Create tasks",
   },
   "tasks:write": {
     access: "write",
     detail:
-      "Edit, complete, and reopen existing tasks, and delete them; no reading or creating.",
+      "Change, complete, reopen, and delete tasks that are there. Not read or add any.",
     group: "planning",
     label: "Edit and complete tasks",
   },
   "reminders:write": {
     access: "write",
     detail:
-      "Create, pause, resume, edit, and delete reminders, and set and delete stay-in-touch cadences.",
+      "Add, pause, resume, change, and delete reminders, and set how often to keep in touch.",
     group: "planning",
     label: "Edit reminders",
   },
   "journal:read": {
     access: "read",
-    detail: "The workspace journal: posts, day ratings, and linked activities.",
+    detail: "Journal entries, how days were rated, and the activities on them.",
     group: "journal",
     label: "Read journal",
   },
   "journal:write": {
     access: "write",
     detail:
-      "Write, edit, and delete any journal post or day rating in the workspace, not only your own.",
+      "Write, change, and delete journal entries and day ratings, everyone’s and not only yours.",
     group: "journal",
     label: "Edit journal",
   },
   "gifts:read": {
     access: "read",
     caution: "financial",
-    detail: "A person's gifts, debts, recurring debts, and debt settlements.",
+    detail: "A person’s gifts and debts, and what was paid back.",
     group: "gifts",
     label: "Read gifts and debts",
   },
@@ -295,19 +176,19 @@ const SCOPES = {
     access: "write",
     caution: "financial",
     detail:
-      "Create, change, and delete gifts, debts, and recurring debts, and record settlements.",
+      "Add, change, and delete gifts and debts, and record what was paid back.",
     group: "gifts",
     label: "Edit gifts and debts",
   },
   "files:read": {
     access: "read",
-    detail: "List the files attached to a person and download them.",
+    detail: "See which files and photos a person has, and download them.",
     group: "files",
     label: "Read files",
   },
   "files:write": {
     access: "write",
-    detail: "Upload files to a person and delete them, stored bytes included.",
+    detail: "Upload files to a person, and delete them for good.",
     group: "files",
     label: "Edit files",
   },
@@ -315,7 +196,7 @@ const SCOPES = {
     access: "read",
     caution: "broad",
     detail:
-      "Search results across areas: people and matching text from notes, activities, journal posts, and tasks.",
+      "Search people, notes, activities, journal entries, and tasks, whatever else is allowed.",
     group: "overview",
     label: "Search the workspace",
   },
@@ -323,27 +204,26 @@ const SCOPES = {
     access: "read",
     caution: "broad",
     detail:
-      "The Today page across areas: people due for contact, recent people, reminders, important dates, tasks, favorite notes, and recent activity.",
+      "All of Today: who is due for contact, reminders, dates, tasks, favorite notes, and what happened lately, whatever else is allowed.",
     group: "overview",
     label: "Read Today",
   },
   "vocabularies:read": {
     access: "read",
     detail:
-      "The workspace's personalization lists, such as relationship, activity, and contact types.",
+      "The kinds of relationships, activities, contact details, and the other lists in settings.",
     group: "vocabularies",
-    label: "Read vocabularies",
+    label: "Read lists and labels",
   },
   "vocabularies:write": {
     access: "write",
     caution: "administrative",
-    detail: "Add, rename, and remove personalization entries.",
+    detail: "Add, rename, and remove entries of those lists.",
     group: "vocabularies",
-    label: "Edit vocabularies",
+    label: "Edit lists and labels",
   },
 } as const satisfies Record<ApiTokenScope, KnownScope>;
 
-/** Displayed before hydration too; the loaded authority decides which are offered. */
 export const API_TOKEN_SCOPE_CHOICES: readonly (ScopeChoice & {
   readonly scope: ApiTokenScope;
 })[] = Object.entries(SCOPES).map(([scope, choice]) => ({
@@ -355,40 +235,31 @@ const KNOWN = new Map<string, ScopeChoice>(
   API_TOKEN_SCOPE_CHOICES.map((choice) => [choice.scope, choice]),
 );
 
-/** A grant this page does not describe: shown by its own name, never hidden. */
+/** Shown by its own name, never hidden. */
 function unknownScope(scope: string): ScopeChoice {
   return {
     access: "unknown",
     detail:
-      "This server offers a grant this page does not describe yet. Check the API reference before granting it.",
+      "New, and not described here yet. Look it up in the API reference first.",
     group: "other",
     label: scope,
     scope,
   };
 }
 
-/** The word a grant's access is marked with. */
-export const ACCESS_TEXT: Readonly<Record<ScopeAccess, string>> = {
-  read: "Read",
-  unknown: "Unclassified",
-  write: "Write",
-};
-
-/** The words a grant's caution is marked with; never colour alone. */
 export function cautionText(caution: ScopeCaution): string {
   switch (caution) {
     case "destructive":
-      return "Destructive: cannot be undone.";
+      return "Can’t be undone.";
     case "broad":
-      return "Broad: returns content from several areas.";
+      return "Shows things from several areas.";
     case "financial":
-      return "Financial information.";
+      return "About money.";
     case "administrative":
-      return "Owners and administrators only.";
+      return "Owners and admins only.";
   }
 }
 
-/** A grant's label, or the grant itself when this page does not know it. */
 export function scopeLabel(scope: string): string {
   return KNOWN.get(scope)?.label ?? scope;
 }
@@ -400,9 +271,8 @@ export interface ScopeGroup {
 }
 
 /**
- * The offered grants by area, empty areas left out, and any grant the page
- * does not describe under "Other grants". Before the authority has answered
- * (`offered` undefined) every known grant is shown.
+ * The permissions the server offers, by area, without areas that have none.
+ * The guides, which ask no server, pass nothing and get every one.
  */
 export function scopeGroups(
   offered: readonly string[] | undefined,
@@ -420,7 +290,7 @@ export function scopeGroups(
       unknownScope,
     ),
     id: "other",
-    title: "Other grants",
+    title: "Other",
   });
   return groups.filter(({ choices }) => choices.length > 0);
 }
@@ -432,34 +302,52 @@ export interface ScopePreset {
   readonly scopes: readonly ApiTokenScope[];
 }
 
-/** A grant no preset ticks: it must be chosen deliberately. */
-const optIn = (choice: ScopeChoice) =>
+/** No ready-made choice allows what cannot be undone or needs an admin. */
+const deliberate = (choice: ScopeChoice) =>
   choice.caution === "destructive" || choice.caution === "administrative";
 
-/** One-click starting points that only tick checkboxes. */
 export const SCOPE_PRESETS: readonly ScopePreset[] = [
   {
-    detail: "Ticks every read grant and no write grant.",
+    detail: "Sees everything in this workspace and changes nothing.",
     id: "read-only",
-    label: "Read-only agent",
+    label: "Read everything",
     scopes: API_TOKEN_SCOPE_CHOICES.filter(({ access }) => access === "read")
       .map(({ scope }) => scope),
   },
   {
     detail:
-      "Ticks every read and write grant except deleting people, merging people, and editing vocabularies, which stay opt-in.",
+      "Also adds, changes, and deletes notes, tasks, and the rest. Can’t delete or merge people, or change lists and labels.",
     id: "full",
-    label: "Full CRM agent",
-    scopes: API_TOKEN_SCOPE_CHOICES.filter((choice) => !optIn(choice)).map((
-      { scope },
-    ) => scope),
+    label: "Read and change almost everything",
+    scopes: API_TOKEN_SCOPE_CHOICES.filter((choice) => !deliberate(choice))
+      .map(({ scope }) => scope),
   },
 ];
 
-/** What the static configuration text shows instead of a token. */
+/**
+ * What a token may do, in one line: the widest ready-made choice it covers,
+ * then whatever it may do beyond that.
+ */
+export function mayDo(scopes: readonly string[]): string {
+  const covered = SCOPE_PRESETS.findLast((preset) =>
+    preset.scopes.every((scope) => scopes.includes(scope))
+  );
+  const beyond = scopes.filter((scope) =>
+    !(covered?.scopes as readonly string[] | undefined)?.includes(scope)
+  );
+  const words = [
+    ...(covered ? [covered.label] : []),
+    ...beyond.map(scopeLabel),
+  ].map((label) => label.charAt(0).toLowerCase() + label.slice(1));
+  return sentence(
+    new Intl.ListFormat("en", { type: "conjunction" }).format(words),
+  );
+}
+
+/** Stands where the token goes until there is one. */
 export const TOKEN_PLACEHOLDER = "<your-api-token>";
 
-/** The MCP endpoint behind this page's own public origin. */
+/** Where an assistant connects to the Kinship at `origin`. */
 export function mcpEndpoint(origin: string): string {
   return `${origin}/api/v1/mcp`;
 }
@@ -469,7 +357,7 @@ export interface AgentConfigurations {
   readonly json: string;
 }
 
-/** The configuration blocks the page shows, each named for its copy button. */
+/** Each way to set an assistant up, and what its text is called. */
 export function configurationBlocks(
   configurations: AgentConfigurations,
 ): readonly {
@@ -484,17 +372,14 @@ export function configurationBlocks(
       text: configurations.claudeCode,
     },
     {
-      heading: "Other MCP clients",
+      heading: "Other assistants",
       name: "JSON configuration",
       text: configurations.json,
     },
   ];
 }
 
-/**
- * Ready-to-paste client configuration for the endpoint, carrying `token`
- * when one is given and the placeholder otherwise.
- */
+/** Ready to paste, with `token` in it when there is one. */
 export function agentConfigurations(
   endpoint: string,
   token: string = TOKEN_PLACEHOLDER,
@@ -517,37 +402,4 @@ export function agentConfigurations(
       2,
     ),
   };
-}
-
-/** A token's scopes and expiry, as its row shows them. */
-export function recordScope(
-  record: ApiTokenRecord,
-  timePreferences: TimePreferences | undefined,
-): string {
-  const scopes = record.scopes.join(", ");
-  return record.expiresAt
-    ? `${scopes} · Expires ${formatInstant(record.expiresAt, timePreferences)}`
-    : `${scopes} · No expiry`;
-}
-
-/** When a token was revoked or last used, as its row shows it. */
-export function recordActivity(
-  record: ApiTokenRecord,
-  timePreferences: TimePreferences | undefined,
-): string {
-  if (record.revokedAt) {
-    return `Revoked ${formatInstant(record.revokedAt, timePreferences)}`;
-  }
-  if (record.lastUsedAt) {
-    return `Last used ${formatInstant(record.lastUsedAt, timePreferences)}`;
-  }
-  return "Never used";
-}
-
-/** Who created a token, so an owner can tell whose credential it is. */
-export function recordIssuer(record: ApiTokenListEntry): string {
-  const { email, name } = record.issuer;
-  return name.trim()
-    ? `Created by ${name.trim()} · ${email}`
-    : `Created by ${email}`;
 }

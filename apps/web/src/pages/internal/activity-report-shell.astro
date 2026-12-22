@@ -1,54 +1,39 @@
 ---
-import Breadcrumb from "../../components/Breadcrumb.astro";
+import Icon from "../../components/Icon.astro";
+import Loading from "../../components/Loading.astro";
+import { buttonVariants } from "../../components/ui/variants.ts";
 import ApplicationLayout from "../../layouts/ApplicationLayout.astro";
-import "../../styles/page-general.css";
+import { backIcon } from "../../lib/icons.ts";
+import "../../styles/people-forms.css";
 export const prerender = true;
-import {
-  buttonVariants,
-} from "../../components/ui/variants.ts";
 ---
 
 <ApplicationLayout
   current="people"
-  description="Review activities and notes for one person."
+  description="Every meeting with one person and every note about them, by month."
   pageId="people.activity-report"
-  title="Activity report — Kinship"
+  title="What you did together — Kinship"
 >
-  <main id="main-content" class="page-frame" tabindex="-1">
-    <Breadcrumb trail={[
-      { href: "/app/people", label: "People" },
-      { href: "/app/people", label: "Loading person…", pending: true },
-      { label: "Activity report" },
-    ]} />
-    <header class="page-heading">
-      <div>
-        <p class="eyebrow">Person activity report · <span data-workspace-name></span></p>
-        <h1 id="activity-report-heading" tabindex="-1">Loading activity report…</h1>
-      </div>
-      <button class={buttonVariants()} data-quick-capture data-interaction-capture-ready="false" type="button" disabled>Record interaction</button>
-    </header>
-    <form class="activity-report-filter" method="get">
-      <label>Year <input name="year" type="number" min="1" max="9999" inputmode="numeric" /></label>
-      <button class={buttonVariants({ variant: "outline" })} type="submit">Filter report</button>
-      <a href="?">Clear year</a>
-    </form>
+  <main id="main-content" class="page page-narrow" tabindex="-1">
+    {/* `features/interactions/activity-report/` draws this frame again at once
+      and fills it, once it knows who the page is about. */}
     <div class="contents" data-activity-report>
-      <p id="activity-report-state" class="section-state" role="status" aria-live="polite">Loading activities and notes…</p>
-      <ol id="activity-report-list" class="interaction-list" aria-label="Activities and notes in reverse chronological order"></ol>
+      <a class="crumb" href="/app/people"><Icon path={backIcon} />Back</a>
+      <header class="page-head">
+        <h1>What you did together</h1>
+        <div class="page-actions">
+          <select class="chip report-year" aria-label="Year" disabled>
+            <option value="">All years</option>
+          </select>
+          <button class={buttonVariants()} type="button" disabled>Log contact</button>
+        </div>
+      </header>
+      <Loading lines={6} />
     </div>
   </main>
 </ApplicationLayout>
 
 <script>
-  // The report island (`features/interactions/activity-report/`, GAP-033)
-  // takes over the region above and names the person in the heading and the
-  // breadcrumb; the filter keeps the year the page was asked for.
   import { mountActivityReport } from "../../features/interactions/activity-report/activity-report.tsx";
-  const personId = /^\/app\/people\/([0-9a-f-]{36})\/activity-report\/?$/i.exec(location.pathname)?.[1];
-  const personCrumb = document.querySelector<HTMLAnchorElement>("[data-breadcrumb-person]");
-  if (personCrumb && personId) personCrumb.href = `/app/people/${encodeURIComponent(personId)}`;
-  const year = new URLSearchParams(location.search).get("year");
-  const input = document.querySelector<HTMLInputElement>('[name="year"]');
-  if (input && year) input.value = year;
-  void mountActivityReport(document, personId);
+  mountActivityReport();
 </script>

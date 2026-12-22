@@ -10,7 +10,7 @@ import { settleNavigation } from "./navigation.ts";
 /** Submits the sign-in form and waits for the URL to reach Today. */
 export async function submitSignIn(page: Page, email: string): Promise<void> {
   await page.goto("/auth/sign-in");
-  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/app$/);
@@ -36,13 +36,12 @@ export async function signInAcceptingCompliance(
   options: { readonly expectToday?: boolean } = {},
 ): Promise<void> {
   await page.goto("/auth/sign-in");
-  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL(/\/app(?:$|\/compliance)/);
   if (new URL(page.url()).pathname === "/app/compliance") {
-    await page.getByLabel("I have reviewed and accept this exact version.")
-      .check();
+    await page.getByLabel("I have read this and accept it").check();
     await page.getByRole("button", { name: "Accept and continue" }).click();
     if (options.expectToday) await expect(page).toHaveURL(/\/app$/);
   }

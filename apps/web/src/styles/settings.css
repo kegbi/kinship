@@ -1,1531 +1,518 @@
 /*
- * The settings pages (GAP-032): the settings index, personalization, members,
- * API access, storage, imports, and lifecycle pages, with their phone layout.
- * They follow the spacing rules in sections.css.
+ * Settings: the list of pages beside the one that is open. Where there is no
+ * room for both, the overview is that list, and an open page shows only the
+ * way back to it. The history of the workspace is one of them, and shares its
+ * sheet with a person's.
  */
+@import "./history.css";
+
+.settings-title,
+.settings-top {
+  margin-bottom: 1.25rem;
+}
+
+/* On an open page "Settings" looks like the overview's title, and goes there;
+   the page's own name is the smaller heading beside the list. */
+.settings-top {
+  display: block;
+  width: fit-content;
+  font-size: var(--text-title);
+  font-variation-settings: var(--flare);
+  font-weight: 640;
+  letter-spacing: -.012em;
+  line-height: 1.12;
+  text-decoration: none;
+}
+
+.settings-top:hover {
+  text-decoration: underline;
+}
+
+.settings-top > .icon {
+  display: none;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: 13.75rem minmax(0, 47.5rem);
+  gap: 4rem;
+  align-items: start;
+}
 
 .settings-page {
-  width: min(var(--application-width, 1180px), calc(100% - 2rem));
-}
-
-/*
- * A settings page heading: the title block takes the width it needs, and an
- * optional companion (the overview's search) sits beside it while there is
- * room, else below it. A heading without a companion uses the full width.
- */
-.settings-heading {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4) var(--space-6);
-  align-items: end;
-  justify-content: space-between;
-}
-
-.settings-heading > div {
-  flex: 1 1 24rem;
   min-width: 0;
 }
 
-.settings-heading > div > :is(h1, p) {
-  margin-block: 0;
+.settings-page > h1 {
+  margin-bottom: 1rem;
+  font-size: 1.375rem;
 }
 
-.settings-heading > div > h1 + p {
-  margin-top: var(--space-2);
+/* ---- The overview ---- */
+
+.settings-find {
+  margin-bottom: 1.625rem;
 }
 
-.settings-heading > .settings-search {
-  flex: 0 1 27rem;
+/* A setting's name, then what it is set to. */
+.settings-page .row-link > b {
+  flex: none;
 }
 
-.settings-heading > div > p:not(.eyebrow),
-.settings-group header > p:not(.scope-label) {
+.settings-page .row-link > .quiet {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+
+.settings-page .row-link > .icon {
   color: var(--ink-3);
-  line-height: 1.55;
 }
 
-.settings-search {
-  display: grid;
-  gap: var(--space-2);
-}
+/* ---- The list of pages ---- */
 
-.settings-search label {
-  font-size: .78rem;
-  font-weight: 700;
-}
-
-.settings-search input {
-  min-height: 2.75rem;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-}
-
-.settings-layout {
-  display: grid;
-  grid-template-columns: minmax(15rem, 17.5rem) minmax(0,
-    var(--settings-content-track, 55rem));
-  gap: var(--space-6);
-  align-items: start;
-}
-
-.settings-content {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
-  width: 100%;
-  max-width: var(--application-width, 55rem);
-  min-width: 0;
-  align-content: start;
-}
-
-.settings-content > *,
-.settings-content > .contents > * {
-  min-width: 0;
-  margin-block: 0;
-}
-
-/* A section of a settings page stacks its heading, text, and controls. */
-.settings-content :where(section) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
-  min-width: 0;
-  align-content: start;
-}
-
-:where(.settings-content section) > :where(h2, h3, p, form, dl, ul, ol) {
-  margin-block: 0;
-}
-
-/* A plain settings form stacks labelled fields and ends with its actions. */
-.settings-content form:not([class]) {
-  display: grid;
-  gap: var(--space-4);
-  max-width: 36rem;
-}
-
-.settings-content form:not([class]) > p {
-  margin: 0;
-}
-
-.settings-content form:not([class]) > button {
-  justify-self: start;
-}
-
-.settings-local-nav {
+.settings-nav {
   position: sticky;
-  top: 6rem;
+  top: 5rem;
   display: grid;
-  padding: var(--space-4);
-  border: 1px solid var(--line-hairline);
-  border-radius: .9rem;
-  background: var(--surface-1);
+  gap: 1.25rem;
 }
 
-.settings-local-nav p {
-  margin: 0 0 var(--space-2);
-  color: var(--ink-3);
-  font-size: .72rem;
-  font-weight: 700;
-  letter-spacing: .1em;
-  text-transform: uppercase;
+.settings-nav p {
+  margin-bottom: .125rem;
+  color: var(--ink-2);
+  font-size: var(--text-small);
+  font-weight: 600;
 }
 
-.settings-local-nav a {
+.settings-nav a {
   display: flex;
-  min-height: 44px;
-  padding: var(--space-3);
-  border-radius: var(--radius-sm);
+  min-height: 2.25rem;
   align-items: center;
-  justify-content: space-between;
+  color: var(--ink-2);
+  font-weight: 550;
   text-decoration: none;
 }
 
-.settings-local-nav a:hover {
-  background: var(--surface-3);
-}
-
-.settings-local-nav small {
-  color: var(--ink-2);
-  font-size: .65rem;
-}
-
-.settings-local-nav .settings-nav-count {
-  display: grid;
-  min-width: 1.5rem;
-  height: 1.5rem;
-  padding-inline: var(--space-1);
-  border-radius: var(--radius-pill);
-  place-items: center;
-  color: var(--accent-hover);
-  background: var(--accent-soft);
-  font-size: .72rem;
-  font-weight: 700;
-}
-
-/* A category's section stops below the sticky header when its link opens it. */
-.settings-group {
-  scroll-margin-top: 6rem;
-}
-
-/* The individual settings a search matched, each one link to its control. */
-.settings-matches {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.settings-matches :is(a, .settings-match-unavailable) {
-  display: flex;
-  min-height: 44px;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line-1);
-  border-radius: var(--radius-md);
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+.settings-nav a:hover,
+.settings-nav a[aria-current="page"] {
   color: var(--ink-1);
-  background: var(--surface-1);
-  text-decoration: none;
 }
 
-.settings-matches a:hover,
-.settings-matches a:focus-visible {
-  border-color: var(--accent-line);
-  background: var(--accent-soft);
+.settings-nav a[aria-current="page"] {
+  font-weight: 650;
 }
 
-.settings-match-label {
-  font-weight: 600;
-}
-
-.settings-match-page {
-  color: var(--ink-2);
-  font-size: .82rem;
-  text-align: end;
-}
-
-.settings-navigation-group {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.settings-navigation-group + .settings-navigation-group {
-  margin-top: var(--space-3);
-}
-
-.settings-destination-nav a[aria-current="page"] {
-  color: var(--ink-1);
-  background: var(--surface-2);
-  box-shadow: inset 3px 0 var(--accent);
-  font-weight: 600;
-}
-
-.settings-navigation-danger {
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--line-1);
-}
-
-.settings-navigation-danger a {
-  color: var(--danger-strong);
-}
-
-.settings-groups {
-  display: grid;
-  gap: var(--space-4);
-  max-width: 54rem;
-}
-
-.settings-group {
-  scroll-margin-top: 6rem;
-}
-
-.settings-card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
-  gap: var(--space-3);
-}
-
-/* The card's text shrinks and wraps; its action keeps its size inside it. */
-.settings-card {
-  display: flex;
-  gap: var(--space-3);
-  min-width: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--line-1);
-  border-radius: var(--radius-md);
-  align-items: center;
-  justify-content: space-between;
-  background: var(--surface-2);
-}
-
-.settings-card > div {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.settings-card > :is(a, span) {
-  flex: none;
-}
-
-.settings-card h3,
-.settings-card p {
-  margin: 0;
-}
-
-.settings-card p {
-  margin-top: var(--space-1);
-  color: var(--ink-3);
-  font-size: .84rem;
-  line-height: 1.45;
-}
-
-.optional-group {
-  border-style: dashed;
-}
-
-.settings-card-link {
-  min-height: 2.5rem;
-  padding-inline: var(--space-3);
-  font-size: .85rem;
-}
-
-.storage-settings-page {
-  max-width: var(--application-width, 58rem);
-}
-
-.api-access-page {
-  max-width: var(--application-width, 58rem);
-}
-
-.api-access-state {
-  min-height: 1.5rem;
-  color: var(--ink-2);
-}
-
-.api-access-section,
-.api-secret-panel {
-  padding-top: var(--space-5);
-  border-top: 1px solid color-mix(
-    in srgb,
-    var(--ink-1) 20%,
-    transparent
-  );
-}
-
-.api-access-section h2,
-.api-secret-panel h2 {
-  margin: var(--space-1) 0 var(--space-4);
-  font-size: 1.15rem;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.api-token-form {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-  gap: var(--space-4);
-  max-width: 46rem;
-  align-items: end;
-}
-
-.api-token-form label,
-.api-token-form fieldset {
-  display: grid;
-  gap: var(--space-2);
-  font-weight: 600;
-}
-
-.api-token-form input:not([type="checkbox"]),
-.api-secret-control input {
-  min-height: 44px;
-  padding: var(--space-3) var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: .45rem;
-  background: var(--surface-1);
-}
-
-.api-token-form fieldset {
-  grid-column: 1 / -1;
-  margin: 0;
-  padding: var(--space-3) 0;
-  border: 0;
-}
-
-/* Labels flow inline so "Optional" sits on its label's text row. */
-.api-token-form label:not(.scope-choice) {
-  display: block;
-}
-
-.api-token-form label:not(.scope-choice) > input {
-  display: block;
-  width: 100%;
-  margin-top: var(--space-2);
-}
-
-.optional-label {
-  color: var(--ink-3);
-  font-size: .78rem;
-  font-weight: 500;
-}
-
-.api-token-form .scope-choice {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.api-token-form .scope-choice small {
-  display: block;
-  color: var(--ink-3);
-  font-weight: 400;
-}
-
-.api-token-form > button {
-  justify-self: start;
-}
-
-.scope-picker > p {
-  margin: 0;
-  color: var(--ink-2);
-  font-weight: 400;
-}
-
-.scope-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-}
-
-.scope-presets > div {
-  display: grid;
-  flex: 1 1 15rem;
-  gap: var(--space-1);
-  justify-items: start;
-}
-
-.scope-presets small {
-  color: var(--ink-3);
-  font-weight: 400;
-}
-
-/* Each area is its own group, so reads and writes sit together by area. */
-.api-token-form .scope-group {
-  grid-column: auto;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  border: 1px solid var(--line-hairline);
-  border-radius: var(--radius-sm);
-}
-
-.api-token-form .scope-group > legend {
-  padding-inline: var(--space-1);
-  font-weight: 700;
-}
-
-.api-token-form .scope-choice {
-  align-items: start;
-  padding-left: var(--space-2);
-  border-left: 3px solid transparent;
-}
-
-.api-token-form .scope-choice > input {
-  flex: none;
-  width: 1.125rem;
-  height: 1.125rem;
-  margin-top: var(--space-1);
-}
-
-/* A write grant is marked by its badge's words and, beside it, an edge. */
-.api-token-form .scope-choice[data-scope-access="write"] {
-  border-left-color: var(--warning);
-}
-
-.scope-choice-title {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.agent-configuration {
-  display: grid;
-  gap: var(--space-4);
-  margin: var(--space-4) 0;
-}
-
-.agent-configuration h3 {
-  margin: 0 0 var(--space-2);
-  font-size: 1rem;
-}
-
-.agent-configuration pre {
-  max-width: 100%;
-  margin: 0 0 var(--space-2);
-  padding: var(--space-3);
-  overflow-x: auto;
-  border: 1px solid var(--line-hairline);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  font-family: ui-monospace, monospace;
-  font-size: .82rem;
-  line-height: 1.5;
-}
-
-.api-secret-panel {
-  margin: var(--space-6) 0;
-}
-
-.api-secret-control {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
-  max-width: 46rem;
-  margin: var(--space-4) 0;
-}
-
-.api-secret-control input {
-  min-width: 0;
-  font-family: ui-monospace, monospace;
-}
-
-.api-token-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.api-token-list li {
-  display: flex;
-  gap: var(--space-4);
-  min-height: 5rem;
-  padding: var(--space-4) 0;
-  border-bottom: 1px solid color-mix(
-    in srgb,
-    var(--ink-1) 14%,
-    transparent
-  );
-  align-items: center;
-  justify-content: space-between;
-}
-
-.api-token-list li > div {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.api-token-list span,
-.api-token-list small {
-  color: var(--ink-3);
-}
-
-/*
- * The import pages follow the settings spacing rules above. A field groups
- * its label, hint, control, and status at --space-2; the dry-run review
- * panels are cards whose rows put a choice's text beside its control while
- * there is room, and stack them on a narrow screen.
- */
-.import-page {
-  max-width: var(--application-width, 58rem);
-}
-
-.import-page :is(.contents > .section-state, .import-field > .section-state):empty {
-  display: none;
-}
-
-.import-page .contents > button {
-  justify-self: start;
-}
-
-.import-form {
-  display: grid;
-  gap: var(--space-4);
-  max-width: 42rem;
-}
-
-.import-mapping .import-form {
-  max-width: none;
-}
-
-.import-form > button,
-.import-action {
-  justify-self: start;
-}
-
-.import-field {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-  justify-items: start;
-}
-
-.import-field > * {
-  margin: 0;
-}
-
-.import-field > :is(label, .import-hint, .section-state) {
-  justify-self: stretch;
-}
-
-.import-form label,
-.import-review label,
-.confirmation-control {
-  font-weight: 600;
-}
-
-.import-hint {
-  margin: 0;
-  color: var(--ink-3);
-  font-size: .875rem;
-  line-height: 1.5;
-}
-
-.import-field > input:not([type="file"]) {
-  width: min(100%, 20rem);
-}
-
-/* The file picker's button is drawn as the design system's outline button. */
-.import-field > input[type="file"] {
-  color: var(--ink-2);
-}
-
-.import-field > input[type="file"]::file-selector-button {
-  min-height: 2.75rem;
-  margin-right: var(--space-3);
-  padding: 0 var(--space-4);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  color: var(--ink-1);
-  background: var(--surface-1);
-  cursor: pointer;
-  font: inherit;
-  font-weight: 600;
-}
-
-.import-field > input[type="file"]::file-selector-button:hover {
-  background: var(--surface-3);
-}
-
-.import-counts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
-  gap: var(--space-4);
-  margin: 0;
-}
-
-.import-counts div {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid color-mix(
-    in srgb,
-    var(--ink-1) 16%,
-    transparent
-  );
-}
-
-.import-counts dt {
-  flex: 1 0 auto;
-  color: var(--ink-3);
-  font-size: .78rem;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.import-counts dd {
-  margin: var(--space-1) 0 0;
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-
-/* Each diagnostic is a row marked with its severity's colour. */
-.import-diagnostics {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.import-diagnostics:empty {
-  display: none;
-}
-
-.import-diagnostics li {
-  padding: var(--space-2) var(--space-3);
-  border-left: 3px solid var(--line-strong);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  color: var(--ink-2);
-  background: var(--surface-1);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.import-diagnostics li[data-severity="warning"] {
-  border-left-color: var(--warning);
-  background: var(--warning-soft);
-}
-
-.import-diagnostics li[data-severity="info"] {
-  border-left-color: var(--accent);
-}
-
-.import-review {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-  margin: 0;
-  padding: var(--pad-card);
-  border: 1px solid var(--line-hairline);
-  border-radius: var(--radius-lg);
-  background: var(--surface-1);
-}
-
-/* A floated legend is laid out as an ordinary row of the panel's grid. */
-.import-review legend {
-  float: left;
-  width: 100%;
-  padding: 0;
-  font-size: 1.05rem;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.import-review > p,
-.import-review-group > p {
-  margin: 0;
-}
-
-/* A panel's description sits under its legend like a heading's. */
-.import-review > legend + p,
-.import-review-group > legend + p {
-  margin-top: calc(var(--space-2) - var(--space-4));
-}
-
-.import-review-group {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-  margin: 0;
-  padding: var(--space-4) 0 0;
-  border: 0;
-  border-top: 1px solid var(--line-1);
-}
-
-.import-review-group legend {
-  font-size: 1rem;
-}
-
-.import-inline-control {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-  align-items: center;
-}
-
-/* A choice's text keeps a readable width; its control wraps below it first. */
-.import-choice {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  align-items: center;
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--line-hairline);
-}
-
-.import-choice > :is(div, label) {
-  flex: 1 1 18rem;
-  min-width: 0;
-}
-
-.import-choice > div:not(.import-choice-detail) {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.import-choice p {
-  margin: 0;
-}
-
-.import-choice > select {
-  flex: 1 1 12rem;
-  max-width: 16rem;
-}
-
-.import-choice > .import-choice-detail {
-  flex-basis: 100%;
-}
-
-.import-history {
-  display: grid;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.import-history:empty {
-  display: none;
-}
-
-.import-history li {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-4) 0;
-  border-top: 1px solid color-mix(
-    in srgb,
-    var(--ink-1) 16%,
-    transparent
-  );
-}
-
-.import-history span {
-  color: var(--ink-3);
-}
-
-.confirmation-control {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  margin: var(--space-2) 0 0;
-}
-
-/* GAP-050: the import source and export format choices, and the CSV
-   column-mapping preview, which scrolls sideways inside itself so a wide
-   file never widens the page. */
-.import-sources,
-.export-formats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
-  margin: 0 0 var(--space-3);
-  padding: 0;
-  border: 0;
-}
-
-.import-sources {
-  margin: 0;
-}
-
-.import-sources legend,
-.export-formats legend {
-  margin-bottom: var(--space-2);
-  font-weight: 700;
-}
-
-.import-sources label,
-.export-formats label {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: baseline;
-  font-weight: 600;
-}
-
-.export-format {
-  display: grid;
-  gap: var(--space-1);
-  max-width: 16rem;
-}
-
-.export-formats .field-hint {
-  color: var(--ink-3);
-  font-size: .85rem;
-  font-weight: 500;
-}
-
-.import-preview {
-  max-width: 100%;
-  overflow-x: auto;
-  border: 1px solid var(--line-hairline);
-  border-radius: var(--radius-lg);
-  background: var(--surface-1);
-}
-
-.import-preview table {
-  min-width: 100%;
-  border-collapse: collapse;
-  font-size: .9rem;
-}
-
-.import-preview th,
-.import-preview td {
-  padding: var(--space-2) var(--space-3);
-  text-align: start;
-  vertical-align: top;
-  border-bottom: 1px solid var(--line-1);
-}
-
-.import-preview tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.import-preview th {
-  min-width: 11rem;
-  padding-block: var(--space-3);
-  vertical-align: bottom;
-  background: var(--surface-2);
-}
-
-.import-preview th label {
-  display: block;
-  margin-bottom: var(--space-2);
-}
-
-.import-preview th select {
-  width: 100%;
-  font-weight: 400;
-}
-
-.import-preview td {
-  max-width: 16rem;
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
-}
-
-.storage-page-state {
-  min-height: 1.5rem;
-  color: var(--ink-2);
-}
-
-.storage-settings-sections {
-  display: grid;
-  gap: var(--space-6);
-  margin-top: var(--space-4);
-}
-
-.storage-settings-section {
-  padding-top: var(--space-5);
-  border-top: 1px solid color-mix(
-    in srgb,
-    var(--ink-1) 20%,
-    transparent
-  );
-}
-
-.storage-settings-section header h2 {
-  margin: var(--space-1) 0 var(--space-4);
-  font-size: 1.15rem;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.storage-metrics,
-.storage-object-state {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
-  margin: 0;
-}
-
-.storage-metrics div,
-.storage-object-state div {
-  min-width: 0;
-  padding: var(--space-4) 0;
-  border-bottom: 1px solid color-mix(
-    in srgb,
-    var(--ink-1) 14%,
-    transparent
-  );
-}
-
-.storage-metrics dt,
-.storage-object-state dt {
-  color: var(--ink-3);
-  font-size: .78rem;
-  font-weight: 700;
-}
-
-.storage-metrics dd,
-.storage-object-state dd {
-  min-height: 1.5rem;
-  margin: var(--space-1) 0 0;
-  overflow-wrap: anywhere;
-  font-size: 1.05rem;
-  font-weight: 700;
-}
-
-.storage-search-form {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.storage-search-form label {
-  font-weight: 600;
-}
-
-.storage-search-form > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-3);
-}
-
-.storage-search-form input {
-  min-width: 0;
-}
-
-.storage-results {
-  display: grid;
-  gap: 0;
-  margin: var(--space-4) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.storage-results li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-1) var(--space-4);
-  padding: var(--space-4) 0;
-  border-top: 1px solid color-mix(
-    in srgb,
-    var(--ink-1) 16%,
-    transparent
-  );
-}
-
-.storage-results span,
-.storage-results small {
-  overflow-wrap: anywhere;
-  color: var(--ink-3);
-}
-
-.storage-results code {
-  grid-column: 2;
-  grid-row: 1 / span 3;
-  max-width: 18rem;
-  overflow-wrap: anywhere;
-  font-size: .75rem;
-}
-
-/* The workspace danger zone's current impact: one tile per count. */
-.impact-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-  gap: var(--space-2);
-}
-
-.impact-grid div {
-  min-width: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--line-1);
-  border-radius: var(--radius-sm);
-  background: var(--surface-1);
-}
-
-.impact-grid dt {
-  overflow-wrap: anywhere;
-  color: var(--ink-3);
-  font-size: .78rem;
-  font-weight: 600;
-}
-
-.impact-grid dt::first-letter {
-  text-transform: uppercase;
-}
-
-.impact-grid dd {
-  margin: var(--space-1) 0 0;
-  font-size: 1.25rem;
-  font-weight: 700;
-}
-
-.members-page {
-  max-width: var(--application-width, 72rem);
-}
-
-.member-section h2 {
-  margin: 0;
-  font-size: 1.15rem;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-.invitation-form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: flex-end;
-}
-
-.invitation-form > label {
-  flex: 1 1 14rem;
-  min-width: 0;
-}
-
-.invitation-form > label:nth-of-type(2) {
-  flex: 1 1 9rem;
-}
-
-.invitation-form > button {
-  flex: none;
-}
-
-.invitation-form label {
-  display: grid;
-  gap: var(--space-2);
-  font-size: .82rem;
-  font-weight: 600;
-}
-
-.invitation-form input,
-.invitation-form select,
-.invitation-form button {
-  min-height: 2.75rem;
-  padding: var(--space-3) var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-1);
-}
-
-.invitation-form button {
-  border-color: var(--accent-solid);
-  color: var(--on-accent);
-  background: var(--accent-solid);
-  cursor: pointer;
-}
-
-.invitation-form button:disabled {
-  cursor: wait;
-  opacity: .65;
-}
-
-.inline-status,
-.list-state {
-  color: var(--ink-2);
-  line-height: 1.55;
-}
-
-.member-list {
-  display: grid;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.member-list li {
-  display: flex;
-  min-height: 56px;
-  padding: var(--space-3);
-  border: 1px solid var(--line-1);
-  border-radius: .75rem;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--surface-2);
-}
-
-.detail-settings {
-  max-width: var(--application-width, 64rem);
-}
-
-/*
- * The settings navigation already takes the page's side column, so the
- * personalization sections are a wrapping row of chips above the content,
- * never a third column.
- */
-.personalization-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
-  align-items: start;
-}
-
-.personalization-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.personalization-nav a {
-  display: inline-flex;
-  min-height: 2.5rem;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--line-1);
-  border-radius: var(--radius-pill);
-  align-items: center;
-  color: var(--ink-2);
-  background: var(--surface-1);
-  font-size: .875rem;
-  font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.personalization-nav a:hover {
-  color: var(--ink-1);
-  border-color: var(--line-2);
-}
-
-.personalization-nav a[aria-current="page"] {
-  border-color: var(--accent-solid);
-  color: var(--on-accent);
-  background: var(--accent-solid);
-}
-
-.personalization-content > :is(h2, p) {
-  margin-block: 0 var(--space-2);
-}
-
-.personalization-content,
-.personalization-row {
-  min-width: 0;
-}
-
-.personalization-create,
-.personalization-entry-form {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.personalization-create {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  margin: var(--space-5) 0;
-}
-
-.personalization-list {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  gap: var(--space-3);
-}
-
-.personalization-row {
-  padding: var(--space-4);
-  border: 1px solid var(--line-1);
-  border-radius: 0.9rem;
-  background: var(--surface-1);
-}
-
-.personalization-entry-form {
-  grid-template-columns: minmax(10rem, 1fr) 7rem;
-}
-
-.personalization-entry-form p,
-.personalization-actions {
-  grid-column: 1 / -1;
-}
-
-.personalization-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.personalization-actions button,
-.personalization-actions select,
-.personalization-create button {
-  min-height: 44px;
-}
-
-.settings-form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
-  max-width: 54rem;
-}
-
-.settings-form label {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-  align-content: start;
-  font-size: .82rem;
-  font-weight: 600;
-}
-
-.settings-form input,
-.settings-form select {
-  width: 100%;
-  min-width: 0;
-  min-height: 2.75rem;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-1);
-  font-size: .95rem;
-  font-weight: 500;
-}
-
-.settings-form select {
-  padding-right: var(--space-6);
-}
-
-/* A form's actions span its width and keep their natural size. */
-.settings-form > :is(button, a, .settings-form-actions) {
-  grid-column: 1 / -1;
-  justify-self: start;
-  align-self: start;
-}
-
-.settings-form .check-label {
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  align-self: end;
-  min-height: 2.75rem;
-}
-
-.settings-form .check-label input {
-  width: 1rem;
-  min-height: 1rem;
-}
-
-.settings-form > h2 {
-  grid-column: 1 / -1;
-  margin: 0;
-}
-
-.settings-form > .section-state {
-  grid-column: 1 / -1;
-  margin: 0;
-}
-
-.settings-form > .section-state:empty {
-  display: none;
-}
-
-.settings-form #settings-errors,
-.settings-form #settings-dirty,
-.settings-form #settings-status {
-  grid-column: 1 / -1;
-  margin: 0;
-}
-
-.settings-form #settings-errors {
-  padding: var(--space-3);
-  border: 1px solid var(--danger);
-  border-radius: .65rem;
-  color: var(--danger-strong);
-  background: var(--danger-soft);
-}
-
-.settings-form #settings-dirty[data-state="dirty"] {
-  color: var(--warning);
-  font-weight: 700;
-}
-
-.settings-form [aria-invalid="true"] {
-  border-color: var(--danger);
-}
-
-.settings-form [aria-invalid="true"]:not(:focus) {
-  outline: 2px solid color-mix(in srgb, var(--danger) 20%, transparent);
-}
-
-.account-lifecycle {
-  display: grid;
-  gap: var(--space-5);
-  max-width: 54rem;
-  margin-top: var(--space-6);
-  padding-top: var(--space-6);
-  border-top: 2px solid var(--danger);
-}
-
-.account-lifecycle dl {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
-}
-
-.account-lifecycle dl div,
-.lifecycle-form {
-  padding: var(--space-4);
-  border: 1px solid color-mix(in srgb, var(--ink-1) 18%, transparent);
-  border-radius: .5rem;
-  background: var(--surface-1);
-}
-
-.account-lifecycle dt {
-  color: var(--ink-3);
-  font-size: .82rem;
-  font-weight: 700;
-}
-
-.account-lifecycle dd {
-  margin: var(--space-1) 0 0;
-  font-size: 1.5rem;
-  font-weight: 700;
-}
-
-.lifecycle-form {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.lifecycle-form label {
-  display: grid;
-  gap: var(--space-2);
-  font-weight: 600;
-}
-
-.lifecycle-form input {
-  min-height: 2.75rem;
-  padding: var(--space-3) var(--space-3);
-  border: 1px solid var(--line-strong);
-  border-radius: .5rem;
-}
-
-.member-list li > span:first-child {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.member-list small {
-  color: var(--ink-3);
-}
-
-.role-badge {
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius-pill);
-  background: var(--positive-soft);
-  font-size: .75rem;
-  font-weight: 700;
-  text-transform: capitalize;
-}
-
-.member-controls {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-}
-
-.member-controls select {
-  min-height: 44px;
-  padding: var(--space-2);
-  border: 1px solid var(--line-strong);
-  border-radius: .6rem;
-  background: var(--surface-1);
-}
-
-.empty-search {
-  padding: var(--space-6);
-  border: 1px dashed var(--line-strong);
-  border-radius: .9rem;
-  text-align: center;
-}
-
-@media (max-width: 760px) {
-  .api-token-form,
-  .api-secret-control {
-    grid-template-columns: 1fr;
+@media (max-width: 900px) {
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .settings-page {
-    width: calc(100% - 1rem);
-    padding-top: var(--space-6);
-  }
-
-  .personalization-layout {
-    grid-template-columns: 1fr;
-    gap: var(--space-4);
-  }
-
-  .personalization-nav {
-    position: static;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .personalization-create,
-  .personalization-entry-form {
-    grid-template-columns: 1fr;
-  }
-
-  .personalization-entry-form p,
-  .personalization-actions {
-    grid-column: auto;
-  }
-
-  .settings-heading,
-  .settings-layout {
-    grid-template-columns: 1fr;
-    gap: var(--space-4);
-  }
-
-  .settings-local-nav {
-    position: static;
-    display: flex;
-    gap: var(--space-1);
-    padding: var(--space-2);
-    overflow-x: auto;
-  }
-
-  .settings-local-nav p {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-  }
-
-  .settings-local-nav a {
-    flex: none;
-  }
-
-  .settings-destination-nav {
+  .settings-nav {
     display: none;
   }
 
-  .settings-card-grid {
-    grid-template-columns: 1fr;
+  .settings-top {
+    display: inline-flex;
+    gap: .375rem;
+    min-height: 1.75rem;
+    margin-bottom: .5rem;
+    align-items: center;
+    color: var(--ink-2);
+    font-size: var(--text-small);
+    font-variation-settings: normal;
+    font-weight: 600;
+    letter-spacing: 0;
   }
 
-  .storage-metrics,
-  .storage-object-state {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .settings-top > .icon {
+    display: inline-block;
   }
 
-  .import-history li {
-    gap: var(--space-1);
-    align-items: flex-start;
-    flex-direction: column;
+  .settings-page > h1 {
+    font-size: var(--text-title);
+  }
+}
+
+@media (pointer: coarse) {
+  .settings-nav a {
+    min-height: 2.75rem;
+  }
+}
+
+/* ---- Data and developers: import, export, storage, connections, API ---- */
+
+/* One of a few, each with a line that says what it means. */
+.options > label {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  gap: .875rem;
+  padding: .75rem 0;
+  border-top: 1px solid var(--line-1);
+  align-items: start;
+  font-weight: 400;
+}
+
+.options > legend {
+  margin-bottom: .5rem;
+}
+
+.options .row-note,
+.scope-group .row-note {
+  display: block;
+}
+
+/* One area of everything a token may be allowed. */
+.scope-group > legend {
+  margin-bottom: .25rem;
+}
+
+.scope-group > label {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  gap: .875rem;
+  padding: .375rem 0;
+  align-items: start;
+  font-weight: 400;
+}
+
+/* Text to take along, and the button that copies it. */
+.copy-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+}
+
+.copy-field > input {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.copy-field + .folded {
+  margin-top: .5rem;
+}
+
+/* A secret stands apart until it is put away. */
+.shown-once {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem 1.25rem 1.25rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+}
+
+/* What most people never need to see, behind its name. */
+.folded > summary {
+  margin-left: -.375rem;
+}
+
+.folded[open] {
+  padding-bottom: .75rem;
+}
+
+.folded[open] > summary > .icon {
+  transform: rotate(180deg);
+}
+
+.folded > pre {
+  margin: .25rem 0 .625rem;
+  padding: .75rem .875rem;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* A file is chosen with a press anywhere on the area, or dropped on it: its
+   field lies over all of it, unseen. */
+.file-drop {
+  position: relative;
+  display: grid;
+  gap: .375rem;
+  min-height: 12rem;
+  padding: 1.5rem;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius-lg);
+  justify-items: center;
+  place-content: center;
+  text-align: center;
+}
+
+.file-drop:is(:hover, [data-over]) {
+  border-color: var(--ink-1);
+  background: var(--surface-2);
+}
+
+.file-drop:has(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.file-drop > .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--ink-3);
+}
+
+.file-drop > .hint {
+  max-width: 24rem;
+  text-wrap: balance;
+}
+
+.file-drop > input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* What a file brings: which part of it, then what is in that part. */
+.import-parts > div {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: .25rem .875rem;
+  padding: .75rem 0;
+  border-top: 1px solid var(--line-1);
+}
+
+.import-parts dt {
+  color: var(--ink-1);
+  font-weight: 600;
+}
+
+.import-parts dd {
+  grid-column: 2;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+/* A line that asks something: what about, and the answer at its end. */
+.import-rows > li > select {
+  flex: none;
+  width: 13rem;
+}
+
+@media (max-width: 700px) {
+  .import-parts > div {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .import-choice > select {
-    max-width: none;
+  .import-parts dd {
+    grid-column: 1;
   }
 
-  .import-form > button,
-  .import-action {
-    justify-self: stretch;
+  .import-rows > li > select {
+    width: 9.5rem;
+  }
+}
+
+/* What is typed is ink; the field's own grey is for its icon and hint. */
+.settings-page .search-field > input {
+  color: var(--ink-1);
+}
+
+/* ---- Forms and what stands at the end of a page (helper B) ---- */
+
+.settings-field {
+  display: grid;
+  gap: .375rem;
+  min-width: 0;
+  align-content: start;
+}
+
+.settings-field > legend {
+  margin-bottom: .375rem;
+}
+
+/* Fields that belong together, under a name of their own. */
+.settings-group {
+  display: grid;
+  gap: .875rem;
+  margin-top: 1.25rem;
+}
+
+.settings-group:first-child {
+  margin-top: 0;
+}
+
+.settings-group > h2 + .hint {
+  margin-top: -.5rem;
+}
+
+/* What follows a form and is not part of it. */
+.settings-after {
+  margin-top: 2.25rem;
+}
+
+.settings-page .row-link > b:has(+ .icon) {
+  flex: 1;
+}
+
+.settings-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: 2.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line-1);
+}
+
+/* Under a list its line is the list's last one. */
+.rows + .settings-end {
+  margin-top: 0;
+}
+
+.settings-end > .problem {
+  flex-basis: 100%;
+}
+
+/* A page below another one has its own way back; one is enough. */
+@media (max-width: 900px) {
+  .page:has(.settings-page > .crumb) > .settings-top {
+    display: none;
+  }
+}
+
+/* ---- Lists and labels (helper B) ---- */
+
+.list-chips {
+  margin-bottom: 1.375rem;
+}
+
+/* A list of short names stands closer together than other rows. */
+.list-rows > li {
+  gap: .75rem;
+  min-height: 3.125rem;
+  padding: .25rem 0;
+}
+
+.list-grip {
+  display: grid;
+  flex: none;
+  width: 1.375rem;
+  min-height: var(--control);
+  color: var(--ink-3);
+  cursor: grab;
+  place-items: center start;
+  touch-action: none;
+}
+
+/* While a row is dragged the others make room for it. */
+.list-rows[data-dragging] > li {
+  transition: transform .15s;
+}
+
+.list-rows > li[data-dragged] {
+  position: relative;
+  z-index: 1;
+  border-radius: var(--radius);
+  background: var(--surface-page);
+  box-shadow: var(--shadow);
+  transition: none;
+}
+
+.list-rows > li[data-dragged] > .list-grip {
+  cursor: grabbing;
+}
+
+/* The last line adds one. */
+.list-add {
+  display: flex;
+  gap: .75rem;
+  width: 100%;
+  min-height: 3.125rem;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line-1);
+  align-items: center;
+  color: var(--ink-3);
+  background: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.list-add:hover {
+  color: var(--ink-1);
+}
+
+.list-add > .icon {
+  margin-right: .25rem;
+}
+
+.list-new {
+  display: flex;
+  padding: .25rem 0;
+  border-top: 1px solid var(--line-1);
+}
+
+/* Fields stand where the names do, and a row that is edited is not dragged. */
+.list-rows:has(.list-grip) + .list-new {
+  padding-left: 2.125rem;
+}
+
+.list-grip:has(+ .list-form) {
+  visibility: hidden;
+}
+
+/* The fields in place of a line, with their buttons beside them. */
+.list-form {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: .5rem .75rem;
+  min-width: 0;
+  align-items: flex-end;
+}
+
+.list-form:has(> :is(.hint, .field-problem)) {
+  padding-bottom: .5rem;
+}
+
+.list-form > label {
+  flex: 1 1 11rem;
+}
+
+.list-form > :is(.hint, .field-problem) {
+  flex-basis: 100%;
+}
+
+@media (max-width: 700px) {
+  .list-form {
+    padding: .25rem 0 .625rem;
   }
 
-  .storage-search-form > div,
-  .storage-results li {
-    grid-template-columns: 1fr;
+  .list-form > .form-actions {
+    order: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .list-grip {
+    position: relative;
   }
 
-  .storage-results code {
-    grid-column: auto;
-    grid-row: auto;
+  .list-grip::after {
+    position: absolute;
+    inset: 0 -.6875rem;
+    content: "";
   }
+}
 
-  .invitation-form {
-    grid-template-columns: 1fr;
-  }
+/* What goes and what stays when something is given up. */
+.settings-fate {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr);
+  gap: .375rem .875rem;
+  margin: .25rem 0 1.125rem;
+}
 
-  .settings-form {
-    grid-template-columns: 1fr;
-  }
+.settings-fate > dt {
+  color: var(--ink-2);
+  font-weight: 600;
+}
 
-  .invitation-form button {
-    width: 100%;
-    min-height: 44px;
-    justify-self: stretch;
-  }
-
-  .managed-list li,
-  .member-controls {
-    align-items: stretch;
-    flex-direction: column;
-  }
+.settings-fate > dd {
+  margin: 0;
+  text-wrap: pretty;
 }

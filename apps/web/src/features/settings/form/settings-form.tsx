@@ -1,335 +1,244 @@
 /**
- * One loaded settings form as an island (GAP-033), shared by the profile,
- * the preferences, and the workspace's general settings.
+ * Settings that are read, changed, and saved together: the profile, the
+ * preferences, and a workspace's general settings.
  *
- * The form is drawn disabled while the session and its values load, then
- * becomes editable. It keeps the browser's own validation: a submission the
- * browser refuses, or one whose fields the server refuses, marks each field,
- * shows the error summary, and moves focus to the first refused field. It
- * tracks unsaved changes against what was last loaded or saved, and guards
- * leaving the page and switching workspaces while they stand.
- *
- * One read slot resolves the session and loads the values; a save holds the
- * submit control until it settles.
+ * The browser validates the form. A field it or the server refuses is marked
+ * and gets the focus, and what was typed always stays. While something is not
+ * saved, leaving the page or switching the workspace asks first.
  */
 
 import {
   type ReactNode,
   type SyntheticEvent,
-  useEffect,
-  useEffectEvent,
   useLayoutEffect,
-  useReducer,
   useRef,
+  useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type {
   ApiResult,
   ProblemDetails,
 } from "../../../../../../packages/contracts/generated/auth-client.ts";
-import { buttonVariants, cardVariants } from "@/components/ui/variants.ts";
-import {
-  mountIsland,
-  settle,
-  useLatestRequest,
-} from "../../../islands/core/index.ts";
+import { Button } from "@/components/ui/button.tsx";
+import { Failed, Loading } from "@/components/ui/states.tsx";
+import { settle, useApi } from "../../../islands/core/index.ts";
 import { resolveSettingsContext } from "../shared/context.ts";
-import { useUnsavedGuard } from "../shared/hooks.ts";
-import {
-  dirtyLine,
-  initialSettingsForm,
-  REVIEW_FIELDS,
-  settingsFormReducer,
-  type SettingsFormState,
-} from "./settings-form.ts";
+import { useAddressedControl, useUnsavedGuard } from "../shared/hooks.ts";
 
-export const SESSION_UNCONFIRMED = "Your session could not be confirmed.";
 const DISCARD_ON_SWITCH =
   "You have unsaved changes in this workspace. Discard them and switch workspaces?";
+const UNSAVED = "Unsaved changes";
+const SAVED = "Saved";
 
-/** What a field renders from: its loaded value, its lock, and its error. */
+/** For a time zone the server does not know; it says so in its own terms. */
+export const NO_SUCH_ZONE =
+  "There is no such time zone. Choose one from the list.";
+
+type Errors = Readonly<Record<string, string>>;
+type Control = HTMLInputElement | HTMLSelectElement;
+
+/** What the fields are drawn from: the values as loaded, and what was refused. */
 export interface FieldsProps<V> {
-  readonly values: V | undefined;
-  readonly disabled: boolean;
-  readonly errors: Readonly<Record<string, string>>;
+  readonly errors: Errors;
+  readonly values: V;
 }
 
 export interface SettingsFormProps<V> {
-  readonly id: string;
-  readonly loading: string;
-  readonly load: (workspaceId: string) => Promise<ApiResult<V>>;
-  readonly loadFailed: (problem: ProblemDetails | undefined) => string;
+  /** Better words than the server's for what it refused, by the field's name. */
+  readonly explain?: (problem: ProblemDetails) => Errors;
   readonly fields: (props: FieldsProps<V>) => ReactNode;
-  readonly save: (
-    form: HTMLFormElement,
-    workspaceId: string,
-  ) => Promise<ApiResult<unknown>>;
-  readonly saving: string;
-  readonly saved: string;
-  readonly saveFailed: string;
-  /** Whether a refused save's field errors are shown beside their fields. */
-  readonly fieldErrors?: boolean;
-  /** Runs after a save lands, with the form and what the server answered. */
+  /** How many lines stand in for the fields while they load. */
+  readonly lines?: number;
+  readonly load: (workspaceId: string) => Promise<ApiResult<V>>;
+  /** Says what could not be shown. */
+  readonly loadFailed: string;
+  /** Runs once a save landed, with the form and what the server answered. */
   readonly onSaved?: (
     form: HTMLFormElement,
     value: unknown,
     workspaceId: string,
   ) => void;
-  readonly onSettled?: (() => void) | undefined;
+  readonly save: (
+    form: HTMLFormElement,
+    workspaceId: string,
+  ) => Promise<ApiResult<unknown>>;
+  /** Says what was not saved, when the server gives no reason. */
+  readonly saveFailed: string;
 }
 
-/** A form's entries, as the dirty check compares them. */
-export function formSnapshot(form: HTMLFormElement): string {
-  return JSON.stringify(Array.from(new FormData(form).entries()));
-}
-
-function namedControls(
-  form: HTMLFormElement,
-): (HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement)[] {
-  return Array.from(form.elements).filter((
-    control,
-  ): control is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement =>
-    (control instanceof HTMLInputElement ||
-      control instanceof HTMLSelectElement ||
-      control instanceof HTMLTextAreaElement) && Boolean(control.name)
-  );
+interface Loaded<V> {
+  readonly values: V;
+  readonly workspaceId: string;
 }
 
 export function SettingsForm<V>(props: SettingsFormProps<V>) {
-  const [state, dispatch] = useReducer(
-    settingsFormReducer<V>,
-    props.loading,
-    initialSettingsForm<V>,
-  );
-  const request = useLatestRequest();
+  // The first `load` stays the one: a new function would be a new request.
+  const [read] = useState(() => async (): Promise<ApiResult<Loaded<V>>> => {
+    const context = await resolveSettingsContext();
+    if (!context) throw new Error("No session answered.");
+    const { workspaceId } = context;
+    const loaded = await props.load(workspaceId);
+    return loaded.ok
+      ? { ok: true, value: { values: loaded.value, workspaceId } }
+      : loaded;
+  });
+  const loaded = useApi(read);
+  if (loaded.status === "loading") return <Loading lines={props.lines ?? 6} />;
+  if (!loaded.data) {
+    return <Failed onRetry={loaded.reload}>{props.loadFailed}</Failed>;
+  }
+  return <LoadedForm {...props} loaded={loaded.data} />;
+}
+
+/** The entries as the server has them, or would get them. */
+function snapshot(form: HTMLFormElement): string {
+  return JSON.stringify(Array.from(new FormData(form).entries()));
+}
+
+function named(target: EventTarget): target is Control {
+  return (target instanceof HTMLInputElement ||
+    target instanceof HTMLSelectElement) && target.name !== "";
+}
+
+function LoadedForm<V>(
+  props: SettingsFormProps<V> & { readonly loaded: Loaded<V> },
+) {
+  const { values, workspaceId } = props.loaded;
   const form = useRef<HTMLFormElement>(null);
-  const baseline = useRef("");
-  // What the dirty line last said, read by the guards as soon as an edit
-  // lands, before the edit's render.
-  const dirtyNow = useRef(false);
-  const workspace = useRef<string | undefined>(undefined);
-  const settled = useRef(props.onSettled);
+  const saved = useRef("");
+  const [errors, setErrors] = useState<Errors>({});
+  const [note, setNote] = useState("");
+  const [problem, setProblem] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const start = async () => {
-    const answer = await request(async () => {
-      const context = await resolveSettingsContext();
-      if (!context) return { ok: true, value: undefined };
-      workspace.current = context.workspaceId;
-      const loaded = await props.load(context.workspaceId);
-      return loaded.ok ? { ok: true, value: { value: loaded.value } } : loaded;
-    });
-    if (!answer) return;
-    if (answer.status === "ready" && !answer.data) {
-      dispatch({ message: SESSION_UNCONFIRMED, type: "unavailable" });
-    } else if (answer.status === "ready") {
-      dispatch({ type: "loaded", values: answer.data!.value });
-    } else {
-      dispatch({
-        message: props.loadFailed(answer.problem),
-        type: "unavailable",
-      });
-    }
-  };
-  const first = useEffectEvent(() => start());
-  useEffect(() => {
-    void first().finally(() => {
-      settled.current?.();
-      settled.current = undefined;
-    });
+  useLayoutEffect(() => {
+    saved.current = snapshot(form.current!);
   }, []);
+  useAddressedControl(true);
 
-  // The fields restart from each load; that is the baseline edits differ from.
-  useLayoutEffect(() => {
-    if (form.current && state.generation > 0) {
-      baseline.current = formSnapshot(form.current);
-    }
-  }, [state.generation]);
-
-  // A server refusal is the field's custom validity, so the browser refuses
-  // the next submission of it too; `aria-invalid` follows every refusal.
-  useLayoutEffect(() => {
-    if (!form.current) return;
-    for (const control of namedControls(form.current)) {
-      if (
-        control instanceof HTMLInputElement ||
-        control instanceof HTMLSelectElement
-      ) {
-        control.setCustomValidity(state.errors[control.name] ?? "");
-      }
-      if (state.invalid.includes(control.name)) {
-        control.setAttribute("aria-invalid", "true");
-      } else control.removeAttribute("aria-invalid");
-    }
-  }, [state.errors, state.invalid]);
-
-  useLayoutEffect(() => {
-    if (state.validation === 0 || !form.current) return;
-    namedControls(form.current).find((control) => !control.validity.valid)
-      ?.focus();
-  }, [state.validation]);
-
+  const dirty = () =>
+    form.current !== null && snapshot(form.current) !== saved.current;
   useUnsavedGuard({
     confirmMessage: DISCARD_ON_SWITCH,
-    dirty: () => dirtyNow.current,
+    dirty,
     onDiscard: () => {
-      if (form.current) baseline.current = formSnapshot(form.current);
-      dirtyNow.current = false;
-      dispatch({ type: "discarded" });
+      saved.current = snapshot(form.current!);
+      setNote("");
     },
   });
 
-  const edited = () => {
-    if (state.phase !== "ready" || !form.current) return;
-    const dirty = formSnapshot(form.current) !== baseline.current;
-    dirtyNow.current = dirty;
-    if (dirty !== state.dirty || state.dirtyNote) {
-      dispatch({ dirty, type: "edited" });
+  const edited = (event: SyntheticEvent<HTMLFormElement>) => {
+    const control = event.target;
+    if (named(control)) {
+      control.setCustomValidity("");
+      if (control.validity.valid) control.removeAttribute("aria-invalid");
+      if (control.name in errors) {
+        const { [control.name]: _fixed, ...rest } = errors;
+        setErrors(rest);
+      }
     }
+    setNote(dirty() ? UNSAVED : "");
   };
 
-  const input = (event: SyntheticEvent<HTMLFormElement>) => {
-    const control = event.target as HTMLInputElement | HTMLSelectElement;
-    if (control.name) {
-      control.setCustomValidity?.("");
-      dispatch({
-        name: control.name,
-        type: "input",
-        valid: control.validity?.valid ?? true,
-      });
+  /** Marks the fields the server refused; the browser holds them until edited. */
+  const refuse = (element: HTMLFormElement, refused: Errors) => {
+    const controls = Array.from(element.elements).filter(named).filter((
+      { name },
+    ) => name in refused);
+    flushSync(() =>
+      setErrors(Object.fromEntries(
+        controls.map(({ name }) => [name, refused[name]!]),
+      ))
+    );
+    for (const control of controls) {
+      control.setCustomValidity(refused[control.name]!);
+      control.setAttribute("aria-invalid", "true");
     }
-    edited();
+    controls[0]?.focus();
+    return controls.length > 0;
   };
 
   const submit = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
     const element = event.currentTarget;
-    const workspaceId = workspace.current!;
-    if (state.phase !== "ready" || state.saving) return;
-    if (!element.checkValidity()) return;
-    dispatch({ message: props.saving, type: "saving" });
+    if (saving) return;
+    const sent = snapshot(element);
+    setProblem("");
+    setSaving(true);
     const answer = await settle(() => props.save(element, workspaceId));
+    setSaving(false);
     if (answer.status === "ready") {
-      baseline.current = formSnapshot(element);
-      dirtyNow.current = false;
-      dispatch({ message: props.saved, type: "saved" });
+      saved.current = sent;
+      setNote(dirty() ? UNSAVED : SAVED);
       props.onSaved?.(element, answer.data, workspaceId);
       return;
     }
-    const problem = answer.problem;
-    const inputs = new Set(
-      namedControls(element).filter((control) =>
-        control instanceof HTMLInputElement ||
-        control instanceof HTMLSelectElement
-      ).map((control) => control.name),
-    );
-    const errors = props.fieldErrors && problem?.status === 400
-      ? Object.fromEntries(
-        Object.entries(problem.errors ?? {}).filter(([name]) =>
-          inputs.has(name)
-        ),
-      )
-      : {};
-    dispatch({
-      errors,
-      message: problem?.detail ?? props.saveFailed,
-      type: "refused",
-    });
+    const { problem } = answer;
+    if (
+      !problem ||
+      !refuse(element, { ...problem.errors, ...props.explain?.(problem) })
+    ) setProblem(problem?.detail ?? props.saveFailed);
   };
 
-  const ready = state.phase === "ready";
-  const dirty = dirtyLine(state as SettingsFormState<unknown>);
   return (
     <form
-      className={cardVariants({ className: "settings-form" })}
-      {...(ready ? { "data-dirty": String(state.dirty) } : {})}
-      id={props.id}
+      className="form"
       method="post"
-      onChange={edited}
-      onInput={input}
-      onInvalidCapture={(event) => {
-        const name = (event.target as HTMLInputElement).name;
-        if (name) dispatch({ name, type: "invalid" });
-      }}
+      onInput={edited}
+      onInvalidCapture={(event) =>
+        (event.target as Element).setAttribute("aria-invalid", "true")}
       onSubmit={(event) => void submit(event)}
       ref={form}
     >
-      <p
-        className="form-error-summary"
-        hidden={!state.summary}
-        id="settings-errors"
-        role="alert"
-        tabIndex={-1}
-      >
-        {state.summary ? REVIEW_FIELDS : ""}
-      </p>
-      <FieldsSlot
-        key={state.generation}
-        render={() =>
-          props.fields({
-            disabled: !ready,
-            errors: state.errors,
-            values: state.values,
-          })}
-      />
-      <button
-        className={buttonVariants()}
-        disabled={!ready || state.saving}
-        type="submit"
-      >
-        Save changes
-      </button>
-      <p
-        aria-live="polite"
-        {...(dirty.state ? { "data-state": dirty.state } : {})}
-        id="settings-dirty"
-        role="status"
-      >
-        {dirty.text}
-      </p>
-      <p aria-live="polite" id="settings-status" role="status">
-        {state.status}
-      </p>
+      {props.fields({ errors, values })}
+      {problem ? <p className="problem" role="alert">{problem}</p> : null}
+      <div className="form-actions">
+        <Button
+          aria-busy={saving}
+          disabled={saving}
+          focusableWhenDisabled
+          type="submit"
+        >
+          Save
+        </Button>
+        <p className="quiet small" role="status">{note}</p>
+      </div>
     </form>
   );
 }
 
-/** The fields, remounted by their key whenever new values load. */
-function FieldsSlot(props: { readonly render: () => ReactNode }) {
-  return props.render();
-}
-
-/** The `<small>` beside a field that says what the server refused. */
-export function FieldError(
+/**
+ * One field: its name, the control, then what helps to fill it in, and what
+ * the server refused. The control takes `noted(id)`.
+ */
+export function Field(
   props: {
+    readonly children: ReactNode;
+    readonly error?: string | undefined;
+    readonly hint?: string | undefined;
     readonly id: string;
-    readonly name: string;
-    readonly errors: Readonly<Record<string, string>>;
+    readonly label: string;
   },
 ) {
   return (
-    <small data-field-error={props.name} id={props.id}>
-      {props.errors[props.name] ?? ""}
-    </small>
+    <div className="settings-field">
+      <label htmlFor={props.id}>{props.label}</label>
+      {props.children}
+      <p className="hint" hidden={!props.hint} id={`${props.id}-hint`}>
+        {props.hint}
+      </p>
+      <p
+        className="field-problem"
+        hidden={!props.error}
+        id={`${props.id}-problem`}
+      >
+        {props.error}
+      </p>
+    </div>
   );
 }
 
-/**
- * Mounts `element` over the settings form container `selector` finds and
- * resolves, once its first read has settled, with the function that
- * unmounts it.
- */
-export function mountSettingsSurface(
-  root: ParentNode,
-  selector: string,
-  name: string,
-  element: (onSettled: () => void) => ReactNode,
-): Promise<() => void> {
-  const container = root.querySelector<HTMLElement>(selector);
-  if (!container) return Promise.resolve(() => undefined);
-  return new Promise((resolve) => {
-    const unmount = mountIsland(
-      container,
-      name,
-      element(() => resolve(unmount)),
-    );
-  });
+/** Ties a control to its `Field`. */
+export function noted(id: string) {
+  return { "aria-describedby": `${id}-problem ${id}-hint`, id };
 }

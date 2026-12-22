@@ -1,61 +1,84 @@
 ---
+import { buttonVariants } from "../components/ui/variants.ts";
 import PublicLayout from "../layouts/PublicLayout.astro";
 export const prerender = true;
 ---
 
 <PublicLayout
   currentPath="/features"
-  description="See how Kinship will keep relationship context, thoughtful follow-through, and personal history together."
+  description="One page per person, the dates and promises that go with them, and a nudge when it has been a while."
   pageId="public.features"
-  title="Features — Kinship"
+  title="What it does — Kinship"
 >
-  <main id="main-content" tabindex="-1">
-    <section class="features-intro" aria-labelledby="features-heading">
-      <div>
-        <p class="eyebrow">Designed around people</p>
-        <h1 id="features-heading">Thoughtful tools for showing up.</h1>
-      </div>
-      <p class="availability-note">
-        <strong>Available as Kinship grows</strong>
-        These are the concrete capabilities we are building toward. The public
-        preview is live today; the private workspace is still in active
-        development.
-      </p>
-    </section>
-
-    <section class="feature-list" aria-label="Product capabilities">
-      <article>
-        <span class="feature-number" aria-hidden="true">01 · CONTEXT</span>
-        <h2>One home for each person</h2>
+  <main id="main-content" class="page" tabindex="-1">
+    <header class="page-head"><h1>What it does</h1></header>
+    <div class="facts">
+      <section>
+        <h2>One page per person</h2>
         <p>
-          Bring contact details, important dates, relationships, notes, and
-          shared history into one person-centered workspace.
+          How to reach them, where they live, their work, pets, and food, and
+          how you met.
         </p>
-      </article>
-      <article>
-        <span class="feature-number" aria-hidden="true">02 · FOLLOW-THROUGH</span>
-        <h2>Gentle, timely prompts</h2>
+      </section>
+      <section>
+        <h2>Who belongs to whom</h2>
         <p>
-          Keep promises visible with reminders, tasks, and stay-in-touch rhythms
-          that support care without turning people into a pipeline.
+          Families, friends, and colleagues, in the words you use for them.
         </p>
-      </article>
-      <article>
-        <span class="feature-number" aria-hidden="true">03 · HISTORY</span>
-        <h2>Meaningful moments in context</h2>
+      </section>
+      <section>
+        <h2>Dates you half know</h2>
+        <p>A birthday without its year, or only a rough age, is enough.</p>
+      </section>
+      <section>
+        <h2>Today</h2>
         <p>
-          See conversations, activities, notes, and life events in the place
-          where they make sense: alongside the person they concern.
+          What is late, what comes next, and who you haven’t talked to in a
+          while.
         </p>
-      </article>
-      <article>
-        <span class="feature-number" aria-hidden="true">04 · CONTROL</span>
-        <h2>Your private record, portable</h2>
+      </section>
+      <section>
+        <h2>Keeping in touch</h2>
         <p>
-          Kinship is designed for workspace isolation and clear data ownership,
-          with import and export paths planned as first-class capabilities.
+          Say how often you want to talk to someone, and Kinship tells you when
+          it is time.
         </p>
-      </article>
-    </section>
+      </section>
+      <section>
+        <h2>Tasks and reminders</h2>
+        <p>
+          What you promised, and by when. A reminder can repeat, and can come
+          by email.
+        </p>
+      </section>
+      <section>
+        <h2>What you did together</h2>
+        <p>
+          Notes, calls, messages, and visits, and the gifts, debts, documents,
+          and photos that go with them.
+        </p>
+      </section>
+      <section>
+        <h2>Alone or together</h2>
+        <p>
+          Keep a workspace to yourself, or invite your family into it. You can
+          have more than one.
+        </p>
+      </section>
+      <section>
+        <h2>Nothing locked in</h2>
+        <p>
+          Import from Monica, vCard, or CSV, sync with the contacts and
+          calendar on your phone, and export everything.
+        </p>
+      </section>
+    </div>
+    <p class="site-more">
+      <a class={buttonVariants()} href="/auth/sign-up" tabindex="0">Create account</a>
+      <span>
+        For programs there is an <a href="/docs/api" tabindex="0">API</a>, and a <a href="/docs/mcp" tabindex="0">guide</a> to
+        connecting your assistant.
+      </span>
+    </p>
   </main>
 </PublicLayout>

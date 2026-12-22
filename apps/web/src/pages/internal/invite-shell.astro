@@ -1,24 +1,20 @@
 ---
+import { buttonVariants } from "../../components/ui/variants.ts";
 import AuthLayout from "../../layouts/AuthLayout.astro";
 // ADR 0007: one static shell for every `/invite/:token`; the gateway serves
 // it `private, no-store`, and the token is read and scrubbed in the browser.
 ---
 
-<AuthLayout description="Review and accept a single-use Kinship workspace invitation." pageId="invitation.accept" title="Workspace invitation — Kinship">
-  <main id="main-content" class="transition-main" tabindex="-1">
-    <section class="transition-card invitation-card" aria-labelledby="invitation-heading">
-      <p class="eyebrow">Workspace invitation</p>
-      <h1 id="invitation-heading">Checking your invitation…</h1>
-      <div id="invitation-detail" role="status" aria-live="polite">
-        <p>Confirming that this single-use link is still available.</p>
-      </div>
-      <div id="invitation-actions" class="invitation-actions" hidden>
-        <button id="accept-invitation" type="button">Accept invitation</button>
-        <a id="invitation-sign-in" class="button-link secondary-link" href="/auth/sign-in">Sign in as the invited person</a>
-        <a id="invitation-register" href="/auth/sign-up">Create an account, then return to this link</a>
-      </div>
-      <template id="invitation-open-template"><a class="button-link" href="/app">Open workspace</a></template>
-    </section>
+<AuthLayout description="Accept an invitation to share an address book in Kinship." pageId="invitation.accept" title="Your invitation — Kinship">
+  <main id="main-content" tabindex="-1">
+    <h1 id="invitation-heading">Your invitation</h1>
+    <div id="invitation-detail" class="sign-detail" role="status" aria-live="polite">One moment…</div>
+    <div id="invitation-actions" class="sign-steps" hidden>
+      <button id="accept-invitation" class={buttonVariants()} type="button">Accept invitation</button>
+      <a id="invitation-sign-in" class={buttonVariants()} href="/auth/sign-in" tabindex="0">Sign in</a>
+      <p id="invitation-new" class="sign-other">New here? <a href="/auth/sign-up" tabindex="0">Create an account</a></p>
+    </div>
+    <template id="invitation-open-template"><a class={buttonVariants()} href="/app" tabindex="0">Open Kinship</a></template>
   </main>
 </AuthLayout>
 

@@ -1,10 +1,11 @@
 # Redesign Proposal
 
-Status: **proposed on 2026-12-21, waiting for a decision.** The application does
-not follow it yet. Until it is approved, the accepted contracts in this
-directory stay in force.
+Status: **approved on 2026-12-21 and built**, in look A with all ten concepts.
+[`design-system.md`](../design-system.md) and the contracts beside it say how
+the application works now. This page is kept as it was proposed, for the
+reasons; the pictures marked "now" show the application before it.
 
-There are two things to decide:
+There were two things to decide:
 
 1. **One look** for the whole application: A, B or C. A is recommended.
 2. **Which of the ten concepts** to build. Each works under any look and can be

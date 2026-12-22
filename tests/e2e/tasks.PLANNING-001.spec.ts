@@ -1,20 +1,17 @@
 import { expect, test } from "./support/test.ts";
-import { settlePersonWorkspace } from "./support/navigation.ts";
-import { registerVerified } from "./support/api.ts";
+import { createPerson, registerVerified } from "./support/api.ts";
 import { origin } from "./support/env.ts";
 import { bareToken } from "./support/mail.ts";
 import { expectAccessible } from "./support/page-checks.ts";
-import { openPersonMenu } from "./support/profile.ts";
+import { answerQuestion } from "./support/questions.ts";
 import { signIn } from "./support/sign-in.ts";
-import { saveNewPerson } from "./support/directory.ts";
 
 test(
-  "[PLANNING-001] creates, changes, completes, and reopens person and workspace tasks",
+  "[PLANNING-001] adds, changes, finishes, drops, and reopens tasks, for someone and for nobody",
   {
     annotation: { type: "flow", description: "PLANNING-001" },
   },
   async ({ browserName, page, request }) => {
-    test.setTimeout(300_000);
     page.setDefaultTimeout(10_000);
     const email = `tasks-${browserName}-${Date.now()}@example.test`;
     await registerVerified(request, {
@@ -24,118 +21,113 @@ test(
       workspaceName: "Task circle",
     }, bareToken);
     await signIn(page, email);
-    const profilePath = await saveNewPerson(page, "Ada", "Lovelace");
-
-    await settlePersonWorkspace(page);
-    await page.goto(`${profilePath}?section=tasks`);
-    const taskSection = page.locator("#profile-section-tasks");
-    await expect(taskSection).toHaveAttribute("data-section-state", "ready");
-    await expect(taskSection.getByText("No tasks in this view.")).toBeVisible();
-    await taskSection.getByRole("button", { name: "Add task" }).click();
-    const personForm = taskSection.locator("form");
-    await personForm.getByLabel("Title").fill("Call Ada");
-    const due = new Date();
-    due.setDate(due.getDate() + 2);
-    const localDue = new Date(due.getTime() - due.getTimezoneOffset() * 60_000)
-      .toISOString().slice(0, 16);
-    await personForm.getByLabel("Due time (optional)").fill(localDue);
-    await personForm.getByRole("button", { name: "Save task" }).click();
-    const personOpenTask = taskSection.locator("[data-task-open-list] li", {
-      hasText: "Call Ada",
+    const api = page.request;
+    const ada = await createPerson(api, {
+      familyName: "Lovelace",
+      givenName: "Ada",
     });
-    await expect(personOpenTask).toBeVisible();
 
-    await openPersonMenu(page);
-    await page.getByRole("button", { name: "Archive person" }).click();
-    await expect(page.getByText("Archived person · read-only")).toBeVisible();
-    await expect(taskSection.getByRole("button", { name: "Add task" }))
-      .toBeHidden();
-    await expect(personOpenTask).toContainText("archived");
-    await expect(personOpenTask.getByRole("button", { name: "Complete" }))
-      .toHaveCount(0);
-    await page.getByRole("button", { name: "Restore person" }).click();
-    await expect(page.getByText("Archived person · read-only")).toBeHidden();
+    const row = (title: string) =>
+      page.getByRole("listitem").filter({
+        has: page.getByRole("button", { exact: true, name: title }),
+      });
+    const dialog = page.getByRole("dialog");
+    const edit = (title: string) =>
+      page.getByRole("button", { exact: true, name: title }).click();
+    const done = page.getByRole("region", { name: "Done" });
 
-    await page.getByLabel("Primary navigation").getByRole("link", {
-      name: "Tasks",
-    }).click();
+    await page.getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "Tasks" }).click();
     await expect(page).toHaveURL(/\/app\/tasks$/);
-    const globalPersonTask = page.locator("[data-task-open-list] li", {
-      hasText: "Call Ada",
-    });
-    await expect(globalPersonTask).toContainText("Ada Lovelace");
-    await page.getByRole("button", { name: "Add task" }).click();
-    const globalForm = page.locator("[data-task-form]");
-    await globalForm.getByLabel("Title").fill("Review notes");
-    await globalForm.getByRole("button", { name: "Save task" }).click();
-    const workspaceTask = page.locator("[data-task-open-list] li", {
-      hasText: "Review notes",
-    });
-    await expect(workspaceTask).toContainText("Workspace task");
-    await workspaceTask.getByRole("button", { name: "Edit task" }).click();
-    await globalForm.getByLabel("Title").fill("Review shared notes");
-    await globalForm.getByRole("button", { name: "Save task" }).click();
-    await expect(
-      page.locator("[data-task-open-list] li", {
-        hasText: "Review shared notes",
-      }),
-    ).toBeVisible();
+    const field = page.getByRole("textbox", { name: "Add a task" });
+    await field.fill("Call Ada");
+    await page.getByRole("combobox", { exact: true, name: "Person" }).click();
+    await page.getByRole("option", { name: "Ada Lovelace" }).click();
+    await page.getByRole("button", { exact: true, name: "Due" }).click();
+    await page.getByRole("button", { exact: true, name: "Tomorrow" }).click();
+    await expect(field).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(row("Call Ada").getByRole("link", { name: "Ada Lovelace" }))
+      .toBeVisible();
+    await expect(field).toBeFocused();
+    await page.keyboard.type("Review notes");
+    await page.keyboard.press("Enter");
+    await expect(row("Review notes")).toBeVisible();
 
-    const taskId = await globalPersonTask.getAttribute("data-task-id");
-    expect(taskId).toBeTruthy();
-    await globalPersonTask.getByRole("button", { name: "Complete" }).click();
-    const completedTask = page.locator("[data-task-completed-list] li", {
-      hasText: "Call Ada",
-    });
-    await expect(completedTask).toBeVisible();
-    await completedTask.getByRole("button", { name: "Edit task" }).click();
-    await globalForm.getByLabel("Title").fill("Call Ada after completion");
-    await globalForm.getByRole("button", { name: "Save task" }).click();
-    const editedCompletedTask = page.locator(
-      "[data-task-completed-list] li",
-      { hasText: "Call Ada after completion" },
-    );
-    await expect(editedCompletedTask).toBeVisible();
-    await expect(
-      page.locator("[data-task-open-list] li", {
-        hasText: "Call Ada after completion",
-      }),
-    ).toHaveCount(0);
-    const repeated = await page.request.put(
-      `${origin}/api/v1/tasks/${taskId}/completion`,
-      {
-        data: { completed: true },
-        headers: { origin },
-      },
+    await edit("Review notes");
+    await dialog.getByLabel("What needs doing?").fill("Review shared notes");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(row("Review shared notes")).toBeVisible();
+    await expectAccessible(page);
+
+    // A finished task can still be changed, and stays finished.
+    await row("Call Ada").getByRole("checkbox").check();
+    await page.reload();
+    await expect(row("Review shared notes")).toBeVisible();
+    await expect(row("Call Ada")).toHaveCount(0);
+    await page.getByRole("button", { name: "Show done" }).click();
+    await expect(done.getByRole("button", { name: "Call Ada" })).toBeVisible();
+    await edit("Call Ada");
+    await dialog.getByLabel("What needs doing?").fill("Call Ada back");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(row("Call Ada back").getByRole("checkbox")).toBeChecked();
+    const { items: [finished] } = await (await api.get(
+      `${origin}/api/v1/tasks?status=completed`,
+    )).json() as { items: { id: string; title: string }[] };
+    expect(finished?.title).toBe("Call Ada back");
+    const repeated = await api.put(
+      `${origin}/api/v1/tasks/${finished!.id}/completion`,
+      { data: { completed: true }, headers: { origin } },
     );
     expect(repeated.status()).toBe(200);
-    expect((await repeated.json() as { status: string }).status).toBe(
-      "unchanged",
-    );
-    await editedCompletedTask.getByRole("button", { name: "Reopen" }).click();
-    const reopenedTask = page.locator("[data-task-open-list] li", {
-      hasText: "Call Ada after completion",
-    });
-    await expect(reopenedTask).toBeVisible();
-    await reopenedTask.getByRole("button", { name: "Edit task" }).click();
-    await globalForm.getByLabel("State").selectOption("cancelled");
-    await globalForm.getByRole("button", { name: "Save task" }).click();
-    const cancelledTask = page.locator("[data-task-cancelled-list] li", {
-      hasText: "Call Ada after completion",
-    });
-    await expect(cancelledTask).toBeVisible();
-    await cancelledTask.getByRole("button", { name: "Reopen" }).click();
-    await expect(reopenedTask).toBeVisible();
+    expect(await repeated.json()).toMatchObject({ status: "unchanged" });
+    await row("Call Ada back").getByRole("checkbox").uncheck();
+
+    await page.reload();
+    await edit("Call Ada back");
+    await dialog.getByRole("button", { name: "Won’t do" }).click();
+    await expect(row("Call Ada back").getByRole("checkbox")).toBeChecked();
+    await page.reload();
+    await expect(row("Review shared notes")).toBeVisible();
+    await expect(row("Call Ada back")).toHaveCount(0);
+    await page.getByRole("button", { name: "Show done" }).click();
+    await expect(done.getByRole("button", { name: "Call Ada back" }))
+      .toBeVisible();
+    await edit("Call Ada back");
+    await dialog.getByRole("button", { name: "Open again" }).click();
+    await expect(row("Call Ada back").getByRole("checkbox")).not.toBeChecked();
+
+    // While Ada is archived, what is for them can only be read.
+    const bulk = async (action: "archive" | "restore") =>
+      expect(
+        (await api.post(`${origin}/api/v1/people/bulk`, {
+          data: { action, personIds: [ada] },
+          headers: { origin },
+        })).status(),
+      ).toBe(200);
+    await bulk("archive");
+    await page.reload();
+    await expect(row("Call Ada back").getByRole("checkbox")).toBeDisabled();
+    await edit("Call Ada back");
+    await expect(dialog.getByRole("link", { name: "Ada Lovelace" }))
+      .toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Save" })).toHaveCount(0);
+    await bulk("restore");
 
     await page.goto("/app");
-    await expect(page.locator("#today-next-seven-list li", {
-      hasText: "Call Ada after completion",
-    }))
-      .toBeVisible();
-    await expect(
-      page.locator(".attention-groups li", { hasText: "Review shared notes" }),
-    ).toHaveCount(0);
+    await expect(page.getByText("Call Ada back")).toBeVisible();
+    await expect(page.getByText("Review shared notes")).toHaveCount(0);
 
-    await expectAccessible(page);
+    await page.goto("/app/tasks");
+    await edit("Review shared notes");
+    await dialog.getByRole("button", { name: "Delete task" }).click();
+    await answerQuestion(page, "Delete task");
+    await expect(row("Review shared notes")).toHaveCount(0);
+    await page.reload();
+    await expect(row("Call Ada back")).toBeVisible();
+    await expect(row("Review shared notes")).toHaveCount(0);
+
+    await page.goto(`/app/people/${ada}`);
+    await expect(page.getByText("Call Ada back")).toBeVisible();
   },
 );

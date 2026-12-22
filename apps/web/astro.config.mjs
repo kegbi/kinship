@@ -8,9 +8,9 @@ import { modulePreload } from "./src/lib/module-preload.ts";
 
 /**
  * React's development preamble on every page (GAP-027). Astro adds it only
- * before an Astro `client:*` island hydrates, but the people palette and the
- * gifts island mount from page scripts (`mountIsland`), and in `astro dev`
- * every React module refuses to run without it. The build is unaffected.
+ * before an Astro `client:*` island hydrates, but every island here mounts
+ * from a page script (`mountIsland`), and in `astro dev` a React module
+ * refuses to run without it. The build is unaffected.
  */
 const reactRefreshPreamble = {
   name: "kinship-react-refresh-preamble",
@@ -62,25 +62,7 @@ export default defineConfig({
     reactRefreshPreamble,
     selfContainedServer,
     // Each built page preloads its scripts' static import closure (FER-02).
-    // The person shell also preloads the islands it mounts as soon as the
-    // person resolves — the hero, the rail summary, and the profile fact
-    // sections the rail loads (features/person/section-mounts.ts) — so their
-    // chunks do not wait for the profile read.
-    modulePreload({
-      extraEntries: {
-        "internal/person-profile-shell/index.html": [
-          "src/islands/person-hero/mount.tsx",
-          "src/islands/person-rail/mount.tsx",
-          "src/features/person/facts/contact-methods.tsx",
-          "src/features/person/facts/addresses.tsx",
-          "src/features/person/facts/work.tsx",
-          "src/features/person/facts/pets.tsx",
-          "src/features/person/facts/food.tsx",
-          "src/features/person/facts/first-meeting.tsx",
-          "src/features/person/facts/tags.tsx",
-        ],
-      },
-    }),
+    modulePreload(),
   ],
   build: {
     // The gateway's CSP allows styles only from the origin (AUD-G3), so a
@@ -108,20 +90,18 @@ export default defineConfig({
       // and loses its whole script (the preferences page's theme stayed
       // "Loading…"). Naming them here bundles them once, up front.
       include: [
+        "@base-ui/react/alert-dialog",
         "@base-ui/react/autocomplete",
         "@base-ui/react/avatar",
         "@base-ui/react/button",
         "@base-ui/react/combobox",
         "@base-ui/react/dialog",
-        "@base-ui/react/input",
-        "@base-ui/react/merge-props",
+        "@base-ui/react/menu",
         "@base-ui/react/popover",
-        "@base-ui/react/use-render",
         "@hookform/resolvers/zod",
         "class-variance-authority",
         "clsx",
         "cmdk",
-        "lucide-react",
         "react-dom/client",
         "react-hook-form",
         "tailwind-merge",

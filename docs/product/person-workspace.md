@@ -13,49 +13,43 @@ own.
 A relationship manager is used one person at a time. Everything whose meaning
 depends on the current person stays on that person's screen.
 
-The profile header combines:
+The header says who they are and how things stand:
 
-- avatar, display name, nickname, favorite state, and self-contact state;
-- work title and company;
-- birthday and age (the age is shown whenever the birth year is known, "Age
-  about N" when the year is approximate, and omitted for an unknown year or a
-  recorded date of death; a missing month or day also gives "Age about N"; the
-  stored `is_age_based` flag is kept for import compatibility and no longer
-  drives display) or deceased state;
-- last shared activity and last call;
-- short description;
-- stay-in-touch cadence;
-- tags and the main edit action.
+- portrait, display name, nickname, star, and whether it is the member;
+- the short description;
+- when they last spoke, how often they mean to, and by when;
+- **Log contact**, and a menu for everything else: name and picture, rhythm,
+  merge, vCard, history of changes, archive, delete.
 
-The profile facts combine:
+Beside the main column stand the facts, one line each:
 
-- relationships grouped as romantic, family, friend, and work relationships;
-- pets;
-- contact methods;
-- addresses;
-- how and when the people met, including who introduced them;
-- work history;
-- food preferences;
-- archive, delete, vCard export, and audit-history actions.
+- what is good to know: food and the pinned notes;
+- contact methods and addresses;
+- family and friends, partner and family first, then friends, then work;
+- important dates with the age (shown whenever the birth year is known, "about
+  N" when the year is approximate or a month or day is missing, and omitted for
+  an unknown year or a recorded date of death; the stored `is_age_based` flag is
+  kept for import compatibility and does not drive display);
+- work, how and when you met and through whom, pets;
+- files and photos;
+- tags.
 
-The main profile content combines configurable sections:
+A fact without anything in it is not shown. **Add a detail** lists everything
+that can be added.
 
-- life events;
-- notes;
-- conversations and their messages;
-- calls and emotions;
-- activities, participants, and emotions;
-- reminders;
-- tasks;
-- gifts;
-- debts;
-- documents;
-- photos.
+The main column holds what changes:
+
+- **Coming up**: tasks, reminders, and dates, by day;
+- **History**: a field to write down what happened, and under it notes, calls,
+  messages, meetings, and life events in one list, filtered to one kind when
+  asked;
+- **Gifts and money**: gift ideas, gifts, and debts, with what is owed in all.
 
 These are sections of one person's workspace, not tabs that hide unrelated
-datasets from each other. A member's view preference is kept in
-`member_preferences.ui_state`, and section visibility for a workspace is kept in
-`workspace_profile_modules`.
+datasets from each other. Section visibility for a workspace is kept in
+`workspace_profile_modules`. Every `?section=` address leads to the section's
+place; one for notes, calls, conversations, or activities opens the history
+filtered to it.
 
 ## What Deserves A Separate Surface
 
@@ -69,9 +63,8 @@ profile:
 - import/export and other long-running jobs;
 - workspace personalization, members, security, API, DAV, storage, and billing.
 
-A focused edit or create form does not need a page. A dialog, drawer, expandable
-editor, or deep-linked section implements a local person action while preserving
-one canonical profile route.
+A focused edit or create form does not need a page. A dialog implements a local
+person action while preserving one canonical profile route.
 
 ## Accepted Rule
 

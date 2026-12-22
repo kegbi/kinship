@@ -1,0 +1,94 @@
+/* The history of a workspace or of one person: a line of filters, then days. */
+
+.history-filters {
+  margin-bottom: 1.25rem;
+}
+
+/* As wide as the words chosen, not as the longest there are. */
+.history-filters > select {
+  field-sizing: content;
+}
+
+.history-filters .choice-name {
+  max-width: 12rem;
+}
+
+/* On a phone a select has larger text, and the choices beside it match. */
+@media (max-width: 700px) {
+  .history-filters > .chip {
+    font-size: 1rem;
+  }
+}
+
+/* The arrow a select has. */
+.history-filters > .chip > .icon {
+  width: 1rem;
+  height: 1rem;
+  color: var(--ink-3);
+}
+
+.history-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin-bottom: 1.25rem;
+}
+
+.history-days > label {
+  flex: 1 1 8.5rem;
+  max-width: 11rem;
+}
+
+/* A day of another year needs a little more room; its lines are closer. */
+@media (min-width: 701px) {
+  .history-list .day {
+    grid-template-columns: 6.75rem minmax(0, 1fr);
+  }
+
+  .history-list .day > h3 {
+    padding-top: .5625rem;
+  }
+}
+
+/* Everything that happened, not a few things to do: a line each, kept close,
+   and its icon and time stay at its first line. */
+.history-list .item {
+  min-height: 0;
+  padding: .5625rem 0;
+  align-items: first baseline;
+}
+
+.history-list .item > .icon {
+  align-self: start;
+  margin-top: .125rem;
+}
+
+.history-list .item a,
+.history-list .item b {
+  font-weight: 600;
+}
+
+.history-list .item a:not(:hover) {
+  text-decoration: none;
+}
+
+.history-list details {
+  margin-left: -.375rem;
+}
+
+.history-list details > .row-note {
+  padding-left: .375rem;
+}
+
+.history-list details[open] > summary > .icon {
+  transform: rotate(180deg);
+}
+
+.history-list + .load-more,
+.history-list + .problem {
+  margin-top: 1rem;
+}
+
+.problem + .load-more {
+  margin-top: .75rem;
+}

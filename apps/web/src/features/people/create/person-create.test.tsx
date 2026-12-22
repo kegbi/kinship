@@ -1,365 +1,225 @@
 // @vitest-environment happy-dom
 
-import { act, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoAxeViolations } from "../../../testing/a11y.ts";
 import {
+  type ApiRequest,
+  type ApiRoutes,
   deferred,
   jsonResponse,
   problemResponse,
   stubApi,
+  unreachable,
 } from "../../../testing/api.ts";
-import { ids, workspaceSession } from "../../../testing/fixtures.ts";
+import { ids, revision, workspaceSession } from "../../../testing/fixtures.ts";
 import { adoptMount, drawShell, element } from "../../../testing/render.tsx";
 import { mountPeopleCreate } from "./person-create.tsx";
 
-const { person: personId, workspace: workspaceId } = ids;
 const SESSION = "GET /api/v1/session";
 const CREATE = "POST /api/v1/people";
-const ENTRY = "POST /api/v1/application-entry";
-const session = jsonResponse(workspaceSession());
+const RHYTHM = "POST /api/v1/stay-in-touch-cadences";
+const FACTS = "GET /api/v1/people/:personId/facts/contact-methods";
+const CONTACT = "POST /api/v1/people/:personId/facts/contact-methods";
+const PAGE = `/app/people/${ids.person}`;
 
-const created = (person: Record<string, unknown> = {}) =>
+const created = ({ body }: ApiRequest) =>
   jsonResponse({
-    next: `/app/people/${personId}`,
-    person: { givenName: "Ada", id: personId, isPartial: false, ...person },
+    next: PAGE,
+    person: { ...body as object, id: ids.person, updatedAt: revision },
     status: "created",
   }, 201);
+const here = () => problemResponse(409, { code: "possible_duplicate" });
 
-/** The page's form as `pages/app/people/new.astro` draws it. */
-function markup(): void {
-  history.replaceState({}, "", "/");
-  document.body.dataset.pageId = "people.create";
-  drawShell(`
-    <main>
-      <header id="people-create-heading"><h1>Add a person</h1></header>
-      <div class="contents" data-people-create>
-        <form method="post" id="people-create-form" novalidate>
-          <p id="people-form-errors" role="alert" tabindex="-1" hidden></p>
-          <label>Given name <input name="givenName" /></label>
-          <label>Middle name <input name="middleName" /></label>
-          <label>Family name <input name="familyName" /></label>
-          <label>Nickname <input name="nickname" /></label>
-          <input id="person-is-partial" name="isPartial" type="checkbox" />
-          <label for="person-is-partial">Some identity details are unknown</label>
-          <button id="save-person" type="submit" disabled>Save person</button>
-          <button id="save-add-another" type="submit" disabled>Save and add another</button>
-          <p id="people-create-status" role="status"></p>
-        </form>
-      </div>
-    </main>`);
-}
-
-/** Mounts the island, and waits until the workspace read has answered. */
-async function mount(navigate = vi.fn()): Promise<typeof navigate> {
+/** Opens the page at `address`, with `typed` in it before the island came. */
+async function open(
+  routes: ApiRoutes,
+  { address = "/app/people/new", typed = {} }: {
+    readonly address?: string;
+    readonly typed?: Readonly<Record<string, string>>;
+  } = {},
+) {
+  history.replaceState({}, "", address);
+  drawShell(`<main><div data-people-create>
+    <form id="people-create-form" method="post">
+      ${
+    ["givenName", "familyName", "nickname", "contact", "middleName"].map((
+      name,
+    ) => `<input name="${name}" value="${typed[name] ?? ""}">`).join("")
+  }
+      <input name="isPartial" type="checkbox">
+    </form></div></main>`);
+  const api = stubApi({
+    [SESSION]: jsonResponse(workspaceSession()),
+    ...routes,
+  });
+  const navigate = vi.fn();
   await act(async () => {
     adoptMount(mountPeopleCreate(document, navigate));
     await Promise.resolve();
   });
-  return navigate;
+  const form = within(element("#people-create-form"));
+  return {
+    api,
+    button: (name: string) => form.getByRole("button", { name }),
+    field: (label: string) => form.getByLabelText<HTMLInputElement>(label),
+    form,
+    navigate,
+    sent: (line: string) =>
+      api.requests()
+        .filter(({ method, url }) => `${method} ${url.pathname}` === line)
+        .map(({ body }) => body as Record<string, unknown>),
+    user: userEvent.setup(),
+  };
 }
 
-const form = () => within(element("#people-create-form"));
-const field = (label: string) =>
-  form().getByLabelText<HTMLInputElement>(label, { exact: false });
-const button = (name: string) => form().getByRole("button", { name });
-const statusLine = () => element("#people-create-status").textContent;
-/** The `index`th create request's body. */
-const body = (api: ReturnType<typeof stubApi>, index: number) =>
-  api.bodies()[index];
-
-describe("PEOPLE-001 person creation form", () => {
-  it("prefills only the given and family names from the create URL", async () => {
-    markup();
-    history.replaceState(
-      {},
-      "",
-      "/app/people/new?givenName=Marie&familyName=Dupont&nickname=Ignored",
-    );
-    // A typed field wins over the address; an empty one does not.
-    element<HTMLInputElement>('[name="familyName"]').value = "";
-    stubApi({ [SESSION]: session });
-
-    await mount();
-
-    expect(field("Given name").value).toBe("Marie");
-    expect(field("Family name").value).toBe("Dupont");
-    expect(field("Middle name").value).toBe("");
-    expect(field("Nickname").value).toBe("");
-    expect(field("Some identity details are unknown").checked).toBe(false);
-    expect(element("[data-people-create]").dataset.island).toBe(
-      "people-create",
-    );
-    expect(button("Save person")).toHaveProperty("disabled", false);
-  });
-
-  it("keeps what was typed into the static form, and where", async () => {
-    markup();
-    element("#people-create-form").insertAdjacentHTML(
-      "beforeend",
-      '<input name="retired" value="Dropped">',
-    );
-    const given = element<HTMLInputElement>('[name="givenName"]');
-    given.value = "Grace";
-    element<HTMLInputElement>('[name="isPartial"]').checked = true;
-    given.focus();
-    stubApi({ [SESSION]: session });
-    await mount();
-    expect(field("Given name")).not.toBe(given);
-    expect(field("Given name").value).toBe("Grace");
-    expect(field("Some identity details are unknown").checked).toBe(true);
-    expect(document.activeElement).toBe(field("Given name"));
-  });
-
-  it("creates through the generated client and opens the complete person workspace", async () => {
-    markup();
-    const api = stubApi({
-      [CREATE]: created({ familyName: "Lovelace" }),
-      [SESSION]: session,
-    });
-    const navigate = vi.spyOn(location, "assign").mockImplementation(() =>
-      undefined
-    );
-    await act(async () => {
-      adoptMount(mountPeopleCreate());
-      await Promise.resolve();
-    });
-    const user = userEvent.setup();
-    await user.type(field("Given name"), "Ada");
-    await user.type(field("Family name"), "Lovelace");
-    await user.click(button("Save person"));
-    await waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith(`/app/people/${personId}`)
-    );
-    const [, request] = api.requests();
-    expect(request?.url.pathname).toBe("/api/v1/people");
-    expect(request?.headers.get("X-Workspace-Id")).toBe(workspaceId);
-    expect(body(api, 0)).toEqual({
-      familyName: "Lovelace",
-      givenName: "Ada",
-      isPartial: false,
-    });
-    expect(location.pathname).toBe("/");
-    expect(document.body.dataset.pageId).toBe("people.create");
-    await expectNoAxeViolations(element("main"));
-  });
-
-  it("keeps a person saved before the page loaded off the URL and creates them once loaded", async () => {
-    markup();
-    const held = deferred<Response>();
-    const api = stubApi({ [CREATE]: created(), [SESSION]: held.promise });
-    const navigate = await mount();
-    const user = userEvent.setup();
-    await user.type(field("Given name"), "Ada");
-    let early: Event | undefined;
-    document.addEventListener("submit", (event) => early = event, {
-      once: true,
-    });
-    await user.click(button("Save and add another"));
-    expect(early?.defaultPrevented).toBe(true);
-    expect(location.search).toBe("");
-    expect(statusLine()).toBe("Saving person…");
-    expect(button("Save person")).toHaveProperty("disabled", true);
-    // A second submission while the first is pending is not sent again.
-    fireEvent.submit(element("#people-create-form"));
-    await act(async () => {
-      held.resolve(session);
-      await held.promise;
-    });
-    await waitFor(() =>
-      expect(statusLine()).toBe("Ada created. Add another person.")
-    );
-    expect(body(api, 0)).toEqual({ givenName: "Ada", isPartial: false });
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  it("keeps duplicate guidance non-blocking through explicit create-anyway", async () => {
-    markup();
-    const api = stubApi({
-      [CREATE]: [
-        ...[1, 2].map(() =>
-          problemResponse(409, {
-            code: "possible_duplicate",
-            detail: "Ada already exists in this workspace.",
-          })
-        ),
-        created(),
-      ],
-      [SESSION]: session,
-    });
-    await mount();
-    const user = userEvent.setup();
-    await user.type(field("Given name"), "Ada");
-    await user.click(button("Save person"));
-    const warning = element("#duplicate-warning");
-    await waitFor(() => expect(warning.hidden).toBe(false));
-    expect(document.activeElement).toBe(warning);
-    expect(element("#duplicate-detail").textContent).toMatch(/already exists/i);
-    expect(statusLine()).toBe("Ada already exists in this workspace.");
-    await user.click(button("Review the names"));
-    expect(warning.hidden).toBe(true);
-    expect(document.activeElement).toBe(field("Given name"));
-    await user.click(button("Save person"));
-    await waitFor(() => expect(warning.hidden).toBe(false));
-    await user.click(button("Create anyway"));
-    await waitFor(() => expect(api.bodies()).toHaveLength(3));
-    expect(body(api, 1)).not.toHaveProperty("duplicateOverride");
-    expect(body(api, 2)).toMatchObject({ duplicateOverride: true });
-  });
-
-  it("saves a partial person and resets for save-and-add-another", async () => {
-    markup();
-    const api = stubApi({
-      [CREATE]: created({
-        familyName: "Unknown-first-name",
-        givenName: "",
-        isPartial: true,
+describe("PEOPLE-001 adding a person", () => {
+  it("saves them, their rhythm, and their phone number, and opens them", async () => {
+    const page = await open({
+      [CONTACT]: jsonResponse({}, 201),
+      [CREATE]: created,
+      [FACTS]: jsonResponse({
+        options: [{ id: ids.member, kind: "contact-type", name: "Mobile" }],
+        personUpdatedAt: revision,
+        records: [],
+        status: "ready",
       }),
-      [SESSION]: session,
+      [RHYTHM]: jsonResponse({ status: "created" }, 201),
     });
-    await mount();
-    const user = userEvent.setup();
-    await user.type(field("Family name"), "Unknown-first-name");
-    await user.click(field("Some identity details are unknown"));
-    await user.click(button("Save and add another"));
-    await waitFor(() => expect(statusLine()).toMatch(/add another person/i));
-    expect(statusLine()).toBe(
-      "Unknown-first-name created. Add another person.",
-    );
-    expect(body(api, 0)).toEqual({
-      familyName: "Unknown-first-name",
-      givenName: "",
-      isPartial: true,
-    });
-    expect(location.pathname).toBe("/");
-    expect(field("Family name").value).toBe("");
-    expect(field("Some identity details are unknown").checked).toBe(false);
-    expect(document.activeElement).toBe(field("Given name"));
+    await page.user.type(page.field("First name"), "John");
+    await page.user.type(page.field("Last name"), "Doe");
+    await page.user.type(page.field("Phone or email"), "+1 555 0100");
+    await page.user.click(page.button("Every 2 weeks"));
+    await page.user.click(page.button("Add person"));
+    await waitFor(() => expect(page.navigate).toHaveBeenCalledWith(PAGE));
+    expect(page.sent(CREATE)).toEqual([
+      expect.objectContaining({ familyName: "Doe", givenName: "John" }),
+    ]);
+    expect(page.sent(RHYTHM)).toEqual([
+      expect.objectContaining({
+        intervalCount: 2,
+        intervalUnit: "week",
+        personId: ids.person,
+      }),
+    ]);
+    expect(page.api.bodies()).toHaveLength(3);
   });
 
-  it("names a created person by nickname, or as unnamed", async () => {
-    markup();
-    stubApi({
-      [CREATE]: [
-        created({ givenName: "", isPartial: true, nickname: "Countess" }),
-        created({ givenName: "", isPartial: true }),
+  it("starts with the names a link carries, unless others were typed", async () => {
+    const page = await open({}, {
+      address: "/app/people/new?givenName=John&familyName=Doe",
+      typed: { givenName: "Jane" },
+    });
+    expect(page.field("First name").value).toBe("Jane");
+    expect(page.field("Last name").value).toBe("Doe");
+  });
+
+  it("asks for a name before it sends anything", async () => {
+    const page = await open({});
+    await page.user.click(page.button("Add person"));
+    expect(document.activeElement).toBe(page.field("First name"));
+    expect(page.field("First name").getAttribute("aria-invalid")).toBe("true");
+    expect(page.sent(CREATE)).toEqual([]);
+  });
+
+  it("does not take other words for a phone number or an email", async () => {
+    const page = await open({}, {
+      typed: { contact: "ask Jane", givenName: "John" },
+    });
+    await page.user.click(page.button("Add person"));
+    expect(document.activeElement).toBe(page.field("Phone or email"));
+    expect(page.sent(CREATE)).toEqual([]);
+  });
+
+  it("offers who is already here, or adds somebody else by that name", async () => {
+    const known = (id: string, nickname?: string) => ({
+      familyName: "Doe",
+      givenName: "John",
+      id,
+      ...(nickname ? { nickname } : {}),
+    });
+    const page = await open({
+      "GET /api/v1/people": jsonResponse({
+        people: [known(ids.member, "Johnny"), known(ids.user)],
+      }),
+      [CREATE]: [here, created],
+    }, { typed: { familyName: "doe", givenName: "john" } });
+    await page.user.click(page.button("Add person"));
+    const link = await page.form.findByRole("link", { name: "Open John Doe" });
+    expect(link.getAttribute("href")).toBe(`/app/people/${ids.user}`);
+    await expectNoAxeViolations();
+    await page.user.click(page.button("Add anyway"));
+    await waitFor(() => expect(page.navigate).toHaveBeenCalledWith(PAGE));
+    expect(page.sent(CREATE).map((body) => body.duplicateOverride)).toEqual([
+      undefined,
+      true,
+    ]);
+  });
+
+  it("takes the question back once the name is changed", async () => {
+    const page = await open({
+      "GET /api/v1/people": jsonResponse({ people: [] }),
+      [CREATE]: here,
+    }, { typed: { givenName: "John" } });
+    await page.user.click(page.button("Add person"));
+    await page.form.findByRole("button", { name: "Add anyway" });
+    await page.user.type(page.field("Last name"), "Doe");
+    expect(page.button("Add person")).toBeTruthy();
+    expect(page.form.queryByRole("button", { name: "Add anyway" })).toBeNull();
+  });
+
+  it("empties the form for another, and links to who was added", async () => {
+    const page = await open({ [CREATE]: created }, {
+      typed: { givenName: "John" },
+    });
+    await page.user.click(page.button("Add and start another"));
+    const link = await page.form.findByRole("link", { name: "John" });
+    expect(link.getAttribute("href")).toBe(PAGE);
+    expect(page.field("First name").value).toBe("");
+    expect(document.activeElement).toBe(page.field("First name"));
+    expect(page.navigate).not.toHaveBeenCalled();
+  });
+
+  it("sends the same person again when no answer came", async () => {
+    const page = await open({ [CREATE]: [unreachable, created] }, {
+      typed: { givenName: "John" },
+    });
+    await page.user.click(page.button("Add person"));
+    await page.form.findByRole("alert");
+    await page.user.click(page.button("Try again"));
+    await waitFor(() => expect(page.navigate).toHaveBeenCalledWith(PAGE));
+    const [first, second] = page.sent(CREATE);
+    expect(second).toEqual(first);
+  });
+
+  it("tries only the rhythm again when that is what failed", async () => {
+    const page = await open({
+      [CREATE]: created,
+      [RHYTHM]: [
+        problemResponse(409, { detail: "Not now." }),
+        jsonResponse({ status: "created" }, 201),
       ],
-      [SESSION]: session,
+    }, { typed: { givenName: "John" } });
+    await page.user.click(page.button("Every week"));
+    await page.user.click(page.button("Add person"));
+    expect((await page.form.findByRole("alert")).textContent)
+      .toContain("Not now.");
+    expect(page.form.getByRole("link", { name: "Open John" })).toBeTruthy();
+    await page.user.click(page.button("Try again"));
+    await waitFor(() => expect(page.navigate).toHaveBeenCalledWith(PAGE));
+    expect(page.sent(CREATE)).toHaveLength(1);
+    expect(page.sent(RHYTHM)).toHaveLength(2);
+  });
+
+  it("keeps an early press until it knows who is signed in", async () => {
+    const session = deferred<Response>();
+    const page = await open({ [CREATE]: created, [SESSION]: session.promise }, {
+      typed: { givenName: "John" },
     });
-    await mount();
-    const user = userEvent.setup();
-    await user.type(field("Nickname"), "Countess");
-    await user.click(field("Some identity details are unknown"));
-    await user.click(button("Save and add another"));
-    await waitFor(() =>
-      expect(statusLine()).toBe("Countess created. Add another person.")
-    );
-    await user.type(field("Nickname"), "Countess");
-    await user.type(field("Middle name"), "Mid");
-    await user.click(field("Some identity details are unknown"));
-    await user.click(button("Save and add another"));
-    await waitFor(() =>
-      expect(statusLine()).toBe("Unnamed person created. Add another person.")
-    );
-  });
-
-  it("validates explicit unknown values before sending", async () => {
-    markup();
-    const api = stubApi({ [SESSION]: session });
-    await mount();
-    const user = userEvent.setup();
-    await user.click(button("Save person"));
-    expect(element("#people-form-errors").hidden).toBe(false);
-    expect(element("#people-form-errors").textContent).toBe(
-      "Review the highlighted identity fields and try again.",
-    );
-    expect(field("Given name").getAttribute("aria-invalid")).toBe("true");
-    expect(field("Given name").validationMessage).toBe(
-      "Enter a given name, family name, or nickname.",
-    );
-    expect(document.activeElement).toBe(field("Given name"));
-    await user.type(field("Given name"), "A");
-    expect(field("Given name").hasAttribute("aria-invalid")).toBe(false);
-    expect(element('[data-field-error="givenName"]').textContent).toBe("");
-    await user.clear(field("Given name"));
-    await user.type(field("Nickname"), "The Countess");
-    await user.click(button("Save person"));
-    expect(api.bodies()).toHaveLength(0);
-    expect(element('[data-field-error="isPartial"]').textContent).toMatch(
-      /mark this person as partial/i,
-    );
-    expect(document.activeElement).toBe(
-      field("Some identity details are unknown"),
-    );
-    await user.type(field("Family name"), "x");
-    expect(element('[data-field-error="isPartial"]').textContent).not.toBe("");
-  });
-
-  it("shows the server's field errors, and a failure without them", async () => {
-    markup();
-    stubApi({
-      [CREATE]: [
-        problemResponse(422, {
-          detail: "The identity is invalid.",
-          errors: { givenName: "Too long.", unknown: "Ignored." },
-        }),
-        problemResponse(422, { errors: { unknown: "Ignored." } }),
-        () => Promise.reject(new Error("offline")),
-      ],
-      [SESSION]: session,
-    });
-    await mount();
-    const user = userEvent.setup();
-    await user.type(field("Given name"), "Ada");
-    await user.click(button("Save person"));
-    await waitFor(() =>
-      expect(element('[data-field-error="givenName"]').textContent).toBe(
-        "Too long.",
-      )
-    );
-    expect(statusLine()).toBe("The identity is invalid.");
-    expect(document.activeElement).toBe(field("Given name"));
-    await user.click(button("Save person"));
-    // Errors naming no field of this form leave the summary to say so.
-    await waitFor(() =>
-      expect(document.activeElement).toBe(element("#people-form-errors"))
-    );
-    expect(field("Given name").hasAttribute("aria-invalid")).toBe(false);
-    fireEvent.submit(element("#people-create-form"));
-    await waitFor(() =>
-      expect(statusLine()).toBe("The person could not be created. Try again.")
-    );
-  });
-
-  it("says when the workspace cannot be confirmed", async () => {
-    markup();
-    const api = stubApi({
-      [ENTRY]: problemResponse(401),
-      [SESSION]: problemResponse(401, { code: "session_invalid" }),
-    });
-    await mount();
-    await waitFor(() =>
-      expect(statusLine()).toMatch(/could not be confirmed/i)
-    );
-    const user = userEvent.setup();
-    await user.type(field("Given name"), "Ada");
-    await user.click(button("Save person"));
-    await waitFor(() =>
-      expect(statusLine()).toMatch(/could not be confirmed/i)
-    );
-    expect(
-      api.requests().some((request) =>
-        request.method === "POST" &&
-        request.url.pathname === "/api/v1/people"
-      ),
-    ).toBe(false);
-  });
-
-  it("does nothing without the form region", () => {
-    drawShell("<main></main>");
-    const api = stubApi();
-    adoptMount(mountPeopleCreate());
-    expect(api.fetch).not.toHaveBeenCalled();
+    await page.user.click(page.button("Add person"));
+    expect(page.sent(CREATE)).toEqual([]);
+    session.resolve(jsonResponse(workspaceSession()));
+    await waitFor(() => expect(page.navigate).toHaveBeenCalledWith(PAGE));
   });
 });

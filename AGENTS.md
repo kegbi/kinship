@@ -149,6 +149,9 @@ pins, and frozen CI installs are mandatory.
   and the documented exclusions.
 - [docs/product/dashboard-settings-design.md](docs/product/dashboard-settings-design.md)
   is the accepted UX and route contract for Today and settings.
+- [docs/product/design-system.md](docs/product/design-system.md) says how every
+  screen is drawn and how it speaks. A screen uses its parts and does not draw a
+  second kind of button, menu, row, or dialog.
 
 The product is person-centered. `/app/people/:personId` is the one canonical
 person workspace and must expose nearly all person-specific information through
@@ -164,12 +167,12 @@ The `person-profile` read model may compose the source modules allowlisted in
 public application facade of the module that owns the changed table. A unified
 screen is never permission to bypass module boundaries.
 
-`/app` is the one Today route. Prioritize its attention queue, people due for
-contact, upcoming work, recent people, reference notes, and recent activity in
-the documented semantic order. Do not add a product-news card, lifetime
-counters, a three-month reminder wall, or a calls/notes/debts/tasks tab mixture.
-The `today` read model is also read-only; inline actions call the owning
-module's public use case.
+`/app` is the one Today route. Prioritize its agenda by date (late, today, the
+next seven days, the rest of the month), people due for contact, recent people,
+pinned notes, and recent activity in the documented semantic order. Do not add a
+product-news card, lifetime counters, a three-month reminder wall, or a
+calls/notes/debts/tasks tab mixture. The `today` read model is also read-only;
+inline actions call the owning module's public use case.
 
 Settings use the stable hierarchy in `dashboard-settings-design.md` and
 `page-catalog.yaml`. Keep personal, workspace, data, developer, and optional

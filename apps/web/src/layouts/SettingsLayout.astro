@@ -1,0 +1,56 @@
+---
+import Icon from "../components/Icon.astro";
+import SettingsNavigation from "../components/SettingsNavigation.astro";
+import { backIcon } from "../lib/icons.ts";
+import { requires, type SettingsAccess } from "../lib/settings-destinations.ts";
+import ApplicationLayout from "./ApplicationLayout.astro";
+import "../styles/settings.css";
+
+/**
+ * The frame of every settings page: the list of pages on the left, one column
+ * of at most 47.5rem on the right. The overview's heading is "Settings"
+ * itself; any other page names itself in `heading`, and a page below another
+ * one says in `back` where it came from.
+ */
+interface Props {
+  readonly access?: SettingsAccess;
+  readonly back?: { readonly href: string; readonly label: string };
+  readonly description: string;
+  readonly heading?: string;
+  readonly pageId:
+    | "settings.api-access"
+    | "settings.audit"
+    | "settings.export"
+    | "settings.import"
+    | "settings.import-new"
+    | "settings.import-report"
+    | "settings.index"
+    | "settings.integrations"
+    | "settings.members"
+    | "settings.personalization"
+    | "settings.preferences"
+    | "settings.profile"
+    | "settings.security"
+    | "settings.storage"
+    | "settings.workspace"
+    | "settings.workspace-danger";
+}
+
+const { access = "member", back, description, heading, pageId } = Astro.props;
+---
+
+<ApplicationLayout current="settings" description={description} pageId={pageId} title={`${heading ?? "Settings"} — Kinship`}>
+  <main id="main-content" class="page" tabindex="-1" {...requires(access)}>
+    {heading
+      ? <a class="settings-top" href="/app/settings"><Icon path={backIcon} />Settings</a>
+      : <h1 class="settings-title">Settings</h1>}
+    <div class="settings-grid">
+      <SettingsNavigation currentPage={pageId} />
+      <div class="settings-page">
+        {back && <a class="crumb" href={back.href}><Icon path={backIcon} />{back.label}</a>}
+        {heading && <h1>{heading}</h1>}
+        <slot />
+      </div>
+    </div>
+  </main>
+</ApplicationLayout>

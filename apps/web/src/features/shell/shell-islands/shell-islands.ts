@@ -3,19 +3,19 @@
  * header's three React islands only for a signed-in member, each when it is
  * first needed.
  *
- * `ApplicationLayout.astro` draws the search field, the Quick capture button,
- * and the bell statically, so the header is whole before any React loads.
- * Nothing here imports an island until `mountApplicationShell` answers a
- * ready session: a signed-out visitor, an unavailable session, a forbidden
- * route, or a pending legal review loads none. Then each island is its own
- * dynamic import, so opening one never downloads the others:
+ * `ApplicationLayout.astro` draws the search field, the Add menu, and the
+ * bell statically, so the header is whole before any React loads. Nothing
+ * here imports an island until `mountApplicationShell` answers a ready
+ * session: a signed-out visitor, an unavailable session, a forbidden route,
+ * or a pending legal review loads none. Then each island is its own dynamic
+ * import, so opening one never downloads the others:
  *
- * - the people palette mounts on the first `pointerenter`, `focusin`, or
- *   `keydown` on the header's search, on a click of its Search button, or on
+ * - the search palette mounts on the first `pointerenter`, `focusin`, or
+ *   `keydown` on the header's search, on a click of its icon button, or on
  *   its Ctrl+K or `/` shortcut, or at once when the field already holds the
  *   focus or a query, and its chunk is prefetched when the browser is idle;
- * - Quick capture enables its openers and loads on the first click on one,
- *   then opens from that opener;
+ * - the Add dialogs (`features/add/`) load on the first click on a button
+ *   that adds something, wherever it stands, then open from that button;
  * - the bell keeps its count without React (`notification-count.ts`) and
  *   loads its panel on the first click.
  *
@@ -26,6 +26,7 @@
 import type { SessionContext } from "../../../../../../packages/contracts/generated/auth-client.ts";
 import { whenIdle } from "../../../lib/idle.ts";
 import { searchShortcut } from "../../../islands/global-people-search/shortcuts.ts";
+import { ADD_OPENER, openerOf } from "../../add/openers.ts";
 import { installSessionRecovery } from "../../session-recovery/session-recovery.ts";
 import { mountApplicationShell } from "../application-shell/application-shell.ts";
 import { showToastOnce } from "../toasts/toasts.ts";
@@ -42,31 +43,28 @@ export interface SearchModule {
   ): () => void;
 }
 
-/** The part of Quick capture's module the shell calls. */
-export interface QuickCaptureModule {
-  mountQuickCapture(opener?: HTMLButtonElement): () => void;
+/** The part of the Add dialogs' module the shell calls. */
+export interface AddModule {
+  mountAdd(opener?: HTMLButtonElement): () => void;
 }
 
 /** How the shell imports each island; tests replace them. */
 export interface ShellIslandLoaders {
+  readonly add: () => Promise<AddModule>;
   readonly bell: () => Promise<NotificationPanelModule>;
-  readonly capture: () => Promise<QuickCaptureModule>;
   readonly search: () => Promise<SearchModule>;
 }
 
 const LOADERS: ShellIslandLoaders = {
+  add: () => import("../../add/mount.tsx"),
   bell: () => import("../notifications/notification-bell.tsx"),
-  capture: () => import("../../interactions/mount.tsx"),
   search: () => import("../../../islands/global-people-search/mount.tsx"),
 };
 
-const CAPTURE_OPENER = "button[data-quick-capture]";
 const SEARCH_INTENTS = ["pointerenter", "focusin", "keydown"] as const;
 
-const SEARCH_FAILED =
-  "Search could not load. Check your connection and try again.";
-const CAPTURE_FAILED =
-  "Quick capture could not load. Check your connection and try again.";
+/** Browsers keep a failed import, so only a new page can load it. */
+const FAILED = "That didn’t load. Reload the page and try again.";
 
 const nothing = (): void => undefined;
 
@@ -111,7 +109,7 @@ function wireSearch(load: ShellIslandLoaders["search"]): () => void {
       openButton = false;
       pressed = undefined;
       if (explicitIntent) {
-        showToastOnce({ message: SEARCH_FAILED, tone: "error" });
+        showToastOnce({ message: FAILED, tone: "error" });
       }
       explicitIntent = false;
     });
@@ -187,75 +185,42 @@ function wireSearch(load: ShellIslandLoaders["search"]): () => void {
 }
 
 /**
- * Enables every Quick capture opener on the page, including ones drawn
- * later, and loads Quick capture on the first click, Enter, or Space on one
- * (the island's own activation keys). The island then owns the openers; if
- * it cannot load, a toast says so and the next click tries again. Answers
- * the function that stops waiting.
+ * Enables every button that adds something, including ones drawn later, and
+ * loads the Add dialogs on the first press of one. The island then owns the
+ * buttons; if it cannot load, a toast says so and the next press tries again.
+ * Answers the function that stops waiting.
  */
-function wireQuickCapture(load: ShellIslandLoaders["capture"]): () => void {
-  const configure = (): void => {
+function wireAdd(load: ShellIslandLoaders["add"]): () => void {
+  const enable = (): void => {
     for (
       const opener of document.querySelectorAll<HTMLButtonElement>(
-        CAPTURE_OPENER,
+        `${ADD_OPENER}[data-add-waits]`,
       )
     ) {
-      const disabled = opener.hasAttribute("hidden");
-      if (opener.disabled !== disabled) opener.disabled = disabled;
-      if (opener.dataset.interactionCaptureReady !== "true") {
-        opener.dataset.interactionCaptureReady = "true";
-      }
+      opener.disabled = false;
+      delete opener.dataset.addWaits;
     }
   };
-  const observer = new MutationObserver(configure);
-  const openerOf = (target: EventTarget | null) => {
-    const opener = target instanceof Element
-      ? target.closest<HTMLButtonElement>(CAPTURE_OPENER)
-      : null;
-    return opener && !opener.disabled ? opener : undefined;
-  };
-  const activate = (opener: HTMLButtonElement): void => {
-    disarm();
-    opener.setAttribute("aria-busy", "true");
-    void load().then(
-      (module) => void module.mountQuickCapture(opener),
-      () => {
-        arm();
-        showToastOnce({ message: CAPTURE_FAILED, tone: "error" });
-      },
-    ).finally(() => opener.removeAttribute("aria-busy"));
-  };
+  const observer = new MutationObserver(enable);
   const click = (event: MouseEvent): void => {
     const opener = openerOf(event.target);
-    if (opener) activate(opener);
-  };
-  // As the island does, Enter and Space activate an opener by delegation:
-  // a surface around one may keep the key from becoming a click.
-  const key = (event: KeyboardEvent): void => {
-    if (![" ", "Enter", "Spacebar"].includes(event.key)) return;
-    const opener = openerOf(event.target);
     if (!opener) return;
-    event.preventDefault();
-    if (!event.repeat) activate(opener);
+    document.removeEventListener("click", click);
+    void load().then(
+      (module) => void module.mountAdd(opener),
+      () => {
+        document.addEventListener("click", click);
+        showToastOnce({ message: FAILED, tone: "error" });
+      },
+    );
   };
-  function arm(): void {
-    configure();
-    observer.observe(document.body, {
-      attributeFilter: ["hidden"],
-      attributes: true,
-      childList: true,
-      subtree: true,
-    });
-    document.addEventListener("click", click);
-    document.addEventListener("keydown", key);
-  }
-  function disarm(): void {
+  enable();
+  observer.observe(document.body, { childList: true, subtree: true });
+  document.addEventListener("click", click);
+  return () => {
     observer.disconnect();
     document.removeEventListener("click", click);
-    document.removeEventListener("keydown", key);
-  }
-  arm();
-  return disarm;
+  };
 }
 
 /**
@@ -268,7 +233,7 @@ export function mountShellIslands(
 ): () => void {
   const stops = [
     wireSearch(loaders.search),
-    wireQuickCapture(loaders.capture),
+    wireAdd(loaders.add),
     mountNotificationCount(session.workspace.id, loaders.bell),
   ];
   return () => stops.forEach((stop) => stop());

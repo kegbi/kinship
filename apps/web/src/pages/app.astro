@@ -1,108 +1,28 @@
 ---
 import ApplicationLayout from "../layouts/ApplicationLayout.astro";
-import "../styles/page-general.css";
-import TodayPlaceholder from "../components/today/TodayPlaceholder.astro";
+import "../styles/today.css";
+import "../styles/people-forms.css";
+import Loading from "../components/Loading.astro";
+import { skeletonVariants } from "../components/ui/variants.ts";
+
 export const prerender = true;
-import {
-  badgeVariants,
-  buttonVariants,
-  cardVariants,
-  formActionsVariants,
-} from "../components/ui/variants.ts";
 ---
 
 <ApplicationLayout
   current="today"
-  description="Your protected Kinship Today workspace."
+  description="What is due, and whose turn it is to hear from you."
   pageId="app.today"
   title="Today — Kinship"
 >
-  <main id="main-content" class="page-frame today-page" tabindex="-1">
-    <header class="page-heading">
-      <div>
-        <p class="eyebrow">Today · <span data-workspace-name></span></p>
-        <h1 id="today-heading">Opening your workspace…</h1>
-        <span class="contents" data-today-date-root><time data-today-date>Loading date…</time></span>
-      </div>
-      <p class="honesty-note">Tasks, reminders, important dates, and stay-in-touch cadence are ordered in your effective time zone.</p>
-    </header>
-
-    <section class={cardVariants({ className: "today-section attention-section" })} aria-labelledby="attention-heading" data-today-attention>
-      <div class="section-heading">
-        <div>
-          <p class="section-kicker">Current priorities</p>
-          <h2 id="attention-heading">Needs attention</h2>
-        </div>
-        <span class={badgeVariants()}>Overdue · today · next 7 days</span>
-      </div>
-      <p id="today-attention-state" class="section-state" role="status" aria-live="polite">Loading relationship priorities…</p>
-      <div id="today-attention-groups" class="attention-groups">
-        <section aria-labelledby="today-overdue-heading"><h3 id="today-overdue-heading">Overdue</h3><ul id="today-overdue-list" class="task-list"></ul></section>
-        <section aria-labelledby="today-due-heading"><h3 id="today-due-heading">Today</h3><ul id="today-due-today-list" class="task-list"></ul></section>
-        <section aria-labelledby="today-next-seven-heading"><h3 id="today-next-seven-heading">Next 7 days</h3><ul id="today-next-seven-list" class="task-list"></ul></section>
-      </div>
-      <TodayPlaceholder kind="attention" />
-      <div id="today-onboarding" hidden><p>Build the context that will make Kinship useful:</p><ol class="success-loop">
-        <li><strong>Add a person or start an import.</strong><span>People creation and import arrive in their cataloged delivery slices.</span></li>
-        <li><strong>Record the first interaction or note.</strong><span>Keep the context you want to remember.</span></li>
-        <li><strong>Create a task, reminder, or stay-in-touch cadence.</strong><span>Planning work appears here when it becomes due.</span></li>
-      </ol></div>
-      <button id="today-attention-retry" class={buttonVariants({ variant: "outline", wrap: true })} type="button" hidden>Retry attention</button>
-    </section>
-
-    <section class={cardVariants({ className: "today-section" })} aria-labelledby="reconnect-heading" data-today-reminders>
-      <div class="section-heading"><h2 id="reconnect-heading">People to reconnect</h2><span class={badgeVariants({ variant: "secondary" })}>Stay-in-touch cadence</span></div>
-      <p id="today-cadences-state" class="section-state" role="status" aria-live="polite">Loading reconnect suggestions…</p>
-      <ul id="today-cadences-list" class="task-list" aria-label="People due for contact"></ul>
-      <TodayPlaceholder kind="cadences" />
-      <button id="today-cadences-retry" class={buttonVariants({ variant: "outline", wrap: true })} type="button" hidden>Retry reconnect suggestions</button>
-      <div class="reminder-delivery-state" aria-labelledby="reminder-delivery-heading">
-        <h3 id="reminder-delivery-heading">Reminder delivery state</h3>
-        <p id="today-reminders-state" class="section-state" role="status" aria-live="polite">Loading reminder state…</p>
-        <ul id="today-reminders-list" class="task-list" aria-label="Reminder delivery states"></ul>
-      </div>
-      <button id="today-reminders-retry" class={buttonVariants({ variant: "outline", wrap: true })} type="button" hidden>Retry reminder state</button>
-    </section>
-
-    <section class={cardVariants({ className: "today-section" })} aria-labelledby="upcoming-heading">
-      <div class="section-heading"><h2 id="upcoming-heading">Upcoming</h2><span class={badgeVariants({ variant: "secondary" })}>Remainder through 30 days</span></div>
-      <div class="contents" data-today-upcoming>
-        <p id="today-upcoming-state" class="section-state" role="status" aria-live="polite">Loading upcoming work…</p>
-        <ul id="today-upcoming-list" class="task-list" aria-label="Upcoming relationship work"></ul>
-        <TodayPlaceholder kind="upcoming" />
-        <div class={formActionsVariants()}><button id="today-upcoming-retry" class={buttonVariants({ variant: "outline", wrap: true })} type="button" hidden>Retry upcoming</button><a class={buttonVariants({ variant: "outline", wrap: true })} href="/app/tasks">Open all tasks</a></div>
-      </div>
-    </section>
-
-    <section id="today-recent-people-region" class={cardVariants({ className: "today-section" })} aria-labelledby="recent-people-heading" data-region-state="loading">
-      <div class="section-heading"><h2 id="recent-people-heading">Recently viewed people</h2><span id="today-recent-people-badge" class={badgeVariants({ variant: "secondary" })}>Loading</span></div>
-      <p id="today-recent-people-state" class="section-state" role="status" aria-live="polite" tabindex="-1">Loading recently viewed people…</p>
-      <ul id="today-recent-people-list" class="task-list" aria-label="Recently viewed people"></ul>
-      <TodayPlaceholder kind="recent-people" />
-      <button id="today-recent-people-retry" class={buttonVariants({ variant: "outline", wrap: true })} type="button" hidden>Retry recent people</button>
-    </section>
-
-    <section id="today-favorite-notes-region" class={cardVariants({ className: "today-section" })} aria-labelledby="favorite-notes-heading">
-      <div class="section-heading"><h2 id="favorite-notes-heading">Favorite notes</h2><span class={badgeVariants({ variant: "secondary" })}>Reference</span></div>
-      <p id="today-favorite-notes-state" class="section-state" aria-live="polite">Loading favorite notes…</p>
-      <ul id="today-favorite-notes" class="interaction-list" aria-label="Favorite notes"></ul>
-      <TodayPlaceholder kind="favorite-notes" />
-      <button id="today-favorite-notes-retry" class={buttonVariants({ variant: "outline", wrap: true })} type="button" hidden>Retry favorite notes</button>
-    </section>
-
-    <section id="today-recent-activity-region" class={cardVariants({ className: "today-section" })} aria-labelledby="activity-heading">
-      <div class="section-heading"><h2 id="activity-heading">Recent activity</h2><span class={badgeVariants({ variant: "secondary" })}>Latest 20</span></div>
-      <p id="today-recent-activity-state" class="section-state" aria-live="polite">Loading recent activity…</p>
-      <ul id="today-recent-activity" class="interaction-list" aria-label="Recent activities and notes"></ul>
-      <TodayPlaceholder kind="recent-activity" />
-      <button id="today-recent-activity-retry" class={buttonVariants({ variant: "outline", wrap: true })} type="button" hidden>Retry recent activity</button>
-    </section>
+  <main id="main-content" class="page" tabindex="-1">
+    <div data-today>
+      <div class="page-head"><div><span class={skeletonVariants({ shape: "title" })}></span></div></div>
+      <div class="today"><div class="section"><Loading lines={7} /></div></div>
+    </div>
   </main>
 </ApplicationLayout>
 
 <script>
-  // Every section above is drawn in its loading state; each is an island
-  // (`features/today/`, GAP-033) that takes it over with its own read.
-  import { mountToday } from "../features/today/mount.tsx";
+  import { mountToday } from "../features/today/today-page.tsx";
   void mountToday();
 </script>

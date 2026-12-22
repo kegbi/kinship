@@ -9,9 +9,6 @@
  * about it.
  */
 
-/** Why the dialog opened, as the dialog announces it. */
-export const SESSION_ENDED_MESSAGE = "Your session ended — sign in to continue";
-
 export type DialogPhase =
   | "closed"
   | "credentials"

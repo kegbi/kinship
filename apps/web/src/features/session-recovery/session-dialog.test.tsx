@@ -1,132 +1,112 @@
 // @vitest-environment happy-dom
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { jsonResponse, problemResponse } from "../../testing/api.ts";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { expectNoAxeViolations } from "../../testing/a11y.ts";
+import {
+  type ApiRoutes,
+  jsonResponse,
+  problemResponse,
+  stubApi,
+} from "../../testing/api.ts";
 import { adoptMount, drawShell } from "../../testing/render.tsx";
 import { mountSessionDialog } from "./mount.tsx";
 import { installSessionRecovery } from "./session-recovery.ts";
 
 const USER = "11111111-1111-4111-8111-111111111111";
-const stops: Array<() => void> = [];
+const NOTES = "GET /api/v1/notes";
+const SIGN_IN = "POST /api/v1/sessions";
+const CODE = "POST /api/v1/mfa-challenges";
+const SESSION = "GET /api/v1/session";
 
-function start(answer: (path: string, count: number) => Response) {
+const ended = () => problemResponse(401, { code: "session_invalid" });
+const signedIn = () => jsonResponse({ next: "/app", status: "authenticated" });
+const codeNeeded = () =>
+  jsonResponse({ next: "/auth/mfa", status: "mfa-required" }, 202);
+
+/** A page with a half-written note whose session ends under a request. */
+async function lose(routes: ApiRoutes) {
   drawShell(
-    `<form id="draft"><input name="note"></form><div data-session-dialog-root></div>`,
+    `<input aria-label="Note" value="half a note"><div data-session-dialog-root></div>`,
   );
-  const seen: Record<string, number> = {};
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((input: RequestInfo | URL) => {
-      const path = new URL(String(input), "http://kinship.test").pathname;
-      seen[path] = (seen[path] ?? 0) + 1;
-      return Promise.resolve(answer(path, seen[path]));
+  const api = stubApi({
+    [SESSION]: jsonResponse({
+      principal: { userId: USER },
+      status: "authenticated",
     }),
-  );
-  stops.push(adoptMount(mountSessionDialog()));
-  stops.push(installSessionRecovery({
+    ...routes,
+  });
+  adoptMount(mountSessionDialog());
+  onTestFinished(installSessionRecovery({
     loadDialog: () => Promise.resolve(),
     userId: USER,
   }));
-  return seen;
+  screen.getByLabelText("Note").focus();
+  const request = fetch("/api/v1/notes");
+  await screen.findByRole("dialog", { name: "Sign in again" });
+  await waitFor(() => expect(document.activeElement).toBe(field("Email")));
+  return { api, request };
 }
 
-const ended = () => problemResponse(401, { code: "session_invalid" });
+const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+const press = (name: string) =>
+  userEvent.click(screen.getByRole("button", { name }));
 
-afterEach(() => {
-  for (const stop of stops.splice(0).reverse()) stop();
-  vi.unstubAllGlobals();
-});
+async function signIn(): Promise<void> {
+  await userEvent.clear(field("Email"));
+  await userEvent.type(field("Email"), "jane@example.test");
+  await userEvent.type(field("Password"), "secret");
+  await press("Sign in");
+}
 
-describe("session dialog", () => {
-  it("announces why it opened, traps focus, and continues the request after sign-in", async () => {
-    const seen = start((path, count) => {
-      if (path === "/api/v1/notes") {
-        return count === 1 ? ended() : jsonResponse({ saved: true });
-      }
-      if (path === "/api/v1/sessions") {
-        return jsonResponse({
-          member: { id: "m", role: "owner" },
-          next: "/app",
-          status: "authenticated",
-          workspace: { id: "w", name: "Home" },
-        });
-      }
-      return jsonResponse({
-        principal: { userId: USER },
-        status: "authenticated",
-      });
+describe("REL-138 signing in again over an open page", () => {
+  it("goes on with the request and gives the page back as it was", async () => {
+    const { api, request } = await lose({
+      [NOTES]: [ended(), jsonResponse({ saved: true })],
+      [SIGN_IN]: signedIn(),
     });
-    const draft = document.querySelector<HTMLInputElement>("[name=note]")!;
-    draft.value = "typed but unsaved";
-    const saved = fetch("/api/v1/notes").then((response) => response.json());
-    const dialog = await screen.findByRole("dialog", { name: "Sign in again" });
-    const description = document.getElementById(
-      dialog.getAttribute("aria-describedby")!,
-    );
-    expect(description?.textContent).toBe(
-      "Your session ended — sign in to continue",
-    );
+    await expectNoAxeViolations(screen.getByRole("dialog"));
+    await signIn();
+    expect(await (await request).json()).toEqual({ saved: true });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.bodies()).toMatchObject([
+      { email: "jane@example.test", password: "secret" },
+    ]);
+    expect(field("Note").value).toBe("half a note");
+    await waitFor(() => expect(document.activeElement).toBe(field("Note")));
+  });
+
+  it("asks for the code, and starts over when that took too long", async () => {
+    await lose({
+      [CODE]: problemResponse(401, { code: "mfa_challenge_expired" }),
+      [NOTES]: ended(),
+      [SIGN_IN]: codeNeeded(),
+    });
+    await signIn();
     await waitFor(() =>
-      expect(dialog.contains(document.activeElement)).toBe(true)
+      expect(document.activeElement).toBe(screen.queryByLabelText(/^Code/))
     );
-    await userEvent.type(
-      screen.getByLabelText("Email address"),
-      "ada@example.test",
-    );
-    await userEvent.type(screen.getByLabelText("Password"), "secret");
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Sign in" }),
-    );
-    expect(await saved).toEqual({ saved: true });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(seen["/api/v1/notes"]).toBe(2);
-    expect(draft.value).toBe("typed but unsaved");
+    await userEvent.keyboard("123456{Enter}");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(field("Email").value).toBe("jane@example.test");
   });
 
-  it("asks for the second factor, and Cancel hands the request its original error", async () => {
-    start((path) =>
-      path === "/api/v1/notes"
-        ? ended()
-        : jsonResponse({ next: "/auth/mfa", status: "mfa-required" })
-    );
-    const failed = fetch("/api/v1/notes");
-    const dialog = await screen.findByRole("dialog", { name: "Sign in again" });
-    await userEvent.type(screen.getByLabelText("Password"), "secret");
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Sign in" }),
-    );
-    expect(await screen.findByLabelText("Authenticator or recovery code"))
-      .toBeTruthy();
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Cancel" }),
-    );
-    expect((await failed).status).toBe(401);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  it("says what was refused and puts the cursor back into the password", async () => {
+    await lose({
+      [NOTES]: ended(),
+      [SIGN_IN]: problemResponse(401, { code: "invalid_credentials" }),
+    });
+    await signIn();
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(field("Email").value).toBe("jane@example.test");
+    expect(document.activeElement).toBe(field("Password"));
   });
 
-  it("shows a refusal in an alert and stays open", async () => {
-    start((path) =>
-      path === "/api/v1/notes"
-        ? ended()
-        : problemResponse(401, { code: "invalid_credentials" })
-    );
-    void fetch("/api/v1/notes");
-    await screen.findByRole("dialog", { name: "Sign in again" });
-    await userEvent.type(
-      screen.getByLabelText("Email address"),
-      "ada@example.test",
-    );
-    await userEvent.type(screen.getByLabelText("Password"), "wrong");
-    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "The email address or password is incorrect.",
-    );
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    // A refused attempt keeps the address the member typed.
-    expect(
-      (screen.getByLabelText("Email address") as HTMLInputElement).value,
-    ).toBe("ada@example.test");
+  it("leaves the request its first answer when it is cancelled", async () => {
+    const { request } = await lose({ [NOTES]: ended() });
+    await press("Cancel");
+    expect((await request).status).toBe(401);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });

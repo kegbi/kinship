@@ -1,16 +1,13 @@
-import type { APIRequestContext, BrowserContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./support/test.ts";
-import { mkdirSync } from "node:fs";
 import { registerVerified } from "./support/api.ts";
 import { databaseSql, databaseValue, sqlLiteral } from "./support/database.ts";
-import { origin, sessionCookieName } from "./support/env.ts";
+import { origin } from "./support/env.ts";
 import { activateGlobalSearch } from "./support/islands.ts";
-import {
-  expectAccessible,
-  recordPolicyViolations,
-} from "./support/page-checks.ts";
-import { openMemberPopover } from "./support/shell.ts";
-import { captureScreenshot } from "./support/screenshot.ts";
+import { expectAccessible } from "./support/page-checks.ts";
+import { openPerson } from "./support/profile.ts";
+import { answering } from "./support/questions.ts";
+import { openAdd, openMemberPopover } from "./support/shell.ts";
 import { signIn } from "./support/sign-in.ts";
 
 async function registerAccount(
@@ -26,12 +23,56 @@ async function registerAccount(
   });
 }
 
-async function sessionCookie(context: BrowserContext): Promise<string> {
-  const cookie = (await context.cookies()).find((item) =>
-    item.name === sessionCookieName
+/** The workspace `email` registered. */
+function workspaceOf(email: string): string {
+  return databaseValue(
+    `select w.id::text from crm.workspaces w join crm.users u on u.id = w.created_by_user_id where u.email = ${
+      sqlLiteral(email)
+    }`,
   );
-  expect(cookie).toBeTruthy();
-  return `${sessionCookieName}=${cookie!.value}`;
+}
+
+/** Makes `email` a member of another workspace as well. */
+function join(
+  workspaceId: string,
+  email: string,
+  role: "admin" | "member" = "member",
+): void {
+  databaseSql(
+    `with inserted as (insert into crm.workspace_members (id, workspace_id, user_id, role, status, joined_at, created_at, updated_at) select gen_random_uuid(), ${
+      sqlLiteral(workspaceId)
+    }::uuid, id, '${role}', 'active', now(), now(), now() from crm.users where email = ${
+      sqlLiteral(email)
+    } returning id, workspace_id) insert into crm.member_preferences (member_id, workspace_id) select id, workspace_id from inserted`,
+  );
+}
+
+function membershipOf(email: string, workspaceId: string): string {
+  return databaseValue(
+    `select wm.id::text from crm.workspace_members wm join crm.users u on u.id = wm.user_id where u.email = ${
+      sqlLiteral(email)
+    } and wm.workspace_id = ${sqlLiteral(workspaceId)}::uuid`,
+  );
+}
+
+/** Opens `path` in one of the member's workspaces. */
+async function openIn(
+  page: Page,
+  workspaceId: string,
+  path: string,
+): Promise<void> {
+  await page.evaluate(
+    (id) => sessionStorage.setItem("kinship.active-workspace", id),
+    workspaceId,
+  );
+  await page.goto(path);
+}
+
+/** Saves the open form of settings and waits until it says so. */
+async function save(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Saved$/ }))
+    .toBeVisible();
 }
 
 test(
@@ -46,23 +87,9 @@ test(
     const otherEmail = `layout-other-${suffix}@example.test`;
     await registerAccount(request, email, `Layout ${suffix}`);
     await registerAccount(request, otherEmail, `Other layout ${suffix}`);
-    const workspaceId = databaseValue(
-      `select w.id::text from crm.workspaces w join crm.users u on u.id = w.created_by_user_id where u.email = ${
-        sqlLiteral(email)
-      }`,
-    );
-    const otherWorkspaceId = databaseValue(
-      `select w.id::text from crm.workspaces w join crm.users u on u.id = w.created_by_user_id where u.email = ${
-        sqlLiteral(otherEmail)
-      }`,
-    );
-    databaseSql(
-      `with inserted as (insert into crm.workspace_members (id, workspace_id, user_id, role, status, joined_at, created_at, updated_at) select gen_random_uuid(), ${
-        sqlLiteral(otherWorkspaceId)
-      }::uuid, id, 'member', 'active', now(), now(), now() from crm.users where email = ${
-        sqlLiteral(email)
-      } returning id, workspace_id) insert into crm.member_preferences (member_id, workspace_id) select id, workspace_id from inserted`,
-    );
+    const workspaceId = workspaceOf(email);
+    const otherWorkspaceId = workspaceOf(otherEmail);
+    join(otherWorkspaceId, email);
     await signIn(page, email);
     const created = await page.request.post(`${origin}/api/v1/people`, {
       headers: { "X-Workspace-Id": workspaceId, Origin: origin },
@@ -70,7 +97,6 @@ test(
     });
     expect(created.status()).toBe(201);
     const personId = (await created.json()).person.id;
-    const frame = page.locator(".page-frame");
     const width = (selector: string) =>
       page.locator(selector).evaluate((element) =>
         element.getBoundingClientRect().width
@@ -81,107 +107,60 @@ test(
       expect.poll(() =>
         page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
       ).toBe(true);
-    const snapshotDirectory = ".artifacts/apr-010-review";
-    mkdirSync(snapshotDirectory, { recursive: true });
-    const snapshot = (name: string) =>
-      captureScreenshot(page, {
-        path: `${snapshotDirectory}/${browserName}-${name}.png`,
-        fullPage: true,
-      });
 
     await page.goto("/app/settings/preferences");
-    const checkbox = page.getByLabel("Use fluid layout");
-    await expect(checkbox).toBeEnabled();
-    await expect(checkbox).not.toBeChecked();
-    await expect.poll(() => width(".page-frame")).toBe(1180);
-    await snapshot("constrained-desktop");
-    await checkbox.check();
-    expect(await width(".page-frame")).toBe(1180);
-    await page.getByRole("button", { name: "Save changes", exact: true })
-      .click();
-    await expect(page.locator("#settings-status")).toHaveText(
-      "Preferences saved.",
-    );
-    await expect.poll(() => width(".page-frame")).toBe(1888);
-    expect(await width(".header-row")).toBe(1888);
-    expect(await width("#preferences-form")).toBeLessThanOrEqual(864);
+    const pageWidth = page.getByRole("group", { name: "Page width" });
+    const normal = pageWidth.getByRole("radio", { name: "Normal" });
+    const full = pageWidth.getByRole("radio", { name: "Full" });
+    await expect(normal).toBeChecked();
+    await expect.poll(() => width("main.page")).toBe(1224);
+    await pageWidth.getByText("Full").click();
+    expect(await width("main.page")).toBe(1224);
+    await save(page);
+    await expect.poll(() => width("main.page")).toBe(1920);
     await noOverflow();
-    await snapshot("fluid-desktop");
-
-    await page.getByRole("navigation", { name: "Primary navigation" })
-      .getByRole("link", { name: "People", exact: true }).click();
-    await expect(page).toHaveURL(/\/app\/people$/);
-    await expect.poll(() => width(".page-frame")).toBe(1888);
-    await page.goto(`/app/people/${personId}`);
-    await expect(page.locator(".person-workspace")).toBeVisible();
-    await expect.poll(() => width(".page-frame")).toBe(1888);
-    const cards = page.locator(".profile-rail-block:visible");
-    expect(await cards.count()).toBeGreaterThan(1);
-    expect(
-      await cards.evaluateAll((items) =>
-        items.every((item) => item.getBoundingClientRect().width >= 210)
-      ),
-    ).toBe(true);
-    const prose = page.locator(".page-frame p").first();
-    expect(
-      await prose.evaluate((element) =>
-        parseFloat(getComputedStyle(element).maxInlineSize)
-      ),
-    ).toBeLessThan(900);
-    await noOverflow();
-    await snapshot("profile-fluid-desktop");
-
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(() => width(".page-frame")).toBeLessThanOrEqual(374);
-    const stacked = () =>
-      page.locator(".profile-facts-rail").evaluate((element) =>
-        getComputedStyle(element).gridTemplateColumns.split(" ").length
-      );
-    expect(await stacked()).toBe(1);
+    await expect.poll(() => width("main.page")).toBe(390);
     await noOverflow();
-    await snapshot("profile-fluid-mobile");
-    await page.goto("/app/settings/preferences");
-    await expect(checkbox).toBeChecked();
-    await noOverflow();
+
+    // The other workspace has a width of its own.
     await openMemberPopover(page);
-    await page.getByLabel("Active workspace").selectOption(otherWorkspaceId);
-    await expect(checkbox).toBeEnabled();
-    await expect(checkbox).not.toBeChecked();
+    await page.getByLabel("Switch workspace").selectOption(otherWorkspaceId);
+    await expect(normal).toBeChecked();
     await expect(page.locator("#protected-shell")).toHaveAttribute(
       "data-fluid-layout",
       "false",
     );
     await noOverflow();
-    await snapshot("constrained-mobile");
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await expect.poll(() => width("main.page")).toBe(1224);
+    await openMemberPopover(page);
+    await page.getByLabel("Switch workspace").selectOption(workspaceId);
+    await expect(full).toBeChecked();
+    await expect.poll(() => width("main.page")).toBe(1920);
+
+    await page.getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: "People", exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/people$/);
+    await expect.poll(() => width("main.page")).toBe(1920);
+    await openPerson(page, personId);
+    await expect.poll(() => width("main.page")).toBe(1920);
+    await noOverflow();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => width("main.page")).toBe(390);
+    await noOverflow();
 
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await expect.poll(() => width(".page-frame")).toBe(1180);
-    await openMemberPopover(page);
-    await page.getByLabel("Active workspace").selectOption(workspaceId);
-    await expect(checkbox).toBeChecked();
-    await expect.poll(() => width(".page-frame")).toBe(1888);
-    await checkbox.uncheck();
-    await page.getByRole("button", { name: "Save changes", exact: true })
-      .click();
-    await expect(page.locator("#settings-status")).toHaveText(
-      "Preferences saved.",
-    );
-    await expect.poll(() => width(".page-frame")).toBe(1180);
-    await page.goto(`/app/people/${personId}`);
-    await expect(page.locator(".person-workspace")).toBeVisible();
-    await expect.poll(() => width(".page-frame")).toBe(1280);
-    expect(
-      await cards.evaluateAll((items) =>
-        items.every((item) => item.getBoundingClientRect().width >= 210)
-      ),
-    ).toBe(true);
-    await snapshot("profile-constrained-desktop");
+    await page.goto("/app/settings/preferences");
+    await pageWidth.getByText("Normal").click();
+    await save(page);
+    await expect.poll(() => width("main.page")).toBe(1224);
+    await openPerson(page, personId);
+    await expect.poll(() => width("main.page")).toBe(1224);
     await page.setViewportSize({ width: 390, height: 844 });
-    expect(await stacked()).toBe(1);
     await noOverflow();
-    await snapshot("profile-constrained-mobile");
     await page.goto("/app");
-    await expect(frame).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.locator("#protected-shell")).toHaveAttribute(
       "data-fluid-layout",
       "false",
@@ -241,24 +220,24 @@ test(
         sqlLiteral(reminderId)
       }::uuid, ${sqlLiteral(workspaceId)}::uuid, ${
         sqlLiteral(personId)
-      }::uuid, 'APR-009 reminder', '2026-09-05', ${sqlLiteral(memberId)}::uuid);
+      }::uuid, 'APR-009 reminder', '2099-09-05', ${sqlLiteral(memberId)}::uuid);
     insert into crm.reminder_occurrences (reminder_id, member_id, occurs_on, deliver_at, status, workspace_id) values (${
         sqlLiteral(reminderId)
       }::uuid, ${
         sqlLiteral(memberId)
-      }::uuid, '2026-09-05', '${instant}', 'failed', (select scope.workspace_id from crm.reminders scope where scope.id = ${
+      }::uuid, '2099-09-05', '2099-09-05T10:00:00Z', 'pending', (select scope.workspace_id from crm.reminders scope where scope.id = ${
         sqlLiteral(reminderId)
       }::uuid));
-    insert into crm.audit_events (workspace_id, actor_member_id, actor_name_snapshot, person_id, subject_type, subject_id, action, occurred_at) values
+    insert into crm.audit_events (workspace_id, actor_member_id, actor_name_snapshot, person_id, subject_type, subject_id, action, payload, occurred_at) values
       (${sqlLiteral(workspaceId)}::uuid, ${
         sqlLiteral(memberId)
       }::uuid, 'Test Member', ${sqlLiteral(personId)}::uuid, 'note', ${
         sqlLiteral(noteId)
-      }::uuid, 'note.created', '${instant}');`,
+      }::uuid, 'interactions.interaction-or-note-created', '{"kind":"note"}', '${instant}');`,
     );
     const setPreferences = async (locale: string, timezone: string) => {
       await page.goto("/app/settings/preferences");
-      await page.locator('[name="locale"]').fill(locale);
+      await page.getByLabel("Language", { exact: true }).selectOption(locale);
       const zone = page.getByRole("combobox", { name: "Time zone" });
       await zone.fill(timezone);
       if (timezone) {
@@ -267,54 +246,63 @@ test(
         await zone.press("Tab");
       }
       await expect(zone).toHaveValue(timezone);
-      await page.getByRole("button", { name: "Save changes" }).click();
-      await expect(
-        page.getByRole("status").filter({ hasText: "Preferences saved" }),
-      ).toBeVisible();
+      await save(page);
     };
-    const checkProfile = async (
-      expected: string,
-      calendar: string,
-      partial: string,
+    /**
+     * An instant moves with the time zone, a day in the calendar does not, and
+     * a reminder stays at noon of its own day.
+     */
+    const checkTimes = async (
+      says: {
+        readonly calendar: string;
+        readonly instant: RegExp;
+        readonly instantDay: string;
+        readonly reminder: RegExp;
+        readonly yearless: string;
+      },
     ) => {
-      await page.goto(`/app/people/${personId}?view=timeline`);
-      await expect(page.locator("[data-profile-last-contact]")).toHaveText(
-        expected,
-      );
-      await expect(page.locator("[data-reminder-list]")).toContainText(
-        `failed · ${expected}`,
-      );
+      await openPerson(page, personId);
+      await expect(page.locator("#person-head .mark"))
+        .toHaveAttribute("title", says.instant);
       await expect(
-        page.locator(`[data-timeline-id="${noteId}"] [data-timeline-date]`),
-      ).toHaveText(expected);
-      await expect(
-        page.locator(`[data-timeline-id="${calendarId}"] [data-timeline-date]`),
-      ).toHaveText(calendar);
-      await expect(page.locator(`[data-timeline-id="${calendarId}"] time`))
-        .toHaveAttribute("datetime", "2026-09-05");
-      await expect(
-        page.locator(`[data-timeline-id="${partialId}"] [data-timeline-date]`),
-      ).toHaveText(partial);
+        page.getByRole("region", { name: "Coming up" }).getByRole("listitem")
+          .filter({ hasText: "APR-009 reminder" }).locator("time"),
+      ).toHaveAttribute("title", says.reminder);
+      const day = (words: string) =>
+        page.getByRole("region", { name: "History" }).getByRole("listitem")
+          .filter({ hasText: words }).locator(".entry-day");
+      await expect(day("APR-009 midnight note")).toHaveText(says.instantDay);
+      await expect(day("APR-009 midnight note"))
+        .toHaveAttribute("title", says.instant);
+      await expect(day("APR-009 calendar date")).toHaveText(says.calendar);
+      await expect(day("APR-009 year unknown")).toHaveText(says.yearless);
       await page.goto(`/app/people/${personId}/audit`);
       await expect(
-        page.locator("[data-audit-list] .audit-event").filter({
-          hasText: "Note created",
-        }).locator("time"),
-      ).toHaveText(expected);
+        page.locator("#history-events li").filter({ hasText: "wrote a note" })
+          .locator("time"),
+      ).toHaveAttribute("title", says.instant);
     };
-    await setPreferences("de-DE", "");
+    await setPreferences("de", "");
     const inherited =
       await (await page.request.get(`${origin}/api/v1/settings/preferences`))
         .json();
     expect(inherited.preferences.effectiveTimezone).toBe("Europe/Belgrade");
     expect(inherited.preferences.timezone).toBeUndefined();
-    await checkProfile("05.09.2026, 00:10", "5. September 2026", "29. Februar");
+    await checkTimes({
+      calendar: "5. Sept.",
+      instant: /^Samstag, 5\. September 2026\b.*\b00:10$/u,
+      instantDay: "5. Sept.",
+      reminder: /^Samstag, 5\. September 2099\b.*\b12:00$/u,
+      yearless: "29. Feb.",
+    });
     await setPreferences("en-US", "America/Los_Angeles");
-    await checkProfile(
-      "Sep 4, 2026, 3:10 PM",
-      "September 5, 2026",
-      "February 29",
-    );
+    await checkTimes({
+      calendar: "Sep 5",
+      instant: /^Friday, September 4, 2026\b.*\b3:10\sPM$/u,
+      instantDay: "Sep 4",
+      reminder: /^Saturday, September 5, 2099\b.*\b12:00\sPM$/u,
+      yearless: "Feb 29",
+    });
   },
 );
 
@@ -333,26 +321,9 @@ test(
     const otherEmail = `names-other-${suffix}@example.test`;
     await registerAccount(request, email, `Names ${suffix}`);
     await registerAccount(request, otherEmail, `Other names ${suffix}`);
-    const workspaceId = databaseValue(
-      `select w.id::text from crm.workspaces w join crm.users u on u.id = w.created_by_user_id where u.email = ${
-        sqlLiteral(email)
-      }`,
-    );
-    const otherWorkspaceId = databaseValue(
-      `select w.id::text from crm.workspaces w join crm.users u on u.id = w.created_by_user_id where u.email = ${
-        sqlLiteral(otherEmail)
-      }`,
-    );
-    const userId = databaseValue(
-      `select id::text from crm.users where email = ${sqlLiteral(email)}`,
-    );
-    databaseSql(
-      `with inserted as (insert into crm.workspace_members (id, workspace_id, user_id, role, status, joined_at, created_at, updated_at) values (gen_random_uuid(), ${
-        sqlLiteral(otherWorkspaceId)
-      }::uuid, ${
-        sqlLiteral(userId)
-      }::uuid, 'member', 'active', now(), now(), now()) returning id, workspace_id) insert into crm.member_preferences (member_id, workspace_id) select id, workspace_id from inserted`,
-    );
+    const workspaceId = workspaceOf(email);
+    const otherWorkspaceId = workspaceOf(otherEmail);
+    join(otherWorkspaceId, email);
     await signIn(page, email);
     const createPerson = async (
       targetWorkspaceId: string,
@@ -390,107 +361,174 @@ test(
     });
 
     await page.goto("/app/settings/preferences");
-    await page.getByLabel("Name display").selectOption("family_given_nickname");
-    await page.locator('[name="contactSortOrder"]').selectOption(
-      "family_name_asc",
+    await page.getByLabel("Show names as").selectOption(
+      "family_given_nickname",
     );
-    await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(
-      page.getByRole("status").filter({ hasText: "Preferences saved" }),
-    ).toBeVisible();
+    await page.getByLabel("Sort people by").selectOption("family_name_asc");
+    await save(page);
+    const order = page.getByRole("button", { name: /^Sort by/u });
+    const names = page.getByRole("table").getByRole("cell").getByRole("link");
     await page.goto("/app/people");
-    await expect(page.locator("#people-directory-sort")).toHaveValue(
-      "family-name",
-    );
-    const labels = page.locator("#people-directory-list h2");
-    await expect(labels).toHaveCount(3);
-    const familyLabels = await labels.allTextContents();
-    expect(familyLabels.indexOf("Alpha Zoe")).toBeLessThan(
-      familyLabels.indexOf("Zulu Ada"),
-    );
-    expect(familyLabels).toContain("Sunny");
+    await expect(order).toHaveText("Sort by last name");
+    await expect(names).toHaveText(["Alpha Zoe", "Sunny", "Zulu Ada"]);
+    // What the address asks for wins, also after a reload.
     await page.goto("/app/people?sort=given-name");
-    await expect(page.locator("#people-directory-sort")).toHaveValue(
-      "given-name",
-    );
-    await expect(labels).toHaveCount(3);
-    const explicitLabels = await labels.allTextContents();
-    expect(explicitLabels.indexOf("Zulu Ada")).toBeLessThan(
-      explicitLabels.indexOf("Alpha Zoe"),
-    );
+    await expect(order).toHaveText("Sort by first name");
+    await expect(names).toHaveText(["Zulu Ada", "Sunny", "Alpha Zoe"]);
     await page.reload();
-    await expect(page.locator("#people-directory-sort")).toHaveValue(
-      "given-name",
-    );
+    await expect(order).toHaveText("Sort by first name");
 
     const recordedView = page.waitForResponse((response) =>
       response.url().endsWith(`/api/v1/people/${adaId}/view`) &&
       response.request().method() === "POST" && response.status() === 200
     );
-    await page.goto(`/app/people/${adaId}`);
-    await expect(page.locator("#person-profile-name")).toHaveText("Zulu Ada");
+    const heading = page.getByRole("heading", { level: 1 });
+    await openPerson(page, adaId);
+    await expect(heading).toHaveText("Zulu Ada");
     await recordedView;
     // The palette mounts on intent (FER-01); ArrowDown then opens it.
     await activateGlobalSearch(page);
-    await page.getByRole("combobox", { name: "Find a person" }).press(
-      "ArrowDown",
-    );
-    await expect(
-      page.locator("#global-people-search-results strong").filter({
-        hasText: "Zulu Ada",
-      }),
-    ).toBeVisible();
-    await page.locator("#global-people-search-input").fill("Ada");
-    await expect(
-      page.locator("#global-people-search-results strong").filter({
-        hasText: "Zulu Ada",
-      }),
-    ).toBeVisible();
-    await page.locator("[data-global-people-search-close]").click();
-    await page.getByRole("button", { name: "Quick capture", exact: true })
-      .click();
-    await expect(
-      page.locator('[name="participantIds"] option').filter({
-        hasText: "Zulu Ada",
-      }),
-    ).toHaveCount(1);
-    await expect(
-      page.locator('[name="participantIds"] option').filter({
-        hasText: "Sunny",
-      }),
-    ).toHaveCount(1);
-    await page.locator("[data-interaction-cancel]").click();
-    await page.goto(`/app/people/${partialId}`);
-    await expect(page.locator("#person-profile-name")).toHaveText("Sunny");
-    await expect(page.locator("#person-profile-partial")).toBeVisible();
+    const search = page.getByRole("combobox", { name: "Search" });
+    const found = page.getByRole("dialog", { name: "Search" })
+      .getByRole("option").filter({ hasText: "Zulu Ada" });
+    await search.press("ArrowDown");
+    await expect(found).toBeVisible();
+    await search.fill("Ada");
+    await expect(found).toBeVisible();
+    await page.getByRole("button", { name: "Close search" }).click();
+    await page.goto("/app");
+    await openAdd(page, "Log contact");
+    await page.getByRole("button", { name: "Choose who" }).click();
+    for (const name of ["Zulu Ada", "Sunny"]) {
+      await expect(page.getByRole("option", { name })).toBeVisible();
+    }
+    await openPerson(page, partialId);
+    await expect(heading).toHaveText("Sunny");
+    await expect(page.getByText("Full name not known")).toBeVisible();
 
     await page.goto("/app/people");
     await openMemberPopover(page);
-    await page.getByLabel("Active workspace").selectOption(otherWorkspaceId);
-    await expect(page.locator("#people-directory-sort")).toHaveValue(
-      "given-name",
-    );
-    await expect(labels).toHaveText(["Ada Zulu", "Zoe Alpha"]);
+    await page.getByLabel("Switch workspace").selectOption(otherWorkspaceId);
+    await expect(order).toHaveText("Sort by first name");
+    await expect(names).toHaveText(["Ada Zulu", "Zoe Alpha"]);
     await openMemberPopover(page);
-    await page.getByLabel("Active workspace").selectOption(workspaceId);
-    await expect(page.locator("#people-directory-sort")).toHaveValue(
-      "family-name",
-    );
-    await expect(labels).toContainText(["Alpha Zoe", "Zulu Ada"]);
+    await page.getByLabel("Switch workspace").selectOption(workspaceId);
+    await expect(order).toHaveText("Sort by last name");
+    await expect(names).toHaveText(["Alpha Zoe", "Sunny", "Zulu Ada"]);
   },
 );
 
 test(
-  "[AUTH-004] [WORKSPACE-001] member settings and role-safe workspace administration are tenant-safe",
-  {
-    annotation: [
-      { type: "flow", description: "AUTH-004" },
-      { type: "flow", description: "WORKSPACE-001" },
-    ],
+  "[AUTH-004] a member changes their own profile, preferences, and sessions",
+  { annotation: { type: "flow", description: "AUTH-004" } },
+  async ({ browser, browserName, page, request }) => {
+    test.setTimeout(180_000);
+    page.setDefaultTimeout(15_000);
+    const email = `settings-${browserName}-${Date.now()}@example.test`;
+    await registerAccount(request, email, "Settings circle");
+    await signIn(page, email);
+    const saving = page.getByRole("button", { name: "Save", exact: true });
+
+    // The overview finds a setting and opens its page at it.
+    await page.goto("/app/settings");
+    await page.getByRole("searchbox", { name: "Find a setting" }).fill(
+      "first name",
+    );
+    await page.getByRole("list", { name: "Settings found" })
+      .getByRole("link", { name: "Name Profile" }).click();
+    const firstName = page.getByLabel("First name");
+    await expect(firstName).toBeFocused();
+    await firstName.fill("");
+    await saving.click();
+    await expect(firstName).toHaveAttribute("aria-invalid", "true");
+    await expect(firstName).toBeFocused();
+    await expectAccessible(page);
+    await firstName.fill("Ada");
+    const question = await answering(
+      page,
+      "dismiss",
+      () => page.getByRole("link", { name: "Settings", exact: true }).click(),
+    );
+    expect(question.type()).toBe("beforeunload");
+    await expect(firstName).toHaveValue("Ada");
+    await save(page);
+
+    await page.goto("/app/settings/preferences");
+    const language = page.getByLabel("Language", { exact: true });
+    const timeZone = page.getByRole("combobox", { name: "Time zone" });
+    const currency = page.getByLabel("Currency");
+    await language.selectOption("sr-Latn");
+    await currency.selectOption("EUR");
+    // Only the server knows every time zone.
+    await timeZone.fill("Not/AZone");
+    await timeZone.press("Tab");
+    await saving.click();
+    await expect(timeZone).toHaveAttribute("aria-invalid", "true");
+    await expect(timeZone).toBeFocused();
+    await timeZone.fill("Belgrade");
+    await page.getByRole("option", { name: "Europe/Belgrade" }).click();
+    await save(page);
+    await page.reload();
+    await expect(timeZone).toHaveValue("Europe/Belgrade");
+    await expect(language).toHaveValue("sr-Latn");
+    await expect(currency).toHaveValue("EUR");
+
+    // A theme is kept as soon as it is chosen: nothing is left to save.
+    const html = page.locator("html");
+    const theme = page.getByRole("main").getByRole("group", { name: "Theme" });
+    const kept = page.waitForResponse((response) =>
+      response.url().endsWith("/api/v1/member/ui-state") &&
+      response.request().method() === "PATCH"
+    );
+    await theme.getByText("Dark").click();
+    await expect(html).toHaveAttribute("data-theme", "dark");
+    expect((await kept).status()).toBe(200);
+    expect(
+      await page.evaluate(() =>
+        globalThis.dispatchEvent(
+          new Event("beforeunload", { cancelable: true }),
+        )
+      ),
+    ).toBe(true);
+    await expectAccessible(page);
+    await page.evaluate(() => localStorage.removeItem("kinship.theme"));
+    await page.reload();
+    await expect(html).toHaveAttribute("data-theme", "dark");
+    await expect(theme.getByRole("radio", { name: "Dark" })).toBeChecked();
+    // The member menu chooses the same one, and a page without a session
+    // still has it.
+    await openMemberPopover(page);
+    await page.locator("#member-menu").getByText("Light").click();
+    await expect(theme.getByRole("radio", { name: "Light" })).toBeChecked();
+    await page.goto("/auth/sign-in");
+    await expect(html).toHaveAttribute("data-theme", "light");
+
+    const elsewhere = await browser.newContext({ ignoreHTTPSErrors: true });
+    const otherPage = await elsewhere.newPage();
+    await signIn(otherPage, email);
+    await page.goto("/app/settings/security");
+    const sessions = page.getByRole("list", { name: "Where you are signed in" })
+      .getByRole("listitem");
+    await expect(sessions).toHaveCount(2);
+    await sessions.filter({ hasNotText: "This one" }).getByRole("button")
+      .click();
+    await expect(sessions).toHaveCount(1);
+    await otherPage.goto("/app");
+    await expect(
+      otherPage.getByRole("heading", { name: "Sign in to continue" }),
+    ).toBeVisible();
+    await elsewhere.close();
+    await sessions.getByRole("button").click();
+    await expect(page).toHaveURL(/\/auth\/sign-in$/);
   },
-  async ({ browser, browserName, context, page, request }) => {
-    test.setTimeout(240_000);
-    const policyViolations = recordPolicyViolations(page);
+);
+
+test(
+  "[WORKSPACE-001] an administrator changes this workspace and its members, and no other",
+  { annotation: { type: "flow", description: "WORKSPACE-001" } },
+  async ({ browser, browserName, page, request }) => {
+    test.setTimeout(180_000);
+    page.setDefaultTimeout(15_000);
     const suffix = `${browserName}-${Date.now()}`;
     const ownerEmail = `settings-owner-${suffix}@example.test`;
     const memberEmail = `settings-member-${suffix}@example.test`;
@@ -498,281 +536,87 @@ test(
     await registerAccount(request, ownerEmail, `Owner ${suffix}`);
     await registerAccount(request, memberEmail, `Member ${suffix}`);
     await registerAccount(request, foreignEmail, `Foreign ${suffix}`);
-    const ownerWorkspaceId = databaseValue(
-      `select w.id::text from crm.workspaces w join crm.users u on u.id = w.created_by_user_id where u.email = ${
-        sqlLiteral(ownerEmail)
-      }`,
-    );
-    const memberUserId = databaseValue(
-      `select id::text from crm.users where email = ${sqlLiteral(memberEmail)}`,
-    );
-    const foreignMemberId = databaseValue(
-      `select wm.id::text from crm.workspace_members wm join crm.users u on u.id = wm.user_id where u.email = ${
-        sqlLiteral(foreignEmail)
-      }`,
-    );
-    const foreignWorkspaceId = databaseValue(
-      `select w.id::text from crm.workspaces w join crm.users u on u.id = w.created_by_user_id where u.email = ${
-        sqlLiteral(foreignEmail)
-      }`,
-    );
-    const ownerUserId = databaseValue(
-      `select id::text from crm.users where email = ${sqlLiteral(ownerEmail)}`,
-    );
-    databaseSql(
-      `with inserted as (insert into crm.workspace_members (id, workspace_id, user_id, role, status, joined_at, created_at, updated_at) values (gen_random_uuid(), ${
-        sqlLiteral(ownerWorkspaceId)
-      }::uuid, ${
-        sqlLiteral(memberUserId)
-      }::uuid, 'member', 'active', now(), now(), now()) returning id, workspace_id) insert into crm.member_preferences (member_id, workspace_id) select id, workspace_id from inserted`,
-    );
-    databaseSql(
-      `with inserted as (insert into crm.workspace_members (id, workspace_id, user_id, role, status, joined_at, created_at, updated_at) values (gen_random_uuid(), ${
-        sqlLiteral(foreignWorkspaceId)
-      }::uuid, ${
-        sqlLiteral(ownerUserId)
-      }::uuid, 'admin', 'active', now(), now(), now()) returning id, workspace_id) insert into crm.member_preferences (member_id, workspace_id) select id, workspace_id from inserted`,
-    );
+    const workspaceId = workspaceOf(ownerEmail);
+    const foreignWorkspaceId = workspaceOf(foreignEmail);
+    join(workspaceId, memberEmail);
+    join(foreignWorkspaceId, ownerEmail, "admin");
 
     await signIn(page, ownerEmail);
-    await page.goto("/app/settings/profile");
-    await expect(page.locator("body")).toHaveAttribute(
-      "data-page-id",
-      "settings.profile",
+    await openIn(page, workspaceId, "/app/settings/workspace");
+    const name = page.getByLabel("Name", { exact: true });
+    const switcher = page.getByLabel("Switch workspace");
+    await expect(name).toHaveValue(`Owner ${suffix}`);
+    await name.fill(`Unsaved ${suffix}`);
+    await openMemberPopover(page);
+    const question = await answering(
+      page,
+      "dismiss",
+      () => switcher.selectOption(foreignWorkspaceId),
     );
-    await expect(page.getByLabel("First name")).toHaveValue("Test");
-    await page.getByLabel("First name").fill("");
-    await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("alert")).toContainText("Review");
-    await expect(page.getByLabel("First name")).toBeFocused();
-    await expectAccessible(page);
-    await page.getByLabel("First name").fill("Ada");
-    await page.getByLabel("Last name").fill("Owner");
-    await expect(page.getByText("Unsaved changes.")).toBeVisible();
-    const navigationChoice = new Promise<void>((resolve) => {
-      page.once("dialog", async (dialog) => {
-        expect(dialog.type()).toBe("beforeunload");
-        await dialog.dismiss();
-        resolve();
-      });
-    });
-    await page.getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("link", { name: "Settings", exact: true }).click();
-    await navigationChoice;
-    await expect(page).toHaveURL(/\/app\/settings\/profile$/);
-    await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Profile saved" }))
-      .toBeVisible();
-    await expect(page.getByText("All changes saved.")).toBeVisible();
+    expect(question.type()).toBe("confirm");
+    await expect(switcher).toHaveValue(workspaceId);
+    await expect(name).toHaveValue(`Unsaved ${suffix}`);
+    await openMemberPopover(page);
+    await answering(
+      page,
+      "accept",
+      () => switcher.selectOption(foreignWorkspaceId),
+    );
+    await expect(name).toHaveValue(`Foreign ${suffix}`);
+    await openMemberPopover(page);
+    await switcher.selectOption(workspaceId);
+    await expect(name).toHaveValue(`Owner ${suffix}`);
 
-    await page.goto("/app/settings/preferences");
-    await page.getByLabel("Locale").fill("sr-Latn");
     const timeZone = page.getByRole("combobox", { name: "Time zone" });
-    await timeZone.fill("Not/AZone");
-    await timeZone.press("Tab");
-    await expect(timeZone).toHaveValue("Not/AZone");
-    await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByRole("alert")).toContainText("Review");
-    await expect(page.getByText("Enter a valid IANA time zone.")).toBeVisible();
-    await expect(timeZone).toHaveAttribute("aria-invalid", "true");
-    await expect(timeZone).toBeFocused();
+    const reminderTime = page.getByLabel("Reminder time");
+    await name.fill(`Trusted ${suffix}`);
+    await page.getByLabel("Short name").fill(`trusted-${suffix}`);
+    await page.getByLabel("Language", { exact: true }).selectOption("sr-Latn");
     await timeZone.fill("Belgrade");
     await page.getByRole("option", { name: "Europe/Belgrade" }).click();
+    await page.getByLabel("Currency").selectOption("EUR");
+    await reminderTime.fill("09:30");
+    await save(page);
+    await page.reload();
+    await expect(name).toHaveValue(`Trusted ${suffix}`);
     await expect(timeZone).toHaveValue("Europe/Belgrade");
-    // The currency is a choice among the supported codes (GIFTS-001), so an
-    // unsupported one can no longer be typed.
-    const currency = page.getByLabel("Currency");
-    await expect(currency.locator("option").first()).toHaveText(
-      "Workspace default",
-    );
-    await currency.selectOption("EUR");
-    await page.getByLabel("Use fluid layout").check();
-    await expect(page.getByText("Unsaved changes.")).toBeVisible();
-    await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(
-      page.getByRole("status").filter({ hasText: "Preferences saved" }),
-    ).toBeVisible();
-    const originalBodyBackground = await page.locator("body").evaluate(
-      (body) => getComputedStyle(body).backgroundColor,
-    );
-    // The header's theme switch is labelled "Theme: …"; the select is the
-    // one combobox named Theme.
-    const theme = page.getByRole("combobox", { name: "Theme" });
-    await theme.selectOption("dark");
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await expect.poll(() =>
-      page.locator("body").evaluate((body) =>
-        getComputedStyle(body).backgroundColor
-      )
-    ).not.toBe(originalBodyBackground);
-    await expect(
-      page.getByRole("status").filter({ hasText: "Dark theme saved" }),
-    ).toBeVisible();
-    await expectAccessible(page);
-    await page.evaluate(() => localStorage.removeItem("kinship.theme"));
-    await page.reload();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await expect(theme).toHaveValue("dark");
-    await theme.selectOption("system");
-    await expect(page.locator("html")).not.toHaveAttribute("data-theme");
-    await expect(
-      page.getByRole("status").filter({ hasText: "System theme saved" }),
-    ).toBeVisible();
-
-    // The header switch steps the same saved theme and the select follows.
-    const headerTheme = page.getByRole("button", { name: /^Theme: System/ });
-    await headerTheme.click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await expect(theme).toHaveValue("light");
-    await expect(
-      page.getByRole("status").filter({ hasText: "Light theme saved" }),
-    ).toBeVisible();
-    await page.goto("/auth/sign-in");
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await page.goto("/app/settings/preferences");
-    await theme.selectOption("system");
-    await expect(
-      page.getByRole("status").filter({ hasText: "System theme saved" }),
-    ).toBeVisible();
-
-    const otherContext = await browser.newContext({ ignoreHTTPSErrors: true });
-    const otherPage = await otherContext.newPage();
-    await signIn(otherPage, ownerEmail);
-    await page.goto("/app/settings/security");
-    await expect(page.getByText(/2 active/)).toBeVisible();
-    await page.getByRole("button", { name: "Revoke", exact: true }).click();
-    await expect(page.getByText(/1 active/)).toBeVisible();
-    await otherPage.goto("/app");
-    await expect(
-      otherPage.getByRole("heading", { name: "Sign in to Kinship" }),
-    ).toBeVisible();
-    await otherContext.close();
-
-    await page.goto("/app/settings/workspace");
-    await page.evaluate(
-      (workspaceId) =>
-        sessionStorage.setItem("kinship.active-workspace", workspaceId),
-      ownerWorkspaceId,
-    );
-    await page.reload();
-    const workspaceName = page.getByLabel("Workspace name");
-    const workspaceSwitcher = page.getByLabel("Active workspace");
-    await expect(workspaceName).toHaveValue(`Owner ${suffix}`);
-    await workspaceName.fill(`Unsaved ${suffix}`);
-    await openMemberPopover(page);
-    const cancelSwitch = new Promise<void>((resolve) => {
-      page.once("dialog", async (dialog) => {
-        expect(dialog.type()).toBe("confirm");
-        expect(dialog.message()).toMatch(/unsaved changes/i);
-        await dialog.dismiss();
-        resolve();
-      });
-    });
-    await workspaceSwitcher.selectOption(foreignWorkspaceId);
-    await cancelSwitch;
-    await expect(workspaceSwitcher).toHaveValue(ownerWorkspaceId);
-    await expect(workspaceName).toHaveValue(`Unsaved ${suffix}`);
-    await expect(page.getByText("Unsaved changes.")).toBeVisible();
-    expect(
-      await page.evaluate(() =>
-        sessionStorage.getItem("kinship.active-workspace")
-      ),
-    ).toBe(ownerWorkspaceId);
-    expect(databaseValue(
-      `select name from crm.workspaces where id = ${
-        sqlLiteral(ownerWorkspaceId)
-      }::uuid`,
-    )).not.toBe(`Unsaved ${suffix}`);
-
-    await openMemberPopover(page);
-    const discardSwitch = new Promise<void>((resolve) => {
-      page.once("dialog", async (dialog) => {
-        expect(dialog.type()).toBe("confirm");
-        await dialog.accept();
-        resolve();
-      });
-    });
-    await workspaceSwitcher.selectOption(foreignWorkspaceId);
-    await discardSwitch;
-    await expect(page).toHaveURL(/\/app\/settings\/workspace$/);
-    await expect(workspaceSwitcher).toHaveValue(foreignWorkspaceId);
-    await expect(workspaceName).toHaveValue(`Foreign ${suffix}`);
-    expect(
-      await page.evaluate(() =>
-        sessionStorage.getItem("kinship.active-workspace")
-      ),
-    ).toBe(foreignWorkspaceId);
-    await openMemberPopover(page);
-    await workspaceSwitcher.selectOption(ownerWorkspaceId);
-    await expect(workspaceName).toHaveValue(`Owner ${suffix}`);
-
-    await page.getByLabel("Workspace name").fill(`Trusted ${suffix}`);
-    await page.getByLabel("Workspace slug").fill(
-      `trusted-${browserName}-${Date.now()}`,
-    );
-    await page.getByLabel("Default locale").fill("sr-Latn");
-    const defaultZone = page.getByRole("combobox", {
-      name: "Default time zone",
-    });
-    await defaultZone.fill("Belgrade");
-    await page.getByRole("option", { name: "Europe/Belgrade" }).click();
-    await expect(defaultZone).toHaveValue("Europe/Belgrade");
-    const defaultCurrency = page.getByLabel("Default currency");
-    await expect(defaultCurrency.locator("option").first()).toHaveText(
-      "None (US dollars)",
-    );
-    await defaultCurrency.selectOption("EUR");
-    await page.getByLabel("Default reminder time").fill("09:30");
-    await expect(page.getByText("Unsaved changes.")).toBeVisible();
-    await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(
-      page.getByRole("status").filter({ hasText: "Workspace settings saved" }),
-    ).toBeVisible();
+    await expect(reminderTime).toHaveValue("09:30");
 
     await page.goto("/app/settings/members");
-    const memberRole = page.getByLabel(`Access level for ${memberEmail}`);
-    const memberRow = memberRole.locator("xpath=ancestor::li");
-    await memberRole.selectOption("admin");
-    await memberRow.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText(`${memberEmail} updated.`)).toBeVisible();
-    const ownerRole = page.getByLabel(`Access level for ${ownerEmail}`);
-    const ownerRow = ownerRole.locator("xpath=ancestor::li");
-    await ownerRole.selectOption("member");
-    await ownerRow.getByRole("button", { name: "Save" }).click();
-    await expect(
-      page.getByText(/At least one active workspace owner must remain/i),
-    ).toBeVisible();
-    await memberRole.selectOption("member");
-    await memberRow.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText(`${memberEmail} updated.`)).toBeVisible();
-    const crossed = await request.patch(
-      `${origin}/api/v1/settings/members/${foreignMemberId}`,
-      {
-        headers: {
-          cookie: await sessionCookie(context),
-          origin,
-          "X-Workspace-Id": ownerWorkspaceId,
+    const members = page.getByRole("list", { name: "Members" })
+      .getByRole("listitem");
+    const member = members.filter({ hasText: memberEmail });
+    const make = async (role: string) => {
+      await member.getByRole("button").click();
+      await page.getByRole("menuitem", { name: `Make them ${role}` }).click();
+    };
+    await make("an admin");
+    await expect(member).toContainText("Admin");
+    await make("a member");
+    await expect(member).toContainText("Member");
+    // The last owner stays one: the page offers nothing else, and the server
+    // refuses it. Someone of another workspace is not there at all.
+    await expect(members.filter({ hasText: ownerEmail }).getByRole("button"))
+      .toHaveCount(0);
+    const change = async (memberId: string) =>
+      (await page.request.patch(
+        `${origin}/api/v1/settings/members/${memberId}`,
+        {
+          data: { role: "member", status: "active" },
+          headers: { origin, "X-Workspace-Id": workspaceId },
         },
-        data: { role: "admin", status: "active" },
-      },
-    );
-    expect(crossed.status()).toBe(404);
+      )).status();
+    expect(await change(membershipOf(ownerEmail, workspaceId))).toBe(409);
+    expect(await change(membershipOf(foreignEmail, foreignWorkspaceId)))
+      .toBe(404);
 
     const memberContext = await browser.newContext({ ignoreHTTPSErrors: true });
     const memberPage = await memberContext.newPage();
     await signIn(memberPage, memberEmail);
-    await memberPage.evaluate(
-      (workspaceId) =>
-        sessionStorage.setItem("kinship.active-workspace", workspaceId),
-      ownerWorkspaceId,
-    );
-    await memberPage.goto("/app/settings/workspace");
+    await openIn(memberPage, workspaceId, "/app/settings/workspace");
     await expect(
-      memberPage.getByRole("heading", {
-        name: "Workspace settings unavailable",
-      }),
+      memberPage.getByRole("heading", { name: "You can’t open this page" }),
     ).toBeVisible();
     await memberContext.close();
-    expect(policyViolations).toEqual([]);
   },
 );

@@ -1,12 +1,12 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect, test } from "./support/test.ts";
-import { registerVerified } from "./support/api.ts";
-import { saveNewPerson } from "./support/directory.ts";
+import { createPerson, registerVerified } from "./support/api.ts";
 import { mailOrigin, origin } from "./support/env.ts";
 import { bareToken } from "./support/mail.ts";
-import { settlePersonWorkspace } from "./support/navigation.ts";
 import { expectAccessible } from "./support/page-checks.ts";
+import { openPerson } from "./support/profile.ts";
 import {
+  addReminder,
   ageDueReminder,
   bringReminderDue,
   upcomingSendTime,
@@ -56,61 +56,22 @@ async function reminderMail(
   return text!;
 }
 
-/** Saves the reminder-delivery preferences through the settings form. */
-async function chooseDelivery(
-  page: Page,
-  delivery: "both" | "email" | "in_app",
-  digestTime: string,
-): Promise<void> {
+/** Chooses reminders by email, and at what time all of a day's come at once. */
+async function chooseEmail(page: Page, digestTime: string): Promise<void> {
   await page.goto("/app/settings/preferences");
-  const form = page.locator("#preferences-form");
-  const choice = form.getByLabel("Reminder delivery");
-  await expect(choice).toBeEnabled();
-  await form.getByLabel("Time zone").fill("UTC");
-  await choice.selectOption(delivery);
-  await form.getByLabel("Daily email digest").fill(digestTime);
-  await expect(page.locator("#reminder-delivery-hint")).toContainText(
-    "verified email address",
-  );
-  await form.getByRole("button", { name: "Save changes", exact: true })
-    .click();
-  await expect(page.locator("#settings-status")).toHaveText(
-    "Preferences saved.",
-  );
-}
-
-/** Adds a one-time reminder that comes due at `at`, read in UTC. */
-async function addReminder(
-  page: Page,
-  profilePath: string,
-  title: string,
-  at: Date,
-): Promise<void> {
-  await page.goto(`${profilePath}?section=reminders`);
-  await settlePersonWorkspace(page);
-  const section = page.locator("#profile-section-reminders");
-  const form = section.locator("form");
-  const reminderTitle = form.getByLabel("Title");
-  await section.getByRole("button", { name: "Add reminder" }).click();
-  await expect(form).toBeVisible();
-  await expect(reminderTitle).toBeFocused();
-  await reminderTitle.pressSequentially(title);
-  await expect(reminderTitle).toHaveValue(title);
-  await form.getByLabel("First date").fill(at.toISOString().slice(0, 10));
-  await form.getByLabel("Send time").fill(at.toISOString().slice(11, 16));
-  await form.getByLabel("Repeat").selectOption("none");
-  await form.getByRole("button", { name: "Save reminder" }).click();
-  await expect(section.locator("li", { hasText: title })).toContainText(
-    "pending",
-  );
+  await page.getByLabel("Remind me").selectOption({ label: "By email" });
+  await page.getByLabel("Daily digest").fill(digestTime);
+  await page.getByRole("button", { exact: true, name: "Save" }).click();
+  await expect(page.getByRole("status").filter({ hasText: /^Saved$/u }))
+    .toBeVisible();
 }
 
 test(
-  "[PLANNING-003] delivers a reminder email with the person link, then a daily digest",
+  "[PLANNING-003] gets a reminder by email with a link to the person, then a daily digest",
   { annotation: { type: "flow", description: "PLANNING-003" } },
   async ({ browserName, page, request }) => {
     test.setTimeout(240_000);
-    page.setDefaultTimeout(15_000);
+    page.setDefaultTimeout(10_000);
     const email = `reminder-email-${browserName}-${Date.now()}@example.test`;
     await registerVerified(request, {
       email,
@@ -119,33 +80,39 @@ test(
       workspaceName: "Email reminders",
     }, bareToken);
     await signIn(page, email);
-    const profilePath = await saveNewPerson(page, "Ada", "Lovelace");
-    const personLink = `${origin}${profilePath}`;
+    const ada = await createPerson(page.request, {
+      familyName: "Lovelace",
+      givenName: "Ada",
+    });
+    const personLink = `${origin}/app/people/${ada}`;
 
-    // Immediate email: no digest time, so the reminder is sent when due.
-    await chooseDelivery(page, "email", "");
+    // Without a digest each is sent when it is due.
+    await chooseEmail(page, "");
     await expectAccessible(page);
+    await openPerson(page, ada);
     const immediateAt = upcomingSendTime();
-    await addReminder(page, profilePath, "Email Ada once", immediateAt);
+    await addReminder(page, "Email Ada once", immediateAt);
     bringReminderDue(email, "Email Ada once", immediateAt);
-    const immediate = await reminderMail(request, email, /Email Ada once/);
+    const immediate = await reminderMail(request, email, /Email Ada once/u);
     expect(immediate).toContain(personLink);
 
-    // Digest: a reminder due since the last digest time waits for the next
-    // one, and those due before a digest time arrive together then. Five
-    // minutes ago is the latest digest time throughout, read in UTC.
+    // One that is due since the last digest waits for the next, and those due
+    // before a digest come in it together. The last digest was five minutes
+    // ago throughout, read in UTC.
     const digestAt = new Date(Date.now() - 5 * 60_000);
-    await chooseDelivery(page, "email", digestAt.toISOString().slice(11, 16));
+    await chooseEmail(page, digestAt.toISOString().slice(11, 16));
+    await openPerson(page, ada);
     const digestDue = upcomingSendTime();
-    await addReminder(page, profilePath, "Digest Ada later", digestDue);
+    await addReminder(page, "Digest Ada later", digestDue);
     bringReminderDue(email, "Digest Ada later", digestDue);
     await page.waitForTimeout(HELD_MS);
-    expect(await findMail(request, email, /Digest Ada later/)).toBeUndefined();
+    expect(await findMail(request, email, /Digest Ada later/u))
+      .toBeUndefined();
     ageDueReminder(email, "Digest Ada later");
     const digest = await reminderMail(
       request,
       email,
-      /You have 1 reminder due\.[\s\S]*Digest Ada later/,
+      /You have 1 reminder due\.[\s\S]*Digest Ada later/u,
     );
     expect(digest).toContain(personLink);
     expect(digest).not.toContain("Email Ada once");

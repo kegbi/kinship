@@ -1,18 +1,17 @@
 import { expect, test } from "./support/test.ts";
-import { waitForIsland } from "./support/islands.ts";
-import { settlePersonWorkspace } from "./support/navigation.ts";
-import { registerVerified } from "./support/api.ts";
-import { createPersonThroughUi } from "./support/directory.ts";
+import { createPerson, registerVerified } from "./support/api.ts";
 import { origin } from "./support/env.ts";
 import { bareToken } from "./support/mail.ts";
 import { expectAccessible } from "./support/page-checks.ts";
-import { submitSignIn } from "./support/sign-in.ts";
+import { choosePersonAction, openPerson } from "./support/profile.ts";
+import { openAdd } from "./support/shell.ts";
+import { signIn } from "./support/sign-in.ts";
 
 test(
-  "[INTERACTION-001] logs and reviews a multi-person activity and favorite note",
+  "[INTERACTION-001] writes down an evening with two people, and a note worth keeping",
   { annotation: { type: "flow", description: "INTERACTION-001" } },
   async ({ browserName, page, request }) => {
-    test.setTimeout(300_000);
+    page.setDefaultTimeout(10_000);
     const email = `interactions-${browserName}-${Date.now()}@example.test`;
     await registerVerified(request, {
       email,
@@ -20,209 +19,92 @@ test(
       lastName: "Writer",
       workspaceName: "Shared history",
     }, bareToken);
-
-    await submitSignIn(page, email);
-    expect(
-      (await page.request.post(
-        `${origin}/api/v1/settings/personalization/activity-types`,
-        {
-          data: { name: "Collaboration", sortOrder: 0 },
-          headers: { origin },
-        },
-      )).status(),
-    ).toBe(200);
-
-    const adaPath = await createPersonThroughUi(page, "Ada", "Lovelace");
-    const gracePath = await createPersonThroughUi(page, "Grace", "Hopper");
-    const beyondName = "Beyond First Page";
-    for (let index = 0; index < 25; index += 1) {
-      const created = await page.request.post(`${origin}/api/v1/people`, {
-        data: {
-          givenName: index === 24 ? beyondName : `Paged ${index}`,
-          isPartial: false,
-        },
-        headers: { origin },
-      });
-      expect(created.status()).toBe(201);
-    }
-
-    await page.goto("/app");
-    await page.getByRole("button", { name: "Quick capture" }).click();
-    const capture = page.getByRole("dialog", {
-      name: "Record an activity or note",
+    await signIn(page, email);
+    const api = page.request;
+    const ada = await createPerson(api, {
+      familyName: "Lovelace",
+      givenName: "Ada",
     });
-    await expect(capture).toBeVisible();
-    const quickCapture = page.getByRole("button", { name: "Quick capture" });
-    const escapeSummary = capture.getByLabel("Summary");
-    await escapeSummary.fill("Draft retained after Escape");
-    page.once("dialog", async (confirmation) => await confirmation.dismiss());
-    await page.keyboard.press("Escape");
-    await expect(capture).toBeVisible();
-    await expect(escapeSummary).toHaveValue("Draft retained after Escape");
-    page.once("dialog", async (confirmation) => await confirmation.accept());
-    await page.keyboard.press("Escape");
-    await expect(capture).toBeHidden();
-    await expect(quickCapture).toBeFocused();
-    await quickCapture.click();
-    await expect(capture).toBeVisible();
-    await expect(capture.getByLabel("Summary")).toHaveValue("");
-    const participantSearch = capture.getByLabel("Search participants");
-    const participantSelect = capture.getByLabel("Participants", {
-      exact: true,
+    const grace = await createPerson(api, {
+      familyName: "Hopper",
+      givenName: "Grace",
     });
-    const activityType = capture.getByLabel("Activity type", { exact: true });
-    const activityTypeOption = activityType.locator("option:not([value=''])")
-      .first();
-    await expect(activityTypeOption).toHaveCount(1);
-    const activityTypeLabel = (await activityTypeOption.textContent())!.trim();
-    await activityType.selectOption(
-      (await activityTypeOption.getAttribute(
-        "value",
-      ))!,
-    );
-    const emotions = capture.getByLabel("Emotions (optional)");
-    await expect(emotions).toBeEnabled();
-    for (const name of ["Ada Lovelace", "Grace Hopper", beyondName]) {
-      await participantSearch.fill(name);
-      await participantSearch.press("Tab");
-      await expect(participantSelect.locator("option", { hasText: name }))
-        .toHaveCount(1);
-      await participantSelect.selectOption([
-        ...await participantSelect.locator("option:checked").evaluateAll((
-          options,
-        ) =>
-          options.map((entry) => ({
-            value: (entry as HTMLOptionElement).value,
-          }))
-        ),
-        { label: name },
-      ]);
-    }
-    await capture.getByLabel("Summary").fill("Designed a compiler together");
-    await capture.getByLabel("Details (optional)").fill(
-      "Compared notes and planned the next experiment.",
-    );
-    await capture.getByRole("button", { name: "Save interaction" }).click();
-    await expect(capture.getByText("Activity saved.")).toBeVisible();
-    await expect(page.locator("#today-recent-activity")).toContainText(
-      "Designed a compiler together",
-    );
-    for (const name of ["Ada Lovelace", "Grace Hopper", beyondName]) {
-      await expect(page.locator("#today-recent-activity")).toContainText(name);
-    }
-    await expect(page.locator("#today-recent-activity")).toContainText(
-      `Category: ${activityTypeLabel}`,
-    );
-    await expect(page.locator("#today-recent-activity")).not.toContainText(
-      "Emotions:",
-    );
-    await capture.getByLabel("Summary").fill("Second sequential capture");
-    await capture.getByRole("button", { name: "Save interaction" }).click();
-    await expect(page.locator("#today-recent-activity")).toContainText(
-      "Second sequential capture",
-    );
-    await capture.getByRole("button", { name: "Cancel" }).click();
-    await expect(capture).toBeHidden();
+    const history = page.getByRole("region", { name: "History" });
+    const entry = (words: string) =>
+      history.getByRole("listitem").filter({ hasText: words });
 
-    const adaId = adaPath.split("/").at(-1)!;
-    for (let index = 0; index < 21; index += 1) {
-      const created = await page.request.post(`${origin}/api/v1/interactions`, {
-        data: {
-          body: `Paged note ${String(index).padStart(2, "0")}`,
-          kind: "note",
-          personId: adaId,
-          requestId: crypto.randomUUID(),
-        },
-        headers: { origin },
-      });
-      expect(created.status()).toBe(201);
+    // From wherever the member is, with everyone who was there.
+    await openAdd(page, "Log contact");
+    const dialog = page.getByRole("dialog", { name: "Log contact" });
+    await dialog.getByText("Met up", { exact: true }).click();
+    await dialog.getByRole("button", { name: "Choose who" }).click();
+    for (const name of ["Ada Lovelace", "Grace Hopper"]) {
+      await page.keyboard.type(name.slice(0, 3));
+      await expect(page.getByRole("option", { name })).toBeVisible();
+      await page.keyboard.press("Enter");
+      await expect(dialog.getByRole("button", { name: `Remove ${name}` }))
+        .toBeVisible();
     }
+    await page.keyboard.press("Tab");
+    await dialog.getByRole("button", { name: "Yesterday" }).click();
+    await dialog.getByLabel("What did you do?").fill(
+      "Designed a compiler together\nCompared notes over tea.",
+    );
+    await dialog.getByRole("button", { name: "Category" }).click();
+    await page.getByRole("option", { name: "Coffee or drinks" }).click();
+    await dialog.getByRole("button", { name: "Feeling" }).click();
+    await page.keyboard.type("fond");
+    await page.getByRole("option", { name: "fondness" }).click();
+    await page.keyboard.press("Tab");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toBeHidden();
 
-    await page.goto(`${adaPath}?section=activities`);
+    // It stands on both their pages, each naming the other.
+    await openPerson(page, grace, "activities");
+    await expect(entry("Designed a compiler together"))
+      .toContainText("with Ada Lovelace · coffee or drinks · fondness");
+    await openPerson(page, ada);
+    await expect(entry("Designed a compiler together"))
+      .toContainText("with Grace Hopper · coffee or drinks · fondness");
+    await expect(entry("Compared notes over tea.")).toBeVisible();
+
+    // What is worth keeping is pinned, and stays at the top.
+    const known = page.getByRole("region", { name: "Good to know" });
+    await history.getByRole("button", { name: "Note" }).click();
+    await history.getByLabel("What do you want to remember?")
+      .fill("Takes their tea without milk");
+    await history.getByRole("button", { name: "Pin" }).click();
+    await history.getByRole("button", { name: "Save" }).click();
+    await expect(entry("Takes their tea without milk")).toBeVisible();
     await page.reload();
-    const adaActivities = page.locator("#profile-section-activities");
-    const timeline = page.locator("#person-timeline");
-    const activityFilter = timeline.getByRole("button", {
-      name: "Activities",
-      exact: true,
-    });
-    // The timeline island replaces the shell's disabled chips (GAP-028).
-    await waitForIsland(page, "person-timeline");
-    await activityFilter.scrollIntoViewIfNeeded();
-    await activityFilter.click();
-    const compilerTimelineRow = timeline.locator("[data-timeline-id]", {
-      hasText: "Designed a compiler together",
-    });
-    await expect(compilerTimelineRow).toHaveCount(1);
-    await compilerTimelineRow.locator("summary").click();
-    await expect(
-      compilerTimelineRow.getByText(`Category: ${activityTypeLabel}`, {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(compilerTimelineRow).not.toContainText("Emotions:");
-    const reportPath = `${adaPath}/activity-report`;
-    const reportLink = adaActivities.getByRole("link", {
-      name: "Open activity report",
-    });
-    await expect(reportLink).toHaveAttribute("href", reportPath);
-    await Promise.all([
-      page.waitForURL(new RegExp(`${reportPath}$`), { timeout: 15_000 }),
-      reportLink.click(),
-    ]);
-    await expect(page.getByRole("heading", { name: "Ada Lovelace activity" }))
-      .toBeVisible();
-    await expect(page.getByRole("button", { name: "Load more", exact: true }))
-      .toBeVisible();
-    await page.getByRole("button", { name: "Load more", exact: true }).click();
-    await expect(page.locator("#activity-report-list")).toContainText(
-      "Paged note 00",
-    );
-    await expect(page.locator("#activity-report-list")).toContainText(
-      "Designed a compiler together",
-    );
-    await expect(page.locator("#activity-report-list")).toContainText(
-      `Category: ${activityTypeLabel}`,
-    );
-    await expect(page.locator("#activity-report-list")).not.toContainText(
-      "Emotions:",
-    );
-
-    await page.goto(`${gracePath}?section=activities`);
-    await expect(page.locator("#person-timeline")).toContainText(
-      "Designed a compiler together",
-    );
-
-    await page.goto(`${adaPath}?section=notes`);
-    await settlePersonWorkspace(page);
-    const adaNotes = page.locator("#profile-section-notes");
-    const addNote = adaNotes.getByRole("button", { name: "Add note" });
-    await addNote.focus();
-    await addNote.press("Enter");
-    await expect(capture).toBeVisible();
-    await expect(capture.getByLabel("What are you recording?")).toHaveValue(
-      "note",
-    );
-    await expect(capture.getByLabel("When it happened")).toBeDisabled();
-    await expect(capture.getByLabel("Participants", { exact: true }))
-      .toHaveValue(
-        adaPath.split("/").at(-1)!,
-      );
-    await capture.getByRole("textbox", { name: "Note", exact: true }).fill(
-      "Remember the analytical engine sketch.",
-    );
-    await capture.getByLabel("Keep this note in Today favorites").check();
-    await capture.getByRole("button", { name: "Save interaction" }).click();
-    await expect(capture.getByText("Note saved.")).toBeVisible();
-    await capture.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.locator("#person-timeline")).toContainText(
-      "Remember the analytical engine sketch.",
-    );
-
-    await page.goto("/app");
-    await expect(page.locator("#today-favorite-notes")).toContainText(
-      "Remember the analytical engine sketch.",
-    );
+    await expect(known).toContainText("Takes their tea without milk");
+    await expect(entry("Takes their tea without milk")).toBeVisible();
     await expectAccessible(page);
+
+    await choosePersonAction(page, "Report by year");
+    await expect(page).toHaveURL(new RegExp(`${ada}/activity-report$`, "u"));
+    await expect(page.getByRole("main"))
+      .toContainText("Designed a compiler together");
+
+    // Today hears of both.
+    const today = async (list: string) =>
+      await (await api.get(`${origin}/api/v1/today/${list}`)).text();
+    expect(await today("recent-activity"))
+      .toContain("Designed a compiler together");
+    expect(await today("favorite-notes"))
+      .toContain("Takes their tea without milk");
+
+    // Nobody from elsewhere can be put among those who came.
+    const foreign = await api.post(`${origin}/api/v1/interactions`, {
+      data: {
+        happenedAt: new Date().toISOString(),
+        kind: "activity",
+        participantIds: [ada, crypto.randomUUID()],
+        requestId: crypto.randomUUID(),
+        summary: "Intrusion",
+      },
+      headers: { origin },
+    });
+    expect(foreign.status()).toBe(404);
   },
 );

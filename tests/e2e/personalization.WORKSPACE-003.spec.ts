@@ -1,45 +1,75 @@
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/test.ts";
 import { settlePersonWorkspace } from "./support/navigation.ts";
 import { registerVerified } from "./support/api.ts";
 import { databaseSql, databaseValue, sqlLiteral } from "./support/database.ts";
+import { saveNewPerson } from "./support/directory.ts";
+import { origin } from "./support/env.ts";
 import { bareToken } from "./support/mail.ts";
 import { expectAccessible } from "./support/page-checks.ts";
+import { addPersonDetail, saveDialog } from "./support/profile.ts";
+import { answering } from "./support/questions.ts";
 import { openMemberPopover } from "./support/shell.ts";
 import { submitSignIn } from "./support/sign-in.ts";
-import { saveNewPerson } from "./support/directory.ts";
+
+/** Signs in the owner of a new workspace; answers both their IDs. */
+async function signInOwner(
+  page: Page,
+  request: APIRequestContext,
+  email: string,
+): Promise<{ readonly userId: string; readonly workspaceId: string }> {
+  await registerVerified(request, {
+    email,
+    firstName: "Workspace",
+    lastName: "Owner",
+    workspaceName: "Personalized circle",
+  }, bareToken);
+  await submitSignIn(page, email);
+  const [userId, workspaceId] = databaseValue(
+    `select u.id, w.id from crm.workspaces w join crm.users u on u.id = w.created_by_user_id where u.email = ${
+      sqlLiteral(email)
+    }`,
+  ).split("|");
+  return { userId: userId!, workspaceId: workspaceId! };
+}
+
+async function openList(page: Page, section: string): Promise<void> {
+  await page.goto(`/app/settings/personalization?section=${section}`);
+}
+
+/** The rows of the open list; it is called what its chip is. */
+function rows(page: Page, list: string): Locator {
+  return page.getByRole("list", { name: list, exact: true })
+    .getByRole("listitem");
+}
+
+/** Chooses `item` in the menu of the entry called `name`. */
+async function choose(page: Page, name: string, item: string): Promise<void> {
+  await page.getByRole("button", { name: `More for ${name}`, exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+}
 
 test(
-  "[WORKSPACE-003] configures profile modules and controlled vocabularies",
+  "[WORKSPACE-003] keeps a workspace's lists, and what is typed until it is saved or dropped",
   { annotation: { type: "flow", description: "WORKSPACE-003" } },
   async ({ browser, browserName, page, request }) => {
-    test.setTimeout(300_000);
-    const email = `personalization-${browserName}-${Date.now()}@example.test`;
-    await registerVerified(request, {
-      email,
-      firstName: "Workspace",
-      lastName: "Owner",
-      workspaceName: "Personalized circle",
-    }, bareToken);
-    await submitSignIn(page, email);
-    const ownerWorkspaceId = databaseValue(
-      `select w.id::text from crm.workspaces w join crm.users u on u.id = w.created_by_user_id where u.email = ${
-        sqlLiteral(email)
-      }`,
+    test.setTimeout(180_000);
+    page.setDefaultTimeout(15_000);
+    const suffix = `${browserName}-${Date.now()}`;
+    const { userId, workspaceId } = await signInOwner(
+      page,
+      request,
+      `personalization-${suffix}@example.test`,
     );
-    const ownerUserId = databaseValue(
-      `select id::text from crm.users where email = ${sqlLiteral(email)}`,
-    );
-    const switchWorkspaceName = `Switch target ${browserName}`;
-    const switchWorkspaceId = databaseValue(`
+    const otherWorkspaceId = databaseValue(`
       with workspace as (
         insert into crm.workspaces (name, created_by_user_id)
-        values (${sqlLiteral(switchWorkspaceName)}, ${
-      sqlLiteral(ownerUserId)
-    }::uuid)
+        values (${sqlLiteral("Another circle")}, ${sqlLiteral(userId)}::uuid)
         returning id
       ), member as (
         insert into crm.workspace_members (workspace_id, user_id, role, status, joined_at)
-        select id, ${sqlLiteral(ownerUserId)}::uuid, 'owner', 'active', now()
+        select id, ${sqlLiteral(userId)}::uuid, 'owner', 'active', now()
         from workspace returning id, workspace_id
       ), settings as (
         insert into crm.workspace_settings (workspace_id)
@@ -51,404 +81,221 @@ test(
       select id::text from workspace
     `);
 
-    await page.goto("/app/settings/personalization?section=tags");
+    await openList(page, "tags");
     await expect(page.locator("body")).toHaveAttribute(
       "data-page-id",
       "settings.personalization",
     );
-    await expect(page.getByRole("heading", { name: "Tags", exact: true }))
-      .toBeVisible();
-    await expect(page.locator("[data-personalization-section]")).toHaveCount(
-      11,
-    );
-    const create = page.locator("#personalization-create");
-    const dirtyNavigation = async (
-      action: () => Promise<unknown>,
-      discard: boolean,
-    ): Promise<void> => {
-      const dialogPromise = page.waitForEvent("dialog");
-      const actionPromise = action();
-      const dialog = await dialogPromise;
-      expect(dialog.message()).toContain("unsaved personalization changes");
-      if (discard) await dialog.accept();
-      else await dialog.dismiss();
-      await actionPromise;
+    const chip = (name: string) =>
+      page.getByRole("navigation", { name: "Lists" })
+        .getByRole("link", { name, exact: true });
+    const name = page.getByLabel("Name", { exact: true });
+    await expect(chip("Tags")).toHaveAttribute("aria-current", "true");
+    await page.getByRole("button", { name: "Add a tag" }).click();
+    await name.fill("Draft");
+    await answering(page, "dismiss", () => chip("Genders").click());
+    await expect(page).toHaveURL(/section=tags$/);
+    await expect(name).toHaveValue("Draft");
+    await answering(page, "accept", () => chip("Genders").click());
+    await expect(page).toHaveURL(/section=gender-options$/);
+    await page.getByRole("button", { name: "Add a gender" }).click();
+    await name.fill("Draft");
+    await answering(page, "dismiss", () => page.goBack());
+    await expect(page).toHaveURL(/section=gender-options$/);
+    await expect(name).toHaveValue("Draft");
+    await answering(page, "accept", () => page.goBack());
+    await expect(page).toHaveURL(/section=tags$/);
+
+    await page.getByRole("button", { name: "Add a tag" }).click();
+    await name.fill("Close friends");
+    await name.press("Enter");
+    await expect(rows(page, "Tags")).toHaveText([/Close friends/]);
+    await page.getByRole("button", { name: "Add a tag" }).click();
+    await name.fill(" close FRIENDS ");
+    await name.press("Enter");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(name).toHaveValue(" close FRIENDS ");
+    await name.press("Escape");
+
+    // A workspace that does not open leaves this one, and the draft, as is.
+    await choose(page, "Close friends", "Rename");
+    await name.fill("Draft");
+    const switchTo = async (id: string) => {
+      await openMemberPopover(page);
+      await page.getByLabel("Switch workspace").selectOption(id);
     };
-    await create.getByLabel("New option name").fill("Draft option");
-    await expect(page.locator("#personalization-dirty")).toHaveText(
-      "Unsaved changes.",
-    );
-    await dirtyNavigation(
-      () => page.getByRole("link", { name: "Gender options" }).click(),
-      false,
-    );
-    await expect(page).toHaveURL(/section=tags/);
-    await expect(create.getByLabel("New option name")).toHaveValue(
-      "Draft option",
-    );
-    await dirtyNavigation(
-      () => page.getByRole("link", { name: "Gender options" }).click(),
-      true,
-    );
-    await expect(page).toHaveURL(/section=gender-options/);
-    await expect(page.getByRole("heading", { name: "Gender options" }))
-      .toBeFocused();
-    await expect(page.locator("#personalization-dirty")).toHaveText(
-      "Changes discarded.",
-    );
-    await page.goBack();
-    await expect(page).toHaveURL(/section=tags/);
-    await expect(page.getByRole("heading", { name: "Tags", exact: true }))
-      .toBeFocused();
-    await page.goForward();
-    await expect(page).toHaveURL(/section=gender-options/);
-    await expect(page.getByRole("heading", { name: "Gender options" }))
-      .toBeFocused();
-    await create.getByLabel("New option name").fill("Back draft");
-    await dirtyNavigation(() => page.goBack(), false);
-    await expect(page).toHaveURL(/section=gender-options/);
-    await expect(create.getByLabel("New option name")).toHaveValue(
-      "Back draft",
-    );
-    await dirtyNavigation(() => page.goBack(), true);
-    await expect(page).toHaveURL(/section=tags/);
-    await expect(page.locator("#personalization-dirty")).toHaveText(
-      "Changes discarded.",
-    );
-    await create.getByLabel("New option name").fill("Forward draft");
-    await dirtyNavigation(() => page.goForward(), false);
-    await expect(page).toHaveURL(/section=tags/);
-    await expect(create.getByLabel("New option name")).toHaveValue(
-      "Forward draft",
-    );
-    await dirtyNavigation(() => page.goForward(), true);
-    await expect(page).toHaveURL(/section=gender-options/);
-    await expect(page.locator("#personalization-dirty")).toHaveText(
-      "Changes discarded.",
-    );
-    await expect(page.getByRole("heading", { name: "Gender options" }))
-      .toBeFocused();
-    await page.getByRole("link", { name: "Profile modules" }).click();
-    await expect(page).toHaveURL(/section=profile-modules/);
-    await expect(
-      page.getByRole("heading", { name: "Profile modules", exact: true }),
-    ).toBeVisible();
-
-    await create.getByLabel("New option name").fill("Tags");
-    await create.getByRole("button", { name: "Create option" }).click();
-    await expect(page.getByLabel("Name for Tags")).toHaveValue("Tags");
-    await expect(page.locator("#personalization-dirty")).toHaveText(
-      "All changes saved.",
-    );
-    let tagsModule = page.locator(".personalization-row").filter({
-      has: page.getByLabel("Name for Tags"),
-    });
-    const moduleDisable = tagsModule.getByRole("button", { name: "Disable" });
-    await expect(moduleDisable).toBeVisible();
-    const modulePatchRequests: string[] = [];
-    page.on("request", (requested) => {
-      if (
-        requested.method() === "PATCH" &&
-        requested.url().includes("/personalization/profile-modules/")
-      ) modulePatchRequests.push(requested.url());
-    });
-    await tagsModule.getByLabel("Name for Tags").fill("Tags profile");
-    await expect(moduleDisable).toBeDisabled();
-    await expect(create.getByRole("button", { name: "Create option" }))
-      .toBeDisabled();
-    const moduleRevert = tagsModule.getByRole("button", { name: "Revert" });
-    await expect(moduleRevert).toBeVisible();
-    await moduleRevert.focus();
-    await page.keyboard.press("Enter");
-    await expect(tagsModule.getByLabel("Name for Tags")).toHaveValue("Tags");
-    await expect(tagsModule.getByLabel("Name for Tags")).toBeFocused();
-    await expect(page.locator("#personalization-dirty")).toHaveText(
-      "Changes reverted.",
-    );
-    await expect(create.getByRole("button", { name: "Create option" }))
-      .toBeEnabled();
-    await tagsModule.getByLabel("Name for Tags").fill("Tags profile");
-    await moduleDisable.evaluate((button: HTMLButtonElement) => button.click());
-    expect(modulePatchRequests).toHaveLength(0);
-    await expect(tagsModule.getByLabel("Name for Tags")).toHaveValue(
-      "Tags profile",
-    );
-    await tagsModule.getByRole("button", { name: "Save" }).click();
-    await expect(page.locator("#personalization-status")).toHaveText(
-      "Option saved.",
-    );
-    tagsModule = page.locator(".personalization-row").filter({
-      has: page.getByLabel("Name for Tags profile"),
-    });
-    await tagsModule.getByRole("button", { name: "Disable" }).click();
-    await expect(page.locator("#personalization-status")).toHaveText(
-      "Option updated.",
-    );
-    await expect(tagsModule.getByRole("button", { name: "Enable" }))
-      .toBeVisible();
-    expect(modulePatchRequests).toHaveLength(2);
-    await tagsModule.getByRole("button", { name: "Enable" }).click();
-    await expect(page.locator("#personalization-status")).toHaveText(
-      "Option updated.",
-    );
-    // The status still read "Option updated." from the Disable above.
-    await expect(tagsModule.getByRole("button", { name: "Disable" }))
-      .toBeVisible();
-    await page.getByRole("link", { name: "Tags", exact: true }).click();
-    await expect(page).toHaveURL(/section=tags/);
-    await expect(page.getByRole("heading", { name: "Tags", exact: true }))
-      .toBeVisible();
-
-    await create.getByLabel("New option name").fill("Close friends");
-    await create.getByRole("button", { name: "Create option" }).click();
-    await expect(page.getByLabel("Name for Close friends")).toHaveValue(
-      "Close friends",
-    );
-    await create.getByLabel("New option name").fill(" close FRIENDS ");
-    await create.getByRole("button", { name: "Create option" }).click();
-    await expect(page.locator("#personalization-status")).toContainText(
-      "Choose a unique name",
-    );
-    await create.getByLabel("New option name").fill("Trusted people");
-    await create.getByRole("button", { name: "Create option" }).click();
-    await expect(page.getByLabel("Name for Trusted people")).toHaveValue(
-      "Trusted people",
-    );
-
-    const closeFriendsDraft = page.getByLabel("Name for Close friends");
-    await closeFriendsDraft.fill("Workspace switch draft");
-    const workspaceSwitcher = page.getByLabel("Active workspace");
-    await expect(workspaceSwitcher.locator("option")).toHaveCount(2);
-    await openMemberPopover(page);
-    await workspaceSwitcher.focus();
-    let switchDialog = page.waitForEvent("dialog");
-    let switchAction = workspaceSwitcher.selectOption(switchWorkspaceId);
-    await (await switchDialog).dismiss();
-    await switchAction;
-    await expect(workspaceSwitcher).toHaveValue(ownerWorkspaceId);
-    await expect(closeFriendsDraft).toHaveValue("Workspace switch draft");
-    await expect(closeFriendsDraft).toBeVisible();
-
-    let failWorkspaceTarget = true;
     await page.route("**/api/v1/session", async (route) => {
-      if (
-        failWorkspaceTarget &&
-        route.request().headers()["x-workspace-id"] === switchWorkspaceId
-      ) {
-        await route.fulfill({
-          body: JSON.stringify({
-            code: "session_unavailable",
-            detail: "Target workspace unavailable.",
-            status: 503,
-            title: "Session unavailable",
-            type: "https://kinship.test/problems/session_unavailable",
-          }),
-          contentType: "application/problem+json",
+      const asked = route.request().headers()["x-workspace-id"];
+      if (asked !== otherWorkspaceId) return await route.continue();
+      await route.fulfill({
+        contentType: "application/problem+json",
+        json: {
+          code: "session_unavailable",
+          detail: "Target workspace unavailable.",
           status: 503,
-        });
-        return;
-      }
-      await route.continue();
+          title: "Session unavailable",
+          type: "https://kinship.test/problems/session_unavailable",
+        },
+        status: 503,
+      });
     });
-    await openMemberPopover(page);
-    switchDialog = page.waitForEvent("dialog");
-    switchAction = workspaceSwitcher.selectOption(switchWorkspaceId);
-    await (await switchDialog).accept();
-    await switchAction;
-    await expect(page.locator("#app-toasts")).toContainText(
-      "current workspace was not changed",
-    );
-    await expect(workspaceSwitcher).toHaveValue(ownerWorkspaceId);
-    await expect(closeFriendsDraft).toHaveValue("Workspace switch draft");
-    await expect(page.locator("#personalization-dirty")).toHaveText(
-      "Unsaved changes.",
-    );
-
-    failWorkspaceTarget = false;
-    await openMemberPopover(page);
-    let workspaceNavigation = page.waitForEvent(
-      "framenavigated",
-      (frame) => frame === page.mainFrame(),
-    );
-    switchDialog = page.waitForEvent("dialog");
-    switchAction = workspaceSwitcher.selectOption(switchWorkspaceId);
-    await (await switchDialog).accept();
-    await switchAction;
-    await workspaceNavigation;
-    expect(
-      await page.evaluate(() =>
-        sessionStorage.getItem("kinship.active-workspace")
-      ),
-    ).toBe(switchWorkspaceId);
-    await expect(page.getByRole("heading", { name: "Tags", exact: true }))
-      .toBeVisible();
-    await expect(page.getByLabel("Name for Close friends")).toHaveCount(0);
-    await openMemberPopover(page);
-    workspaceNavigation = page.waitForEvent(
-      "framenavigated",
-      (frame) => frame === page.mainFrame(),
-    );
-    await page.getByLabel("Active workspace").selectOption(ownerWorkspaceId);
-    await workspaceNavigation;
-    expect(
-      await page.evaluate(() =>
-        sessionStorage.getItem("kinship.active-workspace")
-      ),
-    ).toBe(ownerWorkspaceId);
-    await expect(page.getByLabel("Name for Close friends")).toHaveValue(
-      "Close friends",
-    );
+    await answering(page, "accept", () => switchTo(otherWorkspaceId));
+    await expect(page.locator("#app-toasts > li")).toHaveCount(1);
+    await expect(name).toHaveValue("Draft");
     await page.unroute("**/api/v1/session");
+    await answering(page, "accept", () => switchTo(otherWorkspaceId));
+    await expect(name).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add a tag" })).toBeVisible();
+    await expect(rows(page, "Tags")).toHaveCount(0);
+    await switchTo(workspaceId);
+    await expect(rows(page, "Tags")).toHaveText([/Close friends/]);
 
-    const profilePath = await saveNewPerson(page, "Ada", "Lovelace");
-    await settlePersonWorkspace(page);
-    await page.goto(profilePath);
-    await expect(page.locator('[data-profile-fact-section="tags"]'))
-      .toHaveAttribute("data-section-state", "ready");
-    await page.getByRole("button", { name: "Edit tags" }).click();
-    await page.getByLabel("Assigned tags").selectOption({
-      label: "Close friends",
-    });
-    await page.getByRole("button", { name: "Save profile fact" }).click();
-    await expect(page.locator("#person-profile-tags")).toContainText(
-      "Close friends",
-    );
+    await openList(page, "reminder-rules");
+    const days = page.getByLabel("Days before", { exact: true });
+    await page.getByRole("button", { name: "Add a reminder" }).click();
+    await days.fill("14");
+    await days.press("Enter");
+    await choose(page, "14 days before", "Edit");
+    await days.fill("3");
+    await days.press("Enter");
+    await expect(rows(page, "Reminders").filter({ hasText: "3 days before" }))
+      .toBeVisible();
 
-    await page.goto("/app/settings/personalization?section=tags");
-    const closeFriends = page.locator(".personalization-row").filter({
-      has: page.getByLabel("Name for Close friends"),
-    });
-    await expect(closeFriends).toContainText("1 reference");
-    await closeFriends.getByRole("button", { name: "Replace and delete" })
-      .click();
-    await expect(page.locator("#personalization-status")).toContainText(
-      "require a replacement",
-    );
-    await closeFriends.getByLabel("Replacement for Close friends").selectOption(
-      { label: "Trusted people" },
-    );
-    await closeFriends.getByRole("button", { name: "Replace and delete" })
-      .click();
-    await expect(page.getByLabel("Name for Close friends"))
-      .toHaveCount(0);
-    await page.goto(profilePath);
-    await expect(page.locator("#person-profile-tags")).toContainText(
-      "Trusted people",
-    );
-
-    await page.goto("/app/settings/personalization?section=profile-modules");
-    await tagsModule.getByRole("button", { name: "Disable" }).click();
-    await expect(page.locator("#personalization-status")).toHaveText(
-      "Option updated.",
-    );
-    await expect(tagsModule.getByRole("button", { name: "Enable" }))
-      .toBeVisible();
-    await page.goto(profilePath);
-    await expect(page.locator('[data-profile-fact-section="tags"]'))
-      .toHaveAttribute("data-section-state", "hidden");
-    await expect(page.getByRole("button", { name: "Edit tags" }))
-      .toHaveCount(0);
-    await page.goto("/app/settings/personalization?section=profile-modules");
-    await tagsModule.getByRole("button", { name: "Enable" }).click();
-    await expect(page.locator("#personalization-status")).toHaveText(
-      "Option updated.",
-    );
-    await expect(tagsModule.getByRole("button", { name: "Disable" }))
-      .toBeVisible();
-    await page.goto(profilePath);
-    await expect(page.locator("#person-profile-tags")).toContainText(
-      "Trusted people",
-    );
-    await expect(page.getByRole("button", { name: "Edit tags" }))
-      .toBeVisible();
+    // Dragged by its grip, an entry stays where it was dropped.
+    await openList(page, "activity-types");
+    const activities = rows(page, "Activities");
+    await expect(activities.first()).toContainText("Meal");
+    const handle = await activities.first().locator(".list-grip")
+      .boundingBox();
+    const target = await activities.nth(2).boundingBox();
+    const x = handle!.x + handle!.width / 2;
+    await page.mouse.move(x, handle!.y + handle!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, target!.y + target!.height * .75, { steps: 8 });
+    await page.mouse.up();
+    await expect(activities.nth(2)).toContainText("Meal");
+    await expect.poll(async () => {
+      const answer = await page.request.get(
+        `${origin}/api/v1/settings/personalization/activity-types`,
+        { headers: { "X-Workspace-Id": workspaceId } },
+      );
+      const { entries } = await answer.json() as {
+        entries: readonly { readonly name: string }[];
+      };
+      return entries.findIndex((entry) => entry.name === "Meal");
+    }).toBe(2);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/app/settings/personalization?section=reminder-rules");
-    await expect(page.getByRole("heading", { name: "Reminder rules" }))
-      .toBeVisible();
-    await create.getByLabel("Days before").fill("7");
-    await create.getByRole("button", { name: "Create option" }).click();
-    const reminderRule = page.locator(".personalization-row").filter({
-      has: page.getByLabel("Days before for 7 days before"),
-    });
-    await reminderRule.getByLabel("Days before for 7 days before").fill("3");
-    await expect(page.locator("#personalization-dirty")).toHaveText(
-      "Unsaved changes.",
-    );
-    await reminderRule.getByRole("button", { name: "Save" }).click();
-    await expect(page.locator("#personalization-status")).toHaveText(
-      "Option saved.",
-    );
-    await expect(page.locator("#personalization-dirty")).toHaveText(
-      "All changes saved.",
-    );
-    await page.reload();
-    await expect(page.getByLabel("Days before for 3 days before"))
-      .toHaveValue("3");
-    const mobileLayout = await page.locator(".personalization-layout")
-      .evaluate((element) => ({
-        gridTemplateColumns: getComputedStyle(element).gridTemplateColumns,
-        width: element.getBoundingClientRect().width,
-      }));
-    const mobileTracks = mobileLayout.gridTemplateColumns.trim().split(/\s+/)
-      .map(Number.parseFloat);
-    expect(mobileTracks).toHaveLength(1);
-    expect(Math.abs(mobileTracks[0] - mobileLayout.width)).toBeLessThanOrEqual(
-      1,
-    );
+    await expect.poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+    ).toBe(true);
     await expectAccessible(page);
 
-    const petCategoryName = `E2E ${browserName} companion category`;
-    databaseSql(
-      `insert into crm.pet_categories (name, is_common, is_active, sort_order) values (${
-        sqlLiteral(petCategoryName)
-      }, true, true, 9000)`,
-    );
-    await page.goto("/app/settings/personalization?section=pet-categories");
-    await expect(page.locator("#personalization-create")).toBeHidden();
-    const petCategory = page.locator(".personalization-row").filter({
-      hasText: petCategoryName,
-    });
-    await expect(petCategory).toContainText(
-      "Read-only shared option",
-    );
-    await expect(petCategory.locator("button")).toHaveCount(0);
-    await expect(page.locator(".personalization-actions button")).toHaveCount(
-      0,
-    );
+    // The same for everyone, so there is nothing to press.
+    await openList(page, "pet-categories");
+    await expect(rows(page, "Pets").filter({ hasText: "dog" })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
 
-    const memberEmail =
-      `personalization-member-${browserName}-${Date.now()}@example.test`;
+    const memberEmail = `personalization-member-${suffix}@example.test`;
     await registerVerified(request, {
       email: memberEmail,
       firstName: "Workspace",
       lastName: "Member",
       workspaceName: "Member circle",
     }, bareToken);
-    const memberUserId = databaseValue(
-      `select id::text from crm.users where email = ${sqlLiteral(memberEmail)}`,
-    );
     databaseSql(
-      `insert into crm.workspace_members (workspace_id, user_id, role, status) values (${
-        sqlLiteral(ownerWorkspaceId)
-      }::uuid, ${sqlLiteral(memberUserId)}::uuid, 'member', 'active')`,
+      `insert into crm.workspace_members (workspace_id, user_id, role, status) select ${
+        sqlLiteral(workspaceId)
+      }::uuid, id, 'member', 'active' from crm.users where email = ${
+        sqlLiteral(memberEmail)
+      }`,
     );
     const memberContext = await browser.newContext({ ignoreHTTPSErrors: true });
     const memberPage = await memberContext.newPage();
     await submitSignIn(memberPage, memberEmail);
     await memberPage.evaluate(
-      (workspaceId) =>
-        sessionStorage.setItem("kinship.active-workspace", workspaceId),
-      ownerWorkspaceId,
+      (id) => sessionStorage.setItem("kinship.active-workspace", id),
+      workspaceId,
     );
     await memberPage.goto("/app/settings");
-    await expect(memberPage.getByRole("link", { name: "Personalization" }))
-      .toHaveCount(0);
-    await memberPage.goto("/app/settings/personalization?section=tags");
-    await expect(
-      memberPage.getByRole("heading", { name: "Personalization unavailable" }),
-    )
+    const settings = memberPage.getByRole("main");
+    await expect(settings.getByRole("link", { name: /^Profile/ }).first())
       .toBeVisible();
+    await expect(settings.getByRole("link", { name: /^Lists and labels/ }))
+      .toHaveCount(0);
+    await openList(memberPage, "tags");
+    await expect(
+      memberPage.getByRole("heading", { name: "You can’t open this page" }),
+    ).toBeVisible();
     await memberContext.close();
+  },
+);
+
+test(
+  "[WORKSPACE-003] a person keeps a tag that takes another's place, and what a hidden section holds",
+  { annotation: { type: "flow", description: "WORKSPACE-003" } },
+  async ({ browserName, page, request }) => {
+    test.setTimeout(180_000);
+    page.setDefaultTimeout(15_000);
+    await signInOwner(
+      page,
+      request,
+      `person-sections-${browserName}-${Date.now()}@example.test`,
+    );
+    for (const name of ["Close friends", "Trusted people"]) {
+      const made = await page.request.post(
+        `${origin}/api/v1/settings/personalization/tags`,
+        { data: { name }, headers: { origin } },
+      );
+      expect(made.ok()).toBe(true);
+    }
+    const profilePath = await saveNewPerson(page, "Ada", "Lovelace");
+    await settlePersonWorkspace(page);
+    const personTags = page.getByRole("region", { name: "Tags" });
+    const adding = await addPersonDetail(page, "Tags");
+    await adding.getByRole("button", { name: "Tag", exact: true }).click();
+    await page.getByRole("option", { name: "Close friends" }).click();
+    await page.keyboard.press("Escape");
+    await saveDialog(adding);
+    await expect(personTags).toContainText("Close friends");
+    await settlePersonWorkspace(page);
+
+    await openList(page, "tags");
+    await expect(rows(page, "Tags").filter({ hasText: "Close friends" }))
+      .toContainText("1 person");
+    await choose(page, "Close friends", "Delete");
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByLabel("What they get instead").selectOption({
+      label: "Trusted people",
+    });
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await expect(rows(page, "Tags")).toHaveText([/Trusted people/]);
+    await page.goto(profilePath);
+    await expect(personTags).toContainText("Trusted people");
+    await settlePersonWorkspace(page);
+
+    await openList(page, "profile-modules");
+    const tags = page.getByRole("checkbox", { name: "Tags" });
+    /** Ticks or unticks the section and waits until the server knows. */
+    const showTags = async (show: boolean) => {
+      const saved = page.waitForResponse((response) =>
+        response.url().includes("/personalization/profile-modules/") &&
+        response.request().method() === "PATCH"
+      );
+      await tags.setChecked(show);
+      expect((await saved).status()).toBe(200);
+    };
+    await showTags(false);
+    await page.goto(profilePath);
+    await settlePersonWorkspace(page);
+    await expect(personTags).not.toContainText("Trusted people");
+    await page.getByRole("button", { name: "Add a detail" }).click();
+    await expect(page.getByRole("menuitem", { name: "Work" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Tags" })).toHaveCount(0);
+
+    await openList(page, "profile-modules");
+    await showTags(true);
+    await page.goto(profilePath);
+    await expect(personTags).toContainText("Trusted people");
   },
 );

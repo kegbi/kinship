@@ -1,46 +1,49 @@
 /**
- * The Kinship primitives' class strings (GAP-027): the one definition of how a
- * button, badge, card, text field, form-action row, segmented filter,
- * breadcrumb, skeleton, and avatar look.
+ * The class strings of the parts that Astro templates, islands, and vanilla
+ * modules all draw: buttons, skeletons, and portraits (GAP-027). They are
+ * written once here, so a static page and the island that replaces it cannot
+ * look different.
  *
- * The vendored shadcn/ui components render these classes, the Astro templates
- * write them into static markup (`class={buttonVariants({ variant:
- * "outline" })}` in frontmatter), and the vanilla modules assign them to the
- * elements they build, so static, vanilla, and island markup cannot drift.
- * Every value is a UXD-001 token, directly or through the shadcn theme
- * variables `tokens.css` maps onto the tokens, which keeps the Kinship look in
- * both themes.
- *
- * The variant names are shadcn's: `default` is the former `button-primary`,
- * `outline` the bordered `button-secondary`, and `destructive` the former
- * `button-danger`. A `pill` shape carries the former `button-link`, and `wrap`
- * a label that may be long (the former `today-touch-target` on a button).
+ * There are three kinds of button. `default` is filled with ink and appears
+ * once in a view, for the thing the view is for; `outline` is for everything
+ * else; `ghost` has no box, for what stands beside a box or in a row. A
+ * `destructive` button is the filled one in red, and only a question that
+ * confirms something shows it. A button is as wide as its label.
  */
 
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../../lib/utils.ts";
 
 const button = cva(
-  "m-0 inline-flex min-h-11 cursor-pointer items-center justify-center gap-(--space-2) border border-solid px-(--space-4) py-(--space-2) text-center leading-[1.2] font-semibold no-underline hover:brightness-95 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-55 aria-disabled:pointer-events-none aria-disabled:cursor-not-allowed aria-disabled:opacity-55",
+  "m-0 inline-flex min-h-(--control) cursor-pointer items-center justify-center gap-2 rounded-(--radius) border border-solid text-center leading-[1.2] font-semibold whitespace-nowrap no-underline disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
   {
     variants: {
       variant: {
-        default: "border-primary bg-primary text-primary-foreground",
-        outline: "border-input bg-card text-foreground",
-        destructive: "border-(--danger) bg-(--danger) text-(--ink-inverse)",
+        default:
+          "border-primary bg-primary text-primary-foreground hover:opacity-90",
+        outline: "border-(--line-2) bg-card text-foreground hover:bg-muted",
+        ghost:
+          "border-transparent bg-transparent text-foreground hover:bg-muted",
+        destructive:
+          "border-destructive bg-destructive text-(--ink-inverse) hover:opacity-90",
       },
-      shape: {
-        default: "rounded-(--radius-sm)",
-        pill: "rounded-full",
+      size: {
+        default: "px-4",
+        // Beside text rather than on its own, where the box must stay slim.
+        small: "min-h-8 px-3 text-[.875rem] pointer-coarse:min-h-(--control)",
+        icon: "w-(--control) flex-none px-0",
       },
-      // A label that may be long, such as a person's name on Today: it wraps
-      // inside its container instead of overflowing it.
+      // A label that may be long, such as a person's name: it wraps inside
+      // its container instead of overflowing it.
       wrap: {
         false: "",
-        true: "max-w-full min-w-11 whitespace-normal wrap-anywhere",
+        true: "max-w-full whitespace-normal wrap-anywhere",
       },
     },
-    defaultVariants: { shape: "default", variant: "default", wrap: false },
+    compoundVariants: [
+      { class: "px-2.5", size: "default", variant: "ghost" },
+    ],
+    defaultVariants: { size: "default", variant: "default", wrap: false },
   },
 );
 
@@ -54,103 +57,18 @@ export function buttonVariants(
   return cn(button(variants), className);
 }
 
-/**
- * A segmented filter: one outline button per choice, the pressed one
- * (`aria-pressed="true"`) drawn as the default variant. The vanilla module
- * that owns the filter only moves `aria-pressed`.
- */
-export function segmentVariants(
-  props: { readonly className?: string } = {},
-): string {
-  return buttonVariants({
-    className: cn(
-      "aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground",
-      props.className,
-    ),
-    variant: "outline",
-  });
-}
-
-const badge = cva(
-  "inline-flex flex-none rounded-full px-(--space-3) py-(--space-1) text-[.7rem] font-bold",
-  {
-    variants: {
-      variant: {
-        default: "bg-(--accent-soft) text-(--accent-hover)",
-        secondary: "bg-(--positive-soft) text-(--ink-2)",
-        warning: "bg-(--warning-soft) text-(--warning)",
-        // A person section's status chip: calm unless its section card is in
-        // trouble.
-        status:
-          "bg-muted px-(--space-2) text-[.66rem] whitespace-nowrap text-muted-foreground in-data-[section-state=error]:bg-(--danger-soft) in-data-[section-state=error]:text-(--danger-strong) in-data-[section-state=forbidden]:bg-(--danger-soft) in-data-[section-state=forbidden]:text-(--danger-strong) in-data-[section-state=unavailable]:bg-(--danger-soft) in-data-[section-state=unavailable]:text-(--danger-strong)",
-      },
+const skeleton = cva("block animate-skeleton rounded-(--radius) bg-muted", {
+  variants: {
+    shape: {
+      line: "h-4 w-full",
+      "line-80": "h-4 w-4/5",
+      "line-60": "h-4 w-3/5",
+      title: "h-8 w-56 max-w-full",
+      avatar: "size-9 rounded-full",
     },
-    defaultVariants: { variant: "default" },
   },
-);
-
-export type BadgeVariantProps = VariantProps<typeof badge>;
-
-/** A state badge: `default` draws attention, `secondary` is calm. */
-export function badgeVariants(
-  props: BadgeVariantProps & { readonly className?: string } = {},
-): string {
-  const { className, ...variants } = props;
-  return cn(badge(variants), className);
-}
-
-/** A card: the surface every Today and settings section sits on. */
-export function cardVariants(
-  props: { readonly className?: string } = {},
-): string {
-  return cn(
-    "rounded-(--radius-lg) border border-solid border-(--line-hairline) bg-card p-(--pad-card)",
-    props.className,
-  );
-}
-
-/**
- * A text field. `multiline` is a textarea that the reader can make taller.
- */
-export function fieldVariants(
-  props: { readonly className?: string; readonly multiline?: boolean } = {},
-): string {
-  return cn(
-    "box-border w-full max-w-full min-w-0 rounded-(--radius-sm) border border-solid border-input bg-card px-(--space-3) py-(--space-2) text-inherit",
-    props.multiline ? "min-h-24 resize-y" : "min-h-11",
-    props.className,
-  );
-}
-
-/** A row of form actions that wraps on a narrow screen. */
-export function formActionsVariants(
-  props: { readonly className?: string } = {},
-): string {
-  return cn("flex flex-wrap gap-(--space-3)", props.className);
-}
-
-/** The parts of a breadcrumb trail. */
-export const breadcrumbVariants = {
-  list:
-    "flex items-center gap-(--space-2) text-[.82rem] font-semibold text-muted-foreground",
-  link: "inline-flex min-h-11 items-center underline-offset-[.2em]",
-} as const;
-
-const skeleton = cva(
-  "animate-skeleton rounded-(--radius-sm) bg-[linear-gradient(90deg,var(--surface-2)_0%,var(--surface-3)_50%,var(--surface-2)_100%)] bg-size-[200%_100%] motion-reduce:animate-none",
-  {
-    variants: {
-      shape: {
-        line: "block h-[.9rem] w-full",
-        "line-80": "block h-[.9rem] w-4/5",
-        "line-60": "block h-[.9rem] w-3/5",
-        avatar: "block size-full rounded-[inherit]",
-        chip: "inline-block h-6 w-20 rounded-full",
-      },
-    },
-    defaultVariants: { shape: "line" },
-  },
-);
+  defaultVariants: { shape: "line" },
+});
 
 export type SkeletonVariantProps = VariantProps<typeof skeleton>;
 
@@ -165,18 +83,18 @@ export function skeletonVariants(
   return cn(skeleton(variants), className);
 }
 
-/** The stack several skeleton lines sit in. */
-export const skeletonLinesVariants = "grid w-full gap-(--space-2)";
-
 const avatar = cva(
-  "relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full bg-(--positive) font-bold text-(--ink-inverse) select-none",
+  "relative inline-grid flex-none place-items-center overflow-hidden rounded-full bg-(--person) leading-none font-[650] tracking-[.01em] text-white select-none",
   {
     variants: {
       size: {
-        // The hero draws its own size and shape (`person-hero.css`).
-        custom: "",
-        sm: "size-7 text-[.65rem]",
-        md: "size-10 text-[.75rem]",
+        xs: "size-[1.625rem] text-[.625rem]",
+        sm: "size-[2.125rem] text-[.75rem]",
+        md: "size-9 text-[.8125rem]",
+        lg: "size-11 text-[1rem]",
+        // The person page's own portrait.
+        xl:
+          "size-[3.75rem] text-[1.3125rem] min-[701px]:size-[5.25rem] min-[701px]:text-[1.8125rem]",
       },
     },
     defaultVariants: { size: "md" },
@@ -186,8 +104,8 @@ const avatar = cva(
 export type AvatarVariantProps = VariantProps<typeof avatar>;
 
 /**
- * A person's avatar (GAP-045): a circle holding their image, or their
- * initials on the colour the server chose for them.
+ * A person's portrait (GAP-045): a circle holding their picture, or their
+ * initials on the colour that is theirs.
  */
 export function avatarVariants(
   props: AvatarVariantProps & { readonly className?: string } = {},
@@ -196,6 +114,6 @@ export function avatarVariants(
   return cn(avatar(variants), className);
 }
 
-/** The image inside an avatar, cropped to fill it. */
+/** The picture inside a portrait, cropped to fill it. */
 export const avatarImageVariants =
   "block size-full rounded-[inherit] object-cover";

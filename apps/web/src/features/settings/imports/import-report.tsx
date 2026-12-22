@@ -1,198 +1,93 @@
-/**
- * An import's report (GAP-033): the counts and diagnostics a dry run or a
- * committed import produced, drawn by the new-import page after its dry run
- * and, as its own island, by the import report page, which reads the import
- * its URL names.
- */
+/** One past import: what came in, what is worth a look, what was left out. */
 
-import { useEffect, useEffectEvent, useReducer, useRef } from "react";
-import {
-  getImportReport,
-  type ImportReport,
-} from "../../../../../../packages/contracts/generated/auth-client.ts";
+import { useCallback } from "react";
+import { getImportReport } from "../../../../../../packages/contracts/generated/auth-client.ts";
+import { Failed, Loading } from "@/components/ui/states.tsx";
 import { buttonVariants } from "@/components/ui/variants.ts";
-import { useLatestRequest } from "../../../islands/core/index.ts";
-import { mountSettingsSurface } from "../form/settings-form.tsx";
-import { managesWorkspace, resolveSettingsContext } from "../shared/context.ts";
-import {
-  importHref,
-  reportImportId,
-  reportReducer,
-  reportStatus,
-} from "./imports.ts";
+import { mountIsland, useApi, useMember } from "../../../islands/core/index.ts";
+import type { Member } from "../../../lib/member.ts";
+import { Ago } from "../ago.tsx";
+import { peopleCount } from "../exports/exports.ts";
+import { fileKind, importHref, isWaiting, reportImportId } from "./imports.ts";
+import { ReportParts } from "./report-parts.tsx";
+import { newPeople } from "./report.ts";
 
 export const IMPORT_REPORT_ISLAND = "settings-import-report";
 
-/** The report's counts and diagnostics. */
-export function ReportCounts(props: { readonly report: ImportReport }) {
-  const { counts, diagnostics } = props.report;
+export function ImportReportPage(props: { readonly pathname?: string }) {
+  const member = useMember();
+  const importId = reportImportId(
+    props.pathname ?? globalThis.location.pathname,
+  );
+  if (!importId) return <Gone />;
+  if (member === "failed") return <Failed>This page didn’t load.</Failed>;
+  return member ? <Report importId={importId} member={member} /> : <Loading />;
+}
+
+function Report(
+  props: { readonly importId: string; readonly member: Member },
+) {
+  const { importId, member } = props;
+  const { workspaceId } = member;
+  const read = useApi(
+    useCallback(() => getImportReport(importId, workspaceId), [
+      importId,
+      workspaceId,
+    ]),
+  );
+  if (read.status === "loading" || read.status === "idle") return <Loading />;
+  if (read.problem?.status === 404) return <Gone />;
+  if (!read.data) {
+    return <Failed onRetry={read.reload}>The report didn’t load.</Failed>;
+  }
+  const run = read.data;
+  const fresh = newPeople(run.report);
   return (
     <>
-      <dl className="import-counts">
-        <div>
-          <dt>Contacts</dt>
-          <dd data-import-contacts="">{counts.contacts}</dd>
-        </div>
-        <div>
-          <dt>Orphans</dt>
-          <dd data-import-orphans="">{counts.orphans}</dd>
-        </div>
-        <div>
-          <dt>Missing files</dt>
-          <dd data-import-missing="">{counts.missingFiles}</dd>
-        </div>
-        <div>
-          <dt>Legacy identities discarded</dt>
-          <dd data-import-credentials="">
-            {counts.legacyCredentialsDiscarded}
-          </dd>
-        </div>
-        <div>
-          <dt>Unsupported records</dt>
-          <dd data-import-unsupported="">{counts.unsupported}</dd>
-        </div>
-      </dl>
-      <ul className="import-diagnostics" data-import-diagnostics="">
-        {diagnostics.map((diagnostic, index) => (
-          <li data-severity={diagnostic.severity} key={index}>
-            {diagnostic.message}
-          </li>
-        ))}
-      </ul>
+      <p className="mb-5">
+        <b>{fresh > 0 ? peopleCount(fresh) : "Nobody new"}</b> · {fileKind(run)}
+        {" "}
+        · <Ago instant={run.createdAt} member={member} />
+      </p>
+      {isWaiting(run)
+        ? (
+          <div className="section">
+            <p className="mb-3">This file hasn’t come in yet.</p>
+            <a className={buttonVariants()} href={importHref(run)}>Continue</a>
+          </div>
+        )
+        : run.status === "failed"
+        ? (
+          <div className="section">
+            <p className="mb-3">
+              This import didn’t work, and nothing of it came in.
+            </p>
+            <a className={buttonVariants()} href="/app/settings/import/new">
+              Import a file
+            </a>
+          </div>
+        )
+        : <ReportParts done report={run.report} />}
     </>
   );
 }
 
-export function ImportReportPage(
-  props: { readonly pathname?: string; readonly onSettled?: () => void },
-) {
-  const [state, dispatch] = useReducer(reportReducer, {
-    outcome: "",
-    report: undefined,
-    retry: false,
-    status: "Loading import report…",
-  });
-  const request = useLatestRequest();
-  const workspace = useRef<string | undefined>(undefined);
-  const settled = useRef(props.onSettled);
-  const importId = reportImportId(
-    props.pathname ?? globalThis.location.pathname,
-  );
-
-  const load = async () => {
-    const workspaceId = workspace.current!;
-    if (!importId) return;
-    const answer = await request(() => getImportReport(importId, workspaceId));
-    if (!answer) return;
-    if (answer.status !== "ready" || !answer.data) {
-      dispatch({
-        message: answer.problem?.status === 404
-          ? "This import does not exist in the active workspace."
-          : "The import report could not be loaded.",
-        type: "failed",
-      });
-      return;
-    }
-    dispatch({
-      outcome: reportStatus(answer.data.status),
-      report: answer.data.report,
-      ...(answer.data.status === "pending"
-        ? { resume: importHref(answer.data) }
-        : {}),
-      type: "loaded",
-    });
-  };
-
-  const first = useEffectEvent(async () => {
-    const context = await resolveSettingsContext();
-    if (!context) {
-      dispatch({
-        message: "Your session could not be confirmed.",
-        type: "status",
-      });
-      return;
-    }
-    if (!managesWorkspace(context.role)) {
-      dispatch({
-        message: "Workspace import requires owner or administrator access.",
-        type: "status",
-      });
-      return;
-    }
-    if (!importId) {
-      dispatch({
-        message: "This import report is unavailable.",
-        type: "status",
-      });
-      return;
-    }
-    workspace.current = context.workspaceId;
-    await load();
-  });
-  useEffect(() => {
-    void first().finally(() => {
-      settled.current?.();
-      settled.current = undefined;
-    });
-  }, []);
-
-  return (
-    <>
-      <p
-        aria-live="polite"
-        className="section-state"
-        data-import-state=""
-        role="status"
-      >
-        {state.status}
-      </p>
-      <button
-        className={buttonVariants({ variant: "outline" })}
-        data-import-retry=""
-        hidden={!state.retry}
-        onClick={() => void load()}
-        type="button"
-      >
-        Retry
-      </button>
-      <section
-        aria-labelledby="import-report-heading"
-        data-import-report=""
-        hidden={!state.report}
-      >
-        <h2 id="import-report-heading">Summary</h2>
-        <p data-import-status="">{state.outcome}</p>
-        {state.resume
-          ? (
-            <a
-              className={buttonVariants({ shape: "pill", variant: "outline" })}
-              data-import-resume=""
-              href={state.resume}
-            >
-              Continue column mapping
-            </a>
-          )
-          : null}
-        {state.report ? <ReportCounts report={state.report} /> : null}
-      </section>
-    </>
-  );
+function Gone() {
+  return <Failed>There is no import here.</Failed>;
 }
 
 /** Mounts the report over the region `import-report-shell.astro` drew. */
 export function mountImportReport(
   root: ParentNode = document,
   pathname?: string,
-): Promise<() => void> {
-  return mountSettingsSurface(
-    root,
+): () => void {
+  const container = root.querySelector<HTMLElement>(
     "[data-import-report-surface]",
+  );
+  if (!container) return () => undefined;
+  return mountIsland(
+    container,
     IMPORT_REPORT_ISLAND,
-    (onSettled) => (
-      <ImportReportPage
-        onSettled={onSettled}
-        {...(pathname ? { pathname } : {})}
-      />
-    ),
+    <ImportReportPage {...(pathname ? { pathname } : {})} />,
   );
 }

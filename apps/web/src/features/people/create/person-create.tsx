@@ -1,46 +1,43 @@
 /**
- * The add-a-person form as an island (GAP-033): `/app/people/new`. It
- * replaces `lib/people-create.ts`.
+ * Adding one person: `/app/people/new`.
  *
- * The page draws the form statically with its save controls disabled; the
- * island renders it again over that at once, keeping whatever was typed, and
- * the given and family names a "new person" link prefills. It resolves the
- * workspace as it mounts, and a person saved before that answers is created
- * once it does (REL-041), so an early save never falls back to a native
- * submission and is never lost.
+ * The page draws the form with its buttons waiting, and this draws it again
+ * over that at once, keeping what was typed. A first name is enough. Saving
+ * makes the person first and then keeps what goes with them, so when a later
+ * step fails nobody is made twice: the form says what is still missing and
+ * sends only that again.
  *
- * A possible duplicate is guidance, not a block: the reader can review the
- * names or create the person anyway. "Save and add another" keeps the reader
- * on the page with an empty form; "Save person" opens the new person.
+ * A name that is already here stops the save with a question, because it is
+ * either the same person, to be opened, or somebody else with that name.
  */
 
+import { type SubmitEvent, useLayoutEffect, useRef, useState } from "react";
 import {
-  type SyntheticEvent,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import {
-  createPerson,
-  type PersonInput,
+  createStayInTouchCadence,
+  type PeopleDirectoryPerson,
 } from "../../../../../../packages/contracts/generated/auth-client.ts";
+import { Avatar } from "@/components/ui/avatar.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
+import { Icon } from "@/components/ui/icon.tsx";
+import { mountIsland, useSaveOnce } from "../../../islands/core/index.ts";
+import { checkIcon, chevronDownIcon } from "../../../lib/icons.ts";
+import { loadMember } from "../../../lib/member.ts";
 import {
-  buttonVariants,
-  formActionsVariants,
-} from "@/components/ui/variants.ts";
-import { mountIsland, settle } from "../../../islands/core/index.ts";
+  displayPersonName,
+  nameInitials,
+  type PersonNameOrder,
+} from "../../../lib/person-name.ts";
 import { readStaticForm } from "../../../lib/static-form.ts";
-import { resolveWorkspaceSession } from "../../../lib/workspace-context.ts";
+import { ChoiceChip } from "../../add/form-row.tsx";
 import {
-  CREATE_FAILED,
-  CREATE_FIELDS,
-  createdName,
-  type CreateValues,
-  ERROR_SUMMARY,
-  localErrors,
+  type Added,
+  addPerson,
+  keepContact,
+  looksLikeContact,
   personInput,
+  sameNamed,
 } from "./create.ts";
+import { type Rhythm, RHYTHMS, rhythmWords } from "./rhythms.ts";
 
 export const PEOPLE_CREATE_ISLAND = "people-create";
 
@@ -49,348 +46,368 @@ type Navigate = (path: string) => void;
 const browserNavigate: Navigate = (path) => globalThis.location.assign(path);
 
 export interface PersonCreateProps {
-  /** The fields' starting values: what was typed, or what a link prefilled. */
+  /** The fields' starting values: what was typed, or what a link filled in. */
   readonly initial: Readonly<Record<string, string>>;
   readonly navigate?: Navigate | undefined;
 }
 
-/** Where focus goes after a render; a new object each time it is asked for. */
-type FocusRequest = { readonly target: "invalid" | "duplicate" | "given" };
-
-interface CreateState {
-  readonly errors: Readonly<Record<string, string>>;
-  readonly summary: boolean;
-  readonly status: string;
-  /** A possible duplicate's detail while the warning shows. */
-  readonly duplicate: string | undefined;
-  readonly pending: boolean;
-  readonly focus: FocusRequest | undefined;
+/** Somebody who was just added, as the member reads them. */
+interface Named extends Added {
+  readonly name: string;
 }
 
-const INITIAL: CreateState = {
-  duplicate: undefined,
-  errors: {},
-  focus: undefined,
-  pending: false,
-  status: "",
-  summary: false,
-};
-
-/** The workspace this page writes to, or none when it cannot be confirmed. */
-async function workspace(): Promise<string | undefined> {
-  const session = await resolveWorkspaceSession();
-  return session.status === "ready" ? session.session.workspace.id : undefined;
+interface AlreadyHere {
+  readonly name: string;
+  readonly nameOrder: PersonNameOrder;
+  readonly people: readonly PeopleDirectoryPerson[];
 }
 
-function valuesOf(form: HTMLFormElement): CreateValues {
-  const input = (name: string) =>
-    form.elements.namedItem(name) as HTMLInputElement;
-  return {
-    familyName: input("familyName").value,
-    givenName: input("givenName").value,
-    isPartial: input("isPartial").checked,
-    middleName: input("middleName").value,
-    nickname: input("nickname").value,
-  };
+interface Problem {
+  /** The field it is about; without one it is about the whole form. */
+  readonly field?: "contact" | "givenName";
+  readonly words: string;
+}
+
+/** Which of the things that go with somebody are saved. */
+const NOTHING_KEPT = { contact: false, rhythm: false };
+
+function fieldOf(form: HTMLFormElement, name: string): HTMLInputElement {
+  return form.elements.namedItem(name) as HTMLInputElement;
 }
 
 export function PersonCreate(props: PersonCreateProps) {
   const navigate = props.navigate ?? browserNavigate;
-  const [state, setState] = useState<CreateState>(INITIAL);
+  const [initial] = useState(props.initial);
+  const [rhythm, setRhythm] = useState<Rhythm | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Problem | undefined>(undefined);
+  const [here, setHere] = useState<AlreadyHere | undefined>(undefined);
+  /** They are saved, and something that goes with them may not be. */
+  const [added, setAdded] = useState<Named | undefined>(undefined);
+  /** Who was added before the form was emptied for the next one. */
+  const [last, setLast] = useState<Named | undefined>(undefined);
+  const adding = useSaveOnce<Added | "here">();
+  const keepingRhythm = useSaveOnce<unknown>();
+  const keepingContact = useSaveOnce<unknown>();
+  const [kept, setKept] = useState(NOTHING_KEPT);
+  const another = useRef(false);
+  const running = useRef(false);
   const form = useRef<HTMLFormElement>(null);
-  const duplicate = useRef<HTMLElement>(null);
-  const summary = useRef<HTMLParagraphElement>(null);
-  const initial = useRef(props.initial);
-  const workspaceId = useRef<Promise<string | undefined> | undefined>(
-    undefined,
-  );
-  const pending = useRef(false);
-  const addAnother = useRef(false);
+  const question = useRef<HTMLDivElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  // Nobody knows whether they were saved, so the same is sent again.
+  const unsure = adding.locked && !adding.busy;
+  const retrying = unsure || added !== undefined;
 
-  const update = (next: Partial<CreateState>) =>
-    setState((current) => ({ ...current, ...next }));
-
-  // The starting values become the fields' values, not their defaults, so
-  // "Save and add another" empties the form.
+  // They become the fields' values, not their defaults, so a reset empties
+  // the form.
   useLayoutEffect(() => {
-    const fields = form.current!.elements;
-    for (const [name, value] of Object.entries(initial.current)) {
-      const field = fields.namedItem(name);
+    for (const [name, value] of Object.entries(initial)) {
+      const field = form.current?.elements.namedItem(name);
       if (!(field instanceof HTMLInputElement)) continue;
       if (field.type === "checkbox") field.checked = value === "on";
       else field.value = value;
     }
-  }, []);
-
-  useEffect(() => {
-    const resolving = workspace();
-    workspaceId.current = resolving;
-    void resolving.then((id) => {
-      if (!id) {
-        update({ status: "Your active workspace could not be confirmed." });
-      }
-    });
-  }, []);
+  }, [initial]);
 
   useLayoutEffect(() => {
-    const target = state.focus?.target;
-    if (!target) return;
-    const fields = form.current!;
-    if (target === "duplicate") duplicate.current?.focus();
-    else if (target === "given") {
-      fields.querySelector<HTMLInputElement>('[name="givenName"]')?.focus();
-    } else {
-      (fields.querySelector<HTMLElement>("[aria-invalid='true']") ??
-        summary.current)?.focus();
-    }
-  }, [state.focus]);
-
-  // A field's server or local error is its own: the browser's validity
-  // follows the message shown under it.
+    if (here) question.current?.focus();
+  }, [here]);
+  // The names cannot be changed any more, and one of them may have had it.
   useLayoutEffect(() => {
+    if (retrying && !busy) submitButton.current?.focus();
+  }, [busy, retrying]);
+  useLayoutEffect(() => {
+    if (last) fieldOf(form.current!, "givenName").focus();
+  }, [last]);
+
+  const refuse = (field: NonNullable<Problem["field"]>, words: string) => {
+    setProblem({ field, words });
+    fieldOf(form.current!, field).focus();
+  };
+
+  const save = async (someoneElse: boolean): Promise<void> => {
     const fields = form.current!;
-    for (const name of CREATE_FIELDS) {
-      fields.querySelector<HTMLInputElement>(`[name="${name}"]`)
-        ?.setCustomValidity(state.errors[name] ?? "");
+    const names = {
+      familyName: fieldOf(fields, "familyName").value,
+      givenName: fieldOf(fields, "givenName").value,
+      middleName: fieldOf(fields, "middleName").value,
+      nickname: fieldOf(fields, "nickname").value,
+    };
+    const contact = fieldOf(fields, "contact").value.trim();
+    const input = personInput(names, fieldOf(fields, "isPartial").checked);
+    if (!input) return refuse("givenName", "Write at least one name.");
+    if (contact && !looksLikeContact(contact)) {
+      return refuse(
+        "contact",
+        "That doesn’t look like a phone number or an email.",
+      );
     }
-  }, [state.errors]);
-
-  const showErrors = (errors: Readonly<Record<string, string>>) => {
-    const known = Object.fromEntries(
-      Object.entries(errors).filter(([name]) =>
-        (CREATE_FIELDS as readonly string[]).includes(name)
-      ),
-    );
-    update({ errors: known, focus: { target: "invalid" }, summary: true });
-  };
-
-  const save = async (duplicateOverride: boolean): Promise<void> => {
-    const element = form.current!;
-    if (pending.current) return;
-    const person: PersonInput = personInput(
-      valuesOf(element),
-      duplicateOverride,
-    );
-    update({ errors: {}, summary: false });
-    const errors = localErrors(person);
-    if (Object.keys(errors).length > 0) {
-      showErrors(errors);
-      return;
+    const member = await loadMember();
+    if (!member) {
+      return setProblem({ words: "Your account didn’t load. Try again." });
     }
-    pending.current = true;
-    update({ pending: true, status: "Saving person…" });
-    const id = await workspaceId.current;
-    if (!id) {
-      pending.current = false;
-      update({
-        pending: false,
-        status: "Your active workspace could not be confirmed.",
-      });
-      return;
-    }
-    const answer = await settle(() => createPerson(person, id));
-    pending.current = false;
-    if (answer.status !== "ready") {
-      const problem = answer.problem;
-      const status = problem?.detail ?? CREATE_FAILED;
-      if (problem?.code === "possible_duplicate") {
-        update({
-          duplicate: problem.detail,
-          focus: { target: "duplicate" },
-          pending: false,
-          status,
-        });
-        return;
+    const { nameOrder, workspaceId } = member;
+    let person = added;
+    if (!person) {
+      const answer = await adding.save((requestId) => () =>
+        addPerson({
+          ...input,
+          ...(someoneElse ? { duplicateOverride: true } : {}),
+          requestId,
+        }, workspaceId)
+      );
+      if (!answer) return;
+      const name = displayPersonName(input, nameOrder);
+      if (answer === "here") {
+        const people = await sameNamed(input, workspaceId);
+        return setHere({ name, nameOrder, people });
       }
-      update({ pending: false, status });
-      if (problem?.errors) showErrors(problem.errors);
-      return;
+      person = { ...answer, name };
+      setAdded(person);
     }
-    const created = answer.data!;
-    if (addAnother.current) {
-      addAnother.current = false;
-      element.reset();
-      update({
-        duplicate: undefined,
-        focus: { target: "given" },
-        pending: false,
-        status: `${createdName(created.person)} created. Add another person.`,
-      });
-      return;
+    const { id } = person.person;
+    if (rhythm && !kept.rhythm) {
+      const saved = await keepingRhythm.save((requestId) => () =>
+        createStayInTouchCadence(
+          { ...rhythm, personId: id, requestId },
+          workspaceId,
+        )
+      );
+      if (!saved) return;
+      setKept((before) => ({ ...before, rhythm: true }));
     }
-    update({ duplicate: undefined, pending: false });
-    navigate(created.next);
+    if (contact && !kept.contact) {
+      const saved = await keepingContact.save(() => () =>
+        keepContact(id, contact, workspaceId)
+      );
+      if (!saved) return;
+      setKept((before) => ({ ...before, contact: true }));
+    }
+    if (!another.current) return navigate(person.next);
+    setKept(NOTHING_KEPT);
+    fields.reset();
+    setRhythm(undefined);
+    setAdded(undefined);
+    setLast(person);
   };
 
-  const submit = (event: SyntheticEvent<HTMLFormElement, SubmitEvent>) => {
+  const run = async (someoneElse = false): Promise<void> => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setProblem(undefined);
+    setHere(undefined);
+    setLast(undefined);
+    await save(someoneElse);
+    running.current = false;
+    setBusy(false);
+  };
+
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    // A submission while one is pending changes nothing about that one.
-    if (pending.current) return;
-    addAnother.current =
-      (event.nativeEvent.submitter as HTMLElement | null)?.id ===
-        "save-add-another";
-    void save(false);
+    if (!retrying) {
+      const pressed = event.nativeEvent.submitter as HTMLButtonElement | null;
+      another.current = pressed?.value === "another";
+    }
+    void run();
   };
 
-  const clearField = (event: SyntheticEvent<HTMLFormElement>) => {
-    const name = (event.target as HTMLInputElement).name;
-    if (!state.errors[name]) return;
-    const { [name]: _cleared, ...rest } = state.errors;
-    update({ errors: rest });
+  /** What was asked or refused was about words that have now changed. */
+  const changed = () => {
+    if (problem) setProblem(undefined);
+    if (here) setHere(undefined);
   };
 
-  const review = () => {
-    update({ duplicate: undefined, focus: { target: "given" } });
-  };
-
-  const invalid = (name: string) =>
-    state.errors[name] ? { "aria-invalid": true as const } : {};
+  const missing = keepingRhythm.problem
+    ? `how often to be in touch isn’t saved yet. ${keepingRhythm.problem}`
+    : keepingContact.problem
+    ? `the phone or email isn’t saved yet. ${keepingContact.problem}`
+    : "";
+  const trouble = added && missing
+    ? `${added.name} is added, but ${missing}`
+    : problem?.field
+    ? ""
+    : problem?.words ?? adding.problem;
+  const invalid = (field: Problem["field"]) =>
+    problem?.field === field
+      ? { "aria-describedby": `${field}-problem`, "aria-invalid": true }
+      : {};
+  const fieldProblem = (field: NonNullable<Problem["field"]>) =>
+    problem?.field === field
+      ? (
+        <p className="field-problem" id={`${field}-problem`} role="alert">
+          {problem.words}
+        </p>
+      )
+      : null;
 
   return (
     <form
-      ref={form}
-      className="person-form"
+      aria-busy={busy || undefined}
+      autoComplete="off"
+      className="form"
       id="people-create-form"
       method="post"
       noValidate
-      onInput={clearField}
+      onInput={changed}
       onSubmit={submit}
+      ref={form}
     >
-      <p
-        ref={summary}
-        className="form-error-summary"
-        hidden={!state.summary}
-        id="people-form-errors"
-        role="alert"
-        tabIndex={-1}
-      >
-        {state.summary ? ERROR_SUMMARY : ""}
-      </p>
-      <div className="name-grid">
-        <div className="name-field">
+      <div className="form-pairs">
+        <div>
           <label>
-            <span className="field-label">Given name</span>
+            First name
             <input
-              aria-describedby="person-given-name-error"
-              autoComplete="given-name"
+              disabled={retrying}
               maxLength={200}
               name="givenName"
               {...invalid("givenName")}
             />
           </label>
-          <small data-field-error="givenName" id="person-given-name-error">
-            {state.errors.givenName ?? ""}
-          </small>
+          {fieldProblem("givenName")}
         </div>
         <label>
-          <span className="field-label">
-            Middle name <small>Optional</small>
-          </span>
-          <input
-            autoComplete="additional-name"
-            maxLength={200}
-            name="middleName"
-            {...invalid("middleName")}
-          />
+          Last name
+          <input disabled={retrying} maxLength={200} name="familyName" />
         </label>
         <label>
-          <span className="field-label">
-            Family name <small>Optional</small>
-          </span>
-          <input
-            autoComplete="family-name"
-            maxLength={200}
-            name="familyName"
-            {...invalid("familyName")}
-          />
+          Nickname
+          <input disabled={retrying} maxLength={200} name="nickname" />
         </label>
-        <label>
-          <span className="field-label">
-            Nickname <small>Optional</small>
-          </span>
-          <input maxLength={200} name="nickname" {...invalid("nickname")} />
-        </label>
-      </div>
-      <div className="partial-person-control">
-        <input
-          id="person-is-partial"
-          name="isPartial"
-          type="checkbox"
-          {...invalid("isPartial")}
-        />
-        <span className="partial-person-copy">
-          <label htmlFor="person-is-partial">
-            <strong>Some identity details are unknown</strong>
+        <div>
+          <label>
+            Phone or email
+            <input
+              disabled={keepingContact.locked && !busy}
+              maxLength={200}
+              name="contact"
+              {...invalid("contact")}
+            />
           </label>
-          <small>
-            Use this when the given name or other identity information is
-            incomplete. Kinship will not invent a value.
-          </small>
-          <small data-field-error="isPartial">
-            {state.errors.isPartial ?? ""}
-          </small>
-        </span>
-      </div>
-      <section
-        ref={duplicate}
-        className="duplicate-warning"
-        hidden={state.duplicate === undefined}
-        id="duplicate-warning"
-        role="alert"
-        tabIndex={-1}
-      >
-        <h2>Possible duplicate</h2>
-        <p id="duplicate-detail">{state.duplicate ?? ""}</p>
-        <div className={formActionsVariants()}>
-          <button
-            className={buttonVariants({ variant: "outline" })}
-            disabled={state.pending}
-            id="create-anyway"
-            onClick={() => void save(true)}
-            type="button"
-          >
-            Create anyway
-          </button>
-          <button
-            className={buttonVariants()}
-            disabled={state.pending}
-            id="review-person"
-            onClick={review}
-            type="button"
-          >
-            Review the names
-          </button>
+          {fieldProblem("contact")}
         </div>
-      </section>
-      <div className={formActionsVariants()}>
-        <button
-          className={buttonVariants()}
-          disabled={state.pending}
-          id="save-person"
-          type="submit"
-        >
-          Save person
-        </button>
-        <button
-          className={buttonVariants({ variant: "outline" })}
-          disabled={state.pending}
-          id="save-add-another"
-          type="submit"
-        >
-          Save and add another
-        </button>
       </div>
-      <p aria-live="polite" id="people-create-status" role="status">
-        {state.status}
+      <div aria-labelledby="people-rhythm" className="form-ask" role="group">
+        <span id="people-rhythm">How often do you want to be in touch?</span>
+        <div className="choices">
+          {[undefined, ...RHYTHMS].map((choice) => (
+            <ChoiceChip
+              disabled={keepingRhythm.locked || kept.rhythm}
+              key={rhythmWords(choice)}
+              on={choice === rhythm}
+              onChoose={() => setRhythm(choice)}
+            >
+              {rhythmWords(choice)}
+            </ChoiceChip>
+          ))}
+        </div>
+      </div>
+      <details
+        className="form-more"
+        open={Boolean(initial.middleName || initial.isPartial)}
+      >
+        <summary className="add-more">
+          More
+          <Icon path={chevronDownIcon} />
+        </summary>
+        <div className="form-pairs">
+          <label>
+            Middle name
+            <input disabled={retrying} maxLength={200} name="middleName" />
+          </label>
+          <label>
+            <input disabled={retrying} name="isPartial" type="checkbox" />
+            I don’t know their full name
+          </label>
+        </div>
+      </details>
+      {trouble ? <p className="problem" role="alert">{trouble}</p> : null}
+      {here
+        ? (
+          <div
+            aria-labelledby="people-here"
+            className="already-here"
+            ref={question}
+            role="group"
+            tabIndex={-1}
+          >
+            <p id="people-here">
+              <b>{here.name}</b> is already here.
+            </p>
+            <div className="form-actions">
+              {here.people.map((person) => {
+                const name = displayPersonName(person, here.nameOrder);
+                return (
+                  <a
+                    className={buttonVariants({
+                      variant: "outline",
+                      wrap: true,
+                    })}
+                    href={`/app/people/${person.id}`}
+                    key={person.id}
+                  >
+                    <Avatar
+                      avatar={person.avatar}
+                      initials={nameInitials(name)}
+                      size="xs"
+                    />
+                    Open {name}
+                  </a>
+                );
+              })}
+              <Button onClick={() => void run(true)} variant="outline">
+                Add anyway
+              </Button>
+            </div>
+          </div>
+        )
+        : (
+          <div className="form-actions">
+            <Button disabled={busy} ref={submitButton} type="submit">
+              {retrying && !busy ? "Try again" : "Add person"}
+            </Button>
+            {added
+              ? (
+                <a
+                  className={buttonVariants({ variant: "outline", wrap: true })}
+                  href={added.next}
+                >
+                  Open {added.name}
+                </a>
+              )
+              : (
+                <Button
+                  disabled={busy || retrying}
+                  type="submit"
+                  value="another"
+                  variant="ghost"
+                >
+                  Add and start another
+                </Button>
+              )}
+          </div>
+        )}
+      <p className="just-added" role="status">
+        {last
+          ? (
+            <>
+              <Icon path={checkIcon} />
+              <span>
+                <a href={last.next}>{last.name}</a> is added.
+              </span>
+            </>
+          )
+          : null}
       </p>
     </form>
   );
 }
 
 /**
- * Mounts the form over the region the page drew (`[data-people-create]`)
- * and answers the function that unmounts it. What was typed carries over;
- * otherwise the given and family names come from the address.
+ * Draws the form over the one the page drew (`[data-people-create]`) and
+ * answers the function that takes it off again. What was typed carries over;
+ * otherwise a first and a last name may come from the address.
  */
 export function mountPeopleCreate(
   root: ParentNode = document,
@@ -401,11 +418,10 @@ export function mountPeopleCreate(
   const typed = readStaticForm(
     region.querySelector<HTMLFormElement>("#people-create-form"),
   );
-  const parameters = new URLSearchParams(globalThis.location.search);
+  const address = new URLSearchParams(globalThis.location.search);
   const initial: Record<string, string> = {};
   for (const name of ["givenName", "familyName"] as const) {
-    const prefill = parameters.get(name);
-    if (prefill !== null) initial[name] = prefill;
+    initial[name] = address.get(name) ?? "";
   }
   for (const [name, value] of Object.entries(typed.values)) {
     if (value) initial[name] = value;

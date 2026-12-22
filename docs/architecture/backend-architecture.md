@@ -663,8 +663,8 @@ returns people and matching notes, activities, journal posts, and tasks, and
 except that its recent activity lists notes and activities only: the calls and
 conversations a session sees there need `interactions:read` on their own route.
 `people:delete` and `people:merge` are destructive grants of their own that
-`people:write` never implies, and neither the "Read-only agent" nor the "Full
-CRM agent" preset ticks them or the administrative `vocabularies:write`. Upload
+`people:write` never implies, and neither "Read everything" nor "Read and change
+almost everything" ticks them or the administrative `vocabularies:write`. Upload
 and download of a person's files accept `files:write` and `files:read` over
 REST.
 
