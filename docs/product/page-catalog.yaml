@@ -292,9 +292,10 @@ pages:
         - all
         - starred-only
         - starred-first
-      # Given name, family name, recently added, last contacted (newest call
-      # or conversation first, never-contacted people last), and recently
-      # updated. A cursor made for another order or filter restarts the list.
+      # Given name, family name, recently added, last contacted (newest call,
+      # conversation, or activity first, never-contacted people last), and
+      # recently updated. A cursor made for another order or filter restarts
+      # the list.
       sort:
         - given-name
         - family-name

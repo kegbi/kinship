@@ -77,7 +77,7 @@ export const PLANNING_TOOLS: readonly AgentTool[] = [
     name: "list_reminders",
     title: "List a person's reminders",
     description:
-      "Lists one person's calendar reminders, each with its id, schedule, whether it is active, its next occurrence, and the updatedAt its changes need, and the person's stay-in-touch cadence if they have one (its id, interval, last contact, next due instant, and updatedAt). Pages reminders with limit and nextCursor.",
+      "Lists one person's calendar reminders, each with its id, schedule, whether it is active, its next occurrence, and the updatedAt its changes need (follows names the important date, life event, or task a reminder was made from, which is where such a reminder is changed), and the person's stay-in-touch cadence if they have one (its id, interval, last contact, next due instant, and updatedAt). Pages reminders with limit and nextCursor.",
     route: listPersonReminders,
   }),
   defineTool({

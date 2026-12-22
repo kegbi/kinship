@@ -2,12 +2,23 @@ import { readWithinWorkspace } from "../../../../platform/postgres/transactions.
 import { sql } from "kysely";
 import type { Kysely, RawBuilder } from "kysely";
 import type { ApplicationDatabase } from "../../../../platform/postgres/database.ts";
+import { lastContactByPerson } from "../../../../platform/postgres/last_contact.ts";
+import { memberTimeZone } from "../../../../platform/postgres/member_time_zone.ts";
 import { nameMatchSql } from "../../../../platform/postgres/name_match.ts";
+import {
+  type PersonAvatarColumns,
+  personAvatarColumns,
+  personAvatarJoin,
+  personAvatarRecord,
+} from "../../../../platform/postgres/person_avatar.ts";
 import { pickDefined } from "../../../../platform/postgres/rows.ts";
+import { todayAttentionWindow } from "../../../today/public.ts";
 import {
   PEOPLE_DIRECTORY_TAG_PREVIEW_LIMIT,
+  type PeopleDirectoryCounts,
   type PeopleDirectoryCriteria,
   type PeopleDirectoryCursor,
+  type PeopleDirectoryDetails,
   type PeopleDirectoryPersonRecord,
   type PeopleDirectoryRepository,
   type PeopleDirectoryTag,
@@ -27,15 +38,9 @@ import type {
   PeopleDuplicatesRepository,
 } from "../../application/list_duplicates.ts";
 import { instantColumn } from "../../../../platform/postgres/timestamps.ts";
-import { lastContactByPerson } from "./last_contact.ts";
+import { personDetailsOf } from "./person_details.ts";
 
-/** The avatar columns both directory reads select. */
-interface AvatarColumns {
-  readonly avatar_background_color: string | null;
-  readonly avatar_file_id: string | null;
-}
-
-interface PersonRow extends AvatarColumns {
+interface PersonRow extends PersonAvatarColumns {
   readonly family_name: string | null;
   readonly given_name: string;
   readonly id: string;
@@ -56,35 +61,23 @@ interface TagOptionRow {
 }
 
 /**
- * The person's avatar (GAP-045): the stored colour, and the image file only
- * while it is available to be drawn, so a quarantined, missing, or removed
- * image is never offered.
+ * The active people whose stay-in-touch cadence falls due before
+ * `tomorrowStart`, the end of the member's day.
  */
-function avatarJoin(workspaceId: string) {
-  return sql`
-    left join crm.person_avatars avatar on avatar.person_id = person.id
-    left join crm.files avatar_file on avatar_file.id = avatar.file_id
-      and avatar_file.workspace_id = ${workspaceId}::uuid
-      and avatar_file.status = 'available'
-      and avatar_file.deleted_at is null
-  `;
+function dueForContact(workspaceId: string, tomorrowStart: Date) {
+  return sql`person.archived_at is null and exists (
+    select 1
+    from crm.stay_in_touch_cadences due
+    where due.person_id = person.id
+      and due.workspace_id = ${workspaceId}::uuid
+      and due.is_active and due.next_due_at < ${tomorrowStart}
+  )`;
 }
 
-const avatarColumns = sql`
-  avatar.background_color as avatar_background_color,
-  case when avatar.source = 'file' then avatar_file.id::text end
-    as avatar_file_id
-`;
-
-function avatar(row: AvatarColumns) {
-  return pickDefined({
-    backgroundColor: row.avatar_background_color,
-    fileId: row.avatar_file_id,
-  });
-}
-
-function filters(
+/** The people a request's filters match, whichever page is read. */
+function matching(
   command: PeopleDirectoryCriteria & { readonly workspaceId: string },
+  tomorrowStart: Date,
 ) {
   const lifecycle = command.lifecycle === "active"
     ? sql`person.archived_at is null`
@@ -114,15 +107,52 @@ function filters(
     ? sql`and person.id <> ${command.excludePersonId}::uuid`
     : sql``;
   const starred = command.starred ? sql`and person.is_starred` : sql``;
-  return { excluded, lifecycle, search, starred, tag };
+  const reachOut = command.reachOut
+    ? sql`and ${dueForContact(command.workspaceId, tomorrowStart)}`
+    : sql``;
+  return sql`person.workspace_id = ${command.workspaceId}::uuid
+    and person.deleted_at is null
+    and ${lifecycle}
+    ${excluded}
+    ${search}
+    ${starred}
+    ${tag}
+    ${reachOut}`;
+}
+
+/** What only a first page says, counted in the page's own snapshot. */
+async function firstPageCounts(
+  database: Kysely<ApplicationDatabase>,
+  command: Parameters<PeopleDirectoryRepository["list"]>[0],
+  tomorrowStart: Date,
+): Promise<PeopleDirectoryCounts> {
+  const due = command.directoryOnly ? sql`null::int` : sql`(
+    select count(*)::int
+    from crm.people person
+    where person.workspace_id = ${command.workspaceId}::uuid
+      and person.deleted_at is null
+      and ${dueForContact(command.workspaceId, tomorrowStart)}
+  )`;
+  const counted = await sql<{
+    readonly due: number | null;
+    readonly total: number;
+  }>`
+    select ${due} as due, (
+      select count(*)::int
+      from crm.people person
+      where ${matching(command, tomorrowStart)}
+    ) as total
+  `.execute(database);
+  const { due: reachOutCount, total } = counted.rows[0]!;
+  return { ...(reachOutCount === null ? {} : { reachOutCount }), total };
 }
 
 /**
- * When the person was last in contact (GAP-053), by the one rule the person
- * profile's hero also reads (`./last_contact.ts`, duplicated there): one
- * aggregate per person over the workspace's history, hash-joined to the
- * people, never a per-person subquery ahead of the limit. A cursor's anchor
- * names its one person. It is joined only for the `last-contacted` order.
+ * When the person was last in contact (GAP-053), by the one rule every screen
+ * reads: one aggregate per person over the workspace's history, hash-joined to
+ * the people, never a per-person subquery ahead of the limit. A cursor's
+ * anchor names its one person. It is joined only for the `last-contacted`
+ * order.
  */
 function lastContactJoin(
   sort: PeopleDirectoryCriteria["sort"],
@@ -131,7 +161,9 @@ function lastContactJoin(
 ) {
   if (sort !== "last-contacted") return sql``;
   return sql`
-    left join ${lastContactByPerson(workspaceId, personId)} last_contact
+    left join ${
+    lastContactByPerson(workspaceId, personId ? [personId] : undefined)
+  } last_contact
       on last_contact.person_id = person.id
   `;
 }
@@ -252,7 +284,7 @@ interface DuplicatePairRow {
   readonly second_id: string;
 }
 
-interface DuplicatePersonRow extends AvatarColumns {
+interface DuplicatePersonRow extends PersonAvatarColumns {
   readonly family_name: string | null;
   readonly given_name: string;
   readonly id: string;
@@ -279,7 +311,7 @@ export class PostgresPeopleDirectoryRepository
       command.workspaceId,
       async (database) => {
         const selected = await sql<
-          AvatarColumns & {
+          PersonAvatarColumns & {
             readonly family_name: string | null;
             readonly given_name: string;
             readonly id: string;
@@ -291,9 +323,9 @@ export class PostgresPeopleDirectoryRepository
         >`
       select person.id::text, person.given_name, person.middle_name,
         person.family_name, person.nickname, person.is_partial,
-        person.is_starred, ${avatarColumns}
+        person.is_starred, ${personAvatarColumns}
       from crm.people person
-      ${avatarJoin(command.workspaceId)}
+      ${personAvatarJoin}
       where person.id = ${command.personId}::uuid
         and person.workspace_id = ${command.workspaceId}::uuid
         and case when ${command.lifecycle} = 'archived'
@@ -306,7 +338,7 @@ export class PostgresPeopleDirectoryRepository
         const row = selected.rows[0];
         if (!row) return undefined;
         return {
-          avatar: avatar(row),
+          avatar: personAvatarRecord(row),
           cursor: {
             id: row.id,
             primary: row.given_name.toLowerCase(),
@@ -337,7 +369,9 @@ export class PostgresPeopleDirectoryRepository
       this.database,
       command.workspaceId,
       async (database) => {
-        const criteria = filters(command);
+        const timezone = await memberTimeZone(database, command);
+        const day = todayAttentionWindow(command.now, timezone);
+        const matched = matching(command, day.tomorrowStart);
         const sort = ordering(command.sort);
         if (command.after) {
           const anchor = await sql<{
@@ -349,14 +383,7 @@ export class PostgresPeopleDirectoryRepository
           ${sort.secondary} as sort_secondary, person.is_starred
         from crm.people person
         ${lastContactJoin(command.sort, command.workspaceId, command.after.id)}
-        where person.id = ${command.after.id}::uuid
-          and person.workspace_id = ${command.workspaceId}::uuid
-          and person.deleted_at is null
-          ${criteria.excluded}
-          and ${criteria.lifecycle}
-          ${criteria.search}
-          ${criteria.starred}
-          ${criteria.tag}
+        where person.id = ${command.after.id}::uuid and ${matched}
       `.execute(database);
           const row = anchor.rows[0];
           if (
@@ -385,13 +412,7 @@ export class PostgresPeopleDirectoryRepository
             as position
         from crm.people person
         ${lastContactJoin(command.sort, command.workspaceId)}
-        where person.workspace_id = ${command.workspaceId}::uuid
-          and person.deleted_at is null
-          ${criteria.excluded}
-          and ${criteria.lifecycle}
-          ${criteria.search}
-          ${criteria.starred}
-          ${criteria.tag}
+        where ${matched}
           ${continuation}
         order by ${pageOrder(command, sort.order)}
         limit ${command.limit + 1}
@@ -400,11 +421,11 @@ export class PostgresPeopleDirectoryRepository
         person.family_name, person.nickname, person.is_partial,
         person.is_starred, page.sort_primary, page.sort_secondary,
         coalesce(tag_summary.tag_count, 0)::int as tag_count,
-        coalesce(tag_preview.tags, '[]'::jsonb) as tags, ${avatarColumns}
+        coalesce(tag_preview.tags, '[]'::jsonb) as tags, ${personAvatarColumns}
       from page
       join crm.people person on person.id = page.id
         and person.workspace_id = ${command.workspaceId}::uuid
-      ${avatarJoin(command.workspaceId)}
+      ${personAvatarJoin}
       left join lateral (
         select count(*)::int as tag_count
         from crm.person_tags counted_link
@@ -429,9 +450,28 @@ export class PostgresPeopleDirectoryRepository
       ) tag_preview on true
       order by page.position
     `.execute(database);
+        // Only the rows the page returns are asked about: the one read past
+        // its limit says no more than that there is a next page.
+        const [details, counts] = await Promise.all([
+          command.directoryOnly
+            ? new Map<string, PeopleDirectoryDetails>()
+            : personDetailsOf(database, {
+              memberId: command.memberId,
+              personIds: people.rows.slice(0, command.limit)
+                .map((row) => row.id),
+              timezone,
+              today: day.date,
+              workspaceId: command.workspaceId,
+            }),
+          command.after
+            ? {}
+            : firstPageCounts(database, command, day.tomorrowStart),
+        ]);
         return {
+          ...counts,
           people: people.rows.map((row): PeopleDirectoryPersonRecord => ({
-            avatar: avatar(row),
+            ...details.get(row.id),
+            avatar: personAvatarRecord(row),
             cursor: {
               id: row.id,
               primary: row.sort_primary,
@@ -454,6 +494,7 @@ export class PostgresPeopleDirectoryRepository
           status: "ready",
         };
       },
+      { isolation: "repeatable read" },
     );
   }
 
@@ -649,16 +690,16 @@ export class PostgresPeopleDirectoryRepository
       select person.id::text, person.given_name, person.middle_name,
         person.family_name, person.nickname,
         ${instantColumn("person.updated_at")} as updated_at,
-        ${avatarColumns}
+        ${personAvatarColumns}
       from crm.people person
-      ${avatarJoin(command.workspaceId)}
+      ${personAvatarJoin}
       where person.workspace_id = ${command.workspaceId}::uuid
         and person.id = any(${ids}::uuid[])
     `.execute(database);
         const byId = new Map(
           people.rows.map((row): [string, PeopleDuplicatePerson] => [row.id, {
-            ...(Object.keys(avatar(row)).length > 0
-              ? { avatar: avatar(row) }
+            ...(Object.keys(personAvatarRecord(row)).length > 0
+              ? { avatar: personAvatarRecord(row) }
               : {}),
             ...pickDefined({ familyName: row.family_name }),
             givenName: row.given_name,

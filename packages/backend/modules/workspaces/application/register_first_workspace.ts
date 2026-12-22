@@ -8,8 +8,8 @@
  * which the retention job discards after a week, and no workspace at all.
  * Proving the address provisions it, in the verification's own transaction:
  * the workspace, the owner's membership, their preferences, the workspace
- * settings, the default relationship vocabulary, and the audit event,
- * followed by assertions that read all of it back. There is nothing to fall
+ * settings, the default relationship vocabulary, the starting lists, and the
+ * audit event, followed by assertions that read all of it back. There is nothing to fall
  * back on here — the person has no workspace yet — so a partial write unwinds
  * the verification with it rather than leaving somebody with an address
  * proved and nothing they can use; the link still works on the next try.
@@ -61,6 +61,7 @@ import type {
 } from "../ports/context.ts";
 import type {
   RegistrationAudit,
+  StartingReminderRules,
   VerificationMail,
   VerificationTokens,
   WorkspaceRegistrationWriter,
@@ -246,6 +247,7 @@ export interface RegistrationVerificationDependencies {
   readonly audit: RegistrationAudit;
   readonly clock: Clock;
   readonly ids: IdGenerator;
+  readonly reminderRules: StartingReminderRules;
   readonly transaction: RegistrationTransactionRunner;
   readonly verification: RegistrationVerificationFacade;
   readonly workspace: WorkspaceRegistrationWriter;
@@ -341,6 +343,9 @@ async function provisionFirstWorkspace(
     version: DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.version,
     workspaceId: workspace.workspaceId,
   });
+  const started = { transaction, workspaceId: workspace.workspaceId };
+  await dependencies.workspace.provisionStartingLists(started);
+  await dependencies.reminderRules.provision(started);
   await dependencies.audit.recordWorkspaceCreated({
     memberId: membership.memberId,
     occurredAt: now,

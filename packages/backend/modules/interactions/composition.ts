@@ -95,8 +95,10 @@ export function composeInteractions(
 /**
  * This module's rows in a person merge (notes, calls, conversations, and activity participants, GAP-049). It depends on
  * nothing the module composes, so the root registers it before composing
- * people.
+ * people. `publisher` is the hook `composeInteractions` takes.
  */
-export function interactionPersonMergeParticipant(): PostgresInteractionPersonMergeParticipant {
-  return new PostgresInteractionPersonMergeParticipant();
+export function interactionPersonMergeParticipant(
+  publisher: InteractionRecordedPublisher,
+): PostgresInteractionPersonMergeParticipant {
+  return new PostgresInteractionPersonMergeParticipant(publisher);
 }

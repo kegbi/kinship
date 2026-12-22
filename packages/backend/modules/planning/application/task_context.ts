@@ -97,6 +97,7 @@ export async function hydrate(
     summaries.push(
       ...await dependencies.people.summarize({
         ...actor,
+        avatars: true,
         personIds: personIds.slice(index, index + PERSON_SUMMARY_BATCH),
         transaction,
       }),

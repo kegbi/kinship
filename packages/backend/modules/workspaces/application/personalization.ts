@@ -11,7 +11,9 @@
  * those references to go, so a delete with no replacement inspects first and
  * answers `replacement-required` with the count — which is what lets the page
  * ask the question rather than refuse. The inspection happens inside the same
- * transaction as the delete, so the count cannot go stale between them.
+ * transaction as the delete, so the count cannot go stale between them. The
+ * last entry of a list that must keep one is refused before that question,
+ * because no other entry is left to move the references to.
  */
 
 import type { Clock } from "../../../shared-kernel/clock.ts";
@@ -74,6 +76,7 @@ export function createPersonalizationManagement(
           });
           if (preview.status !== "ready") return preview;
           if (!preview.entry.canDelete) return { status: "required-default" };
+          if (preview.lastEntry) return { status: "last-entry" };
           if (preview.entry.referenceCount > 0) {
             return {
               referenceCount: preview.entry.referenceCount,

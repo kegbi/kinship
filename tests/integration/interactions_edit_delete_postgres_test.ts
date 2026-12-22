@@ -409,8 +409,11 @@ Deno.test("[MCP-D1] PostgreSQL edits each kind by cookie and token at its revisi
   );
   await sql`update crm.people set archived_at = null where id = ${w.grace}::uuid`;
   // Planning only hears of contact later than what it holds, and a new
-  // cadence holds its own creation, so the activity moves past now.
-  const later = new Date(Math.floor(Date.now() / 1000) * 1000 + 3_600_000);
+  // cadence holds its own creation, so the activity moves past that.
+  await sql`update crm.stay_in_touch_cadences
+    set created_at = now() - interval '2 hours'
+    where person_id = ${w.lin}::uuid`;
+  const later = new Date(Math.floor(Date.now() / 1000) * 1000 - 3_600_000);
   const moved = await expect(
     await bearer(writer, activityPath, "PATCH", {
       activityTypeId: w.activityTypeId,

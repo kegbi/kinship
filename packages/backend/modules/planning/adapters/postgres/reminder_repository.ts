@@ -58,9 +58,19 @@ interface ReminderRow {
   readonly recurrence_interval: number;
   readonly recurrence_unit: "day" | "month" | "none" | "week" | "year";
   readonly send_time: string;
+  readonly target_kind: string;
   readonly title: string;
   readonly updated_at: string;
 }
+
+/** What a reminder follows, by the kind of record its row targets. */
+const FOLLOWED: Readonly<
+  Record<string, NonNullable<ReminderDefinitionRecord["follows"]>>
+> = {
+  life_event: "life-event",
+  person_date: "important-date",
+  task: "task",
+};
 
 interface OccurrenceRow {
   readonly attempt_count: number;
@@ -94,7 +104,7 @@ const reminderColumns = sql`
     from crm.workspace_settings setting
     where setting.workspace_id = reminder.workspace_id
   ), '12:00'::time)::text as send_time,
-  reminder.is_active,
+  reminder.is_active, reminder.target_kind,
   ${instantColumn("reminder.created_at")} as created_at,
   ${instantColumn("reminder.updated_at")} as updated_at
 `;
@@ -128,6 +138,7 @@ function reminder(row: ReminderRow): ReminderDefinitionRecord {
   return {
     anchorOn: row.anchor_on,
     createdAt: row.created_at,
+    ...pickDefined({ follows: FOLLOWED[row.target_kind] }),
     id: row.id,
     isActive: row.is_active,
     personId: row.person_id,
@@ -537,13 +548,8 @@ export class PostgresReminderRepository implements ReminderRepository {
   async findReminderForChange(
     command: Parameters<ReminderRepository["findReminderForChange"]>[0],
   ) {
-    const result = await sql<
-      ReminderRow & {
-        readonly can_delete: boolean;
-        readonly target_kind: string;
-      }
-    >`
-      select ${reminderColumns}, reminder.can_delete, reminder.target_kind
+    const result = await sql<ReminderRow & { readonly can_delete: boolean }>`
+      select ${reminderColumns}, reminder.can_delete
       from crm.reminders reminder
       where reminder.id = ${command.id}::uuid
         and reminder.workspace_id = ${command.workspaceId}::uuid
@@ -996,7 +1002,7 @@ export class PostgresReminderRepository implements ReminderRepository {
           'UTC') as timezone
       ), selected as (
         select cadence.id, cadence.interval_count, cadence.interval_unit,
-          greatest(coalesce(cadence.last_contacted_at, '-infinity'::timestamptz), ${command.happenedAt}::timestamptz) as contacted,
+          ${command.happenedAt}::timestamptz as contacted,
           context.timezone
         from crm.stay_in_touch_cadences cadence
         join crm.people person on person.id = cadence.person_id
@@ -1009,7 +1015,9 @@ export class PostgresReminderRepository implements ReminderRepository {
             coalesce(cadence.last_contacted_at, cadence.created_at)
       )
       update crm.stay_in_touch_cadences cadence set
-        last_contacted_at = selected.contacted,
+        last_contacted_at = ${
+      command.planned ? sql`cadence.last_contacted_at` : sql`selected.contacted`
+    },
         next_due_at = ${CADENCE_NEXT_DUE},
         updated_at = greatest(cadence.updated_at + interval '1 microsecond', selected.contacted)
       from selected where cadence.id = selected.id

@@ -229,6 +229,7 @@ Deno.test("[UXD-013] person summary reuses due dates and counts every profile se
                 value: "fourth",
               },
             ],
+            recordCounts: { debts: 0, files: 0, gifts: 0 },
             relationshipCounts: [{
               count: 2,
               label: "friend",
@@ -310,6 +311,7 @@ Deno.test("[UXD-013] hidden summary sections disclose neither counts nor retaine
               label: "Email",
               value: "retained@example.test",
             }],
+            recordCounts: { debts: 0, files: 0, gifts: 0 },
             relationshipCounts: [{
               count: 4,
               label: "friend",

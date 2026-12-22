@@ -469,7 +469,10 @@ readModels:
 
   - id: today
     path: packages/backend/read-models/today
+    # files, as for people-directory, offers a person's avatar image only while
+    # its file is available.
     sourceModules: [
+      files,
       gifts,
       governance,
       interactions,
@@ -485,9 +488,12 @@ readModels:
     path: packages/backend/read-models/people-directory
     # files (GAP-045): a row's avatar image is offered only while its file is
     # available, so a quarantined, missing, or removed image is never drawn.
-    # interactions (GAP-053): the `last-contacted` order reads each person's
-    # newest call or conversation, as the person profile's hero does.
-    sourceModules: [files, interactions, people, workspaces]
+    # interactions (GAP-053): the `last-contacted` order and each row's last
+    # contact read the person's newest call, conversation, or activity.
+    # planning: a row says the person's cadence and the nearest task or
+    # reminder, the directory counts and filters who is due for contact, and
+    # without recorded history the last contact is the one the cadence holds.
+    sourceModules: [files, interactions, people, planning, workspaces]
     consumers: [apps/api]
     writeAccess: false
 
@@ -543,5 +549,24 @@ readModels:
     # their interface state; people the names. Marking read is the workspaces
     # interface-state use case, never this read model.
     sourceModules: [governance, people, planning, workspaces]
+    consumers: [apps/api]
+    writeAccess: false
+
+  - id: settings-overview
+    path: packages/backend/read-models/settings-overview
+    # Each setting's current value, for the settings overview (`AUTH-004`).
+    # identity answers the member's name, address, and live sessions through
+    # its facade, so this model reads no identity table; workspaces the
+    # preferences, defaults, vocabularies, members, and invitations; people
+    # the tags; files, import-export, and api-access what only owners and
+    # admins manage, which no other member's overview reads.
+    sourceModules: [
+      api-access,
+      files,
+      identity,
+      import-export,
+      people,
+      workspaces,
+    ]
     consumers: [apps/api]
     writeAccess: false

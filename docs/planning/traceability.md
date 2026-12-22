@@ -9,8 +9,8 @@ contract.
 
 The current baseline contains:
 
-- 15 backend modules and 9 read models in `module-boundaries.yaml`; 14 modules
-  and all 9 read models exist under `packages/backend`, the optional `billing`
+- 15 backend modules and 10 read models in `module-boundaries.yaml`; 14 modules
+  and all 10 read models exist under `packages/backend`, the optional `billing`
   module being the one not built;
 - 41 cataloged pages (35 `static-shell-islands`, 2 `on-demand`, 4 `static`), all
   implemented, except `settings.billing`, which the catalog marks as an optional
@@ -97,16 +97,17 @@ only the allowlisted source modules in
 `docs/architecture/module-boundaries.yaml`; every action returned by a screen
 still invokes the owning module's public use case.
 
-| Read model         | Begins | Complete | Consumers and acceptance                                                                                                                                              |
-| ------------------ | -----: | -------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `people-directory` |      1 |        1 | People list/search/archive states; tenant, pagination, ordering, and query-budget tests; the bounded `PEOPLE-008` duplicate review                                    |
-| `person-profile`   |      1 |        6 | Starts as a typed shell; completion is Slice 6 after every enabled core section is present; `PEOPLE-003` is accepted there; its life-event edits follow `JOURNAL-002` |
-| `activity-report`  |      3 |        3 | Scale-heavy person-specific interaction report with permission and pagination proof                                                                                   |
-| `audit-history`    |      3 |        3 | Person/workspace audit query composition arrives in Slice 3; governance audit writes begin with Slice 1 mutations                                                     |
-| `today`            |      1 |        4 | Starts as onboarding/empty shell; complete semantic queue and inline owning-module actions arrive in Slice 4                                                          |
-| `journal-timeline` |      3 |        6 | Interaction history can seed the projection; journal ordering determines Slice 6 completion; `JOURNAL-002` life-event edits refresh it                                |
-| `search`           |      6 |        6 | `SEARCH-001` palette groups over people, notes, activities, journal posts, and tasks; tenancy, visibility, soft-delete, snippet, and bound tests                      |
-| `calendar-feed`    |      8 |        8 | `INTEGRATION-002` read-only iCalendar feed of person dates and the member's reminder days; tenancy, archived/deleted, window, cap, and timeout tests                  |
+| Read model          | Begins | Complete | Consumers and acceptance                                                                                                                                              |
+| ------------------- | -----: | -------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `people-directory`  |      1 |        1 | People list/search/archive states; tenant, pagination, ordering, and query-budget tests; the bounded `PEOPLE-008` duplicate review                                    |
+| `person-profile`    |      1 |        6 | Starts as a typed shell; completion is Slice 6 after every enabled core section is present; `PEOPLE-003` is accepted there; its life-event edits follow `JOURNAL-002` |
+| `activity-report`   |      3 |        3 | Scale-heavy person-specific interaction report with permission and pagination proof                                                                                   |
+| `audit-history`     |      3 |        3 | Person/workspace audit query composition arrives in Slice 3; governance audit writes begin with Slice 1 mutations                                                     |
+| `today`             |      1 |        4 | Starts as onboarding/empty shell; complete semantic queue and inline owning-module actions arrive in Slice 4                                                          |
+| `journal-timeline`  |      3 |        6 | Interaction history can seed the projection; journal ordering determines Slice 6 completion; `JOURNAL-002` life-event edits refresh it                                |
+| `search`            |      6 |        6 | `SEARCH-001` palette groups over people, notes, activities, journal posts, and tasks; tenancy, visibility, soft-delete, snippet, and bound tests                      |
+| `calendar-feed`     |      8 |        8 | `INTEGRATION-002` read-only iCalendar feed of person dates and the member's reminder days; tenancy, archived/deleted, window, cap, and timeout tests                  |
+| `settings-overview` |      1 |        1 | `AUTH-004` settings overview, each setting's current value; tenancy, role, and new-workspace tests                                                                    |
 
 ## Flow-To-Slice Matrix
 

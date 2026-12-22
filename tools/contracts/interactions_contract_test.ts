@@ -1,4 +1,5 @@
 import { buildOpenApiDocument } from "./document.ts";
+import { buildExternalOpenApiDocument } from "./external.ts";
 import type {
   ActivityReport,
   Interaction,
@@ -74,10 +75,8 @@ Deno.test("INTERACTION-001 OpenAPI versions strict mutation and projection bound
         2 &&
       document.components.schemas.ActivityReport?.properties?.items?.items
           ?.$ref ===
-        "#/components/schemas/ActivityOrNoteInteraction" &&
-      document.components.schemas.TodayRecentActivity?.properties?.items?.items
-          ?.$ref === "#/components/schemas/ActivityOrNoteInteraction",
-    "activity report and Today recent activity lost their precise projection union",
+        "#/components/schemas/ActivityOrNoteInteraction",
+    "activity report lost its precise projection union",
   );
   assert(
     document.components.schemas.ConversationInteraction?.required?.includes(
@@ -147,11 +146,9 @@ Deno.test("INTERACTION-001 OpenAPI versions strict mutation and projection bound
   } satisfies Extract<Interaction, { readonly kind: "call" }>;
   // @ts-expect-error activity reports contain only activity/note projections
   const invalidReportItem: ActivityReport["items"][number] = callProjection;
-  // @ts-expect-error Today recent activity contains only activity/note projections
-  const invalidRecentItem: TodayRecentActivity["items"][number] =
-    callProjection;
+  const recentItem: TodayRecentActivity["items"][number] = callProjection;
   assert(
-    Boolean(invalidReportItem) && Boolean(invalidRecentItem),
+    Boolean(invalidReportItem) && Boolean(recentItem),
     "compile-only precision fixtures lost",
   );
   const activityParticipants = document.components.schemas.ActivityInteraction
@@ -182,5 +179,46 @@ Deno.test("INTERACTION-001 OpenAPI versions strict mutation and projection bound
   assert(
     !acceptsArray(inputParticipants, []),
     "activity create input no longer requires a participant",
+  );
+});
+
+Deno.test("a personal token's recent activity is published as notes and activities, a session's as every kind", () => {
+  const listed = (document: Record<string, unknown>) => {
+    const { components, paths } = document as unknown as {
+      readonly components: {
+        readonly schemas: Readonly<
+          Record<string, {
+            readonly properties: {
+              readonly items: { readonly items: { readonly $ref: string } };
+            };
+          }>
+        >;
+      };
+      readonly paths: Readonly<
+        Record<string, {
+          readonly get: {
+            readonly responses: {
+              readonly 200: {
+                readonly content: Readonly<
+                  Record<string, { readonly schema: { readonly $ref: string } }>
+                >;
+              };
+            };
+          };
+        }>
+      >;
+    };
+    const page = paths["/api/v1/today/recent-activity"]!.get.responses[200]
+      .content["application/json"]!.schema.$ref.split("/").at(-1)!;
+    return components.schemas[page]!.properties.items.items.$ref.split("/")
+      .at(-1);
+  };
+  const [token, session] = [
+    listed(buildExternalOpenApiDocument()),
+    listed(buildOpenApiDocument()),
+  ];
+  assert(
+    token === "ActivityOrNoteInteraction" && session === "Interaction",
+    `published ${token} for a token and ${session} for a session`,
   );
 });

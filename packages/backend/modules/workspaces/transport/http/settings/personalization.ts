@@ -91,6 +91,12 @@ export const PERSONALIZATION_FAILURES: FailureTable = {
       status: 400,
       title: "Invalid personalization change",
     },
+    "last-entry": {
+      code: "personalization_last_entry",
+      detail: "Keep at least one entry, or turn it off instead.",
+      status: 409,
+      title: "Last entry",
+    },
     "not-found": {
       code: "personalization_not_found",
       detail: "That option does not belong to this active workspace.",

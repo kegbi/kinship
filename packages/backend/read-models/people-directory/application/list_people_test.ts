@@ -4,9 +4,11 @@ import {
   type PeopleDirectoryRepository,
 } from "../public.ts";
 import { assert, assertEquals } from "../../../testing/assert.ts";
+import { fixedClock } from "../../../testing/fakes.ts";
 import * as fixtures from "../../../testing/fixtures.ts";
 
 const actor = fixtures.actor();
+const clock = fixedClock("2026-12-21T16:00:00.000Z");
 
 function record(index: number): PeopleDirectoryPersonRecord {
   const id = `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
@@ -35,6 +37,7 @@ Deno.test("PEOPLE-002 directory never emits more than the fixed person tag previ
   }));
   const directory = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository: {
       list: () =>
@@ -67,6 +70,7 @@ Deno.test("PEOPLE-002 directory normalizes criteria and emits a bounded opaque c
   };
   const directory = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository,
   });
@@ -128,6 +132,7 @@ Deno.test("PEOPLE-002 directory rejects malformed, mismatched, and stale cursors
   };
   const directory = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository,
   });
@@ -137,6 +142,7 @@ Deno.test("PEOPLE-002 directory rejects malformed, mismatched, and stale cursors
 
   const source = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository: {
       list: () =>
@@ -170,6 +176,7 @@ Deno.test("PEOPLE-002 directory rejects malformed, mismatched, and stale cursors
 Deno.test("PEOPLE-002 directory preserves forbidden without disclosure", async () => {
   const directory = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository: { list: () => Promise.resolve({ status: "forbidden" }) },
   });
@@ -197,6 +204,7 @@ Deno.test("PEOPLE-006 directory hydrates one selected active tenant person outsi
   };
   const directory = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository: {
       findSelected: ({ personId }) =>
@@ -227,6 +235,7 @@ Deno.test("PEOPLE-006 selected hydration is bound to the requested lifecycle", a
   const lifecycles: string[] = [];
   const directory = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository: {
       findSelected: ({ lifecycle, personId }) => {
@@ -281,6 +290,7 @@ Deno.test("[PEOPLE-007] a directory row carries the person's avatar record", asy
   const fileId = fixtures.uuid(700);
   const directory = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository: {
       findSelected: () =>
@@ -307,10 +317,11 @@ Deno.test("[PEOPLE-007] a directory row carries the person's avatar record", asy
   );
 });
 
-Deno.test("[PEOPLE-010] every sort, the starred filter, and starred-first travel in the cursor", async () => {
+Deno.test("[PEOPLE-010] every sort and filter travels in the cursor", async () => {
   const calls: Parameters<PeopleDirectoryRepository["list"]>[0][] = [];
   const directory = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository: {
       list(command) {
@@ -360,6 +371,7 @@ Deno.test("[PEOPLE-010] every sort, the starred filter, and starred-first travel
         );
         for (
           const changed of [
+            { ...input, reachOut: true },
             { ...input, starred: !starred },
             { ...input, starredFirst: !starredFirst },
             {
@@ -384,10 +396,11 @@ Deno.test("[PEOPLE-010] every sort, the starred filter, and starred-first travel
   }
 });
 
-Deno.test("[PEOPLE-010] a cursor from before the starred criteria is stale", async () => {
+Deno.test("[PEOPLE-010] a cursor from before the current criteria is stale", async () => {
   let calls = 0;
   const directory = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository: {
       list() {
@@ -396,7 +409,7 @@ Deno.test("[PEOPLE-010] a cursor from before the starred criteria is stale", asy
       },
     },
   });
-  const legacy = btoa(JSON.stringify({
+  const legacy = {
     excludePersonId: null,
     id: record(1).id,
     lifecycle: "active",
@@ -406,9 +419,27 @@ Deno.test("[PEOPLE-010] a cursor from before the starred criteria is stale", asy
     sort: "given-name",
     tagId: null,
     version: 1,
-  })).replaceAll("=", "");
-  const result = await directory.list(actor, { cursor: legacy });
-  assert(result.status === "stale-cursor", "a version 1 cursor is stale");
+  };
+  for (
+    const cursor of [
+      legacy,
+      {
+        ...legacy,
+        starred: false,
+        starredFirst: false,
+        starredOnly: false,
+        version: 2,
+      },
+    ]
+  ) {
+    const result = await directory.list(actor, {
+      cursor: btoa(JSON.stringify(cursor)).replaceAll("=", ""),
+    });
+    assert(
+      result.status === "stale-cursor",
+      `a version ${cursor.version} cursor is stale`,
+    );
+  }
   assert(calls === 0, "a stale cursor queries nothing");
 });
 
@@ -416,6 +447,7 @@ Deno.test("SEARCH-001 directory hands the repository a search's name forms and f
   const calls: Parameters<PeopleDirectoryRepository["list"]>[0][] = [];
   const directory = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository: {
       list(command) {
@@ -451,6 +483,7 @@ Deno.test("[MCP-R3] the directory pages past, excludes, filters by, and selects 
   const calls: Parameters<PeopleDirectoryRepository["list"]>[0][] = [];
   const directory = createPeopleDirectory({
     actors: { revalidate: () => Promise.resolve("active" as const) },
+    clock,
     transaction: { run: (work) => work({ opaque: undefined }) },
     repository: {
       findSelected: ({ personId }) =>

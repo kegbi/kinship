@@ -15,6 +15,7 @@ import type {
   PersonReminders,
   Reminder,
   ReminderCreateInput,
+  ReminderEditInput,
   ReminderOccurrenceAcknowledged,
   StayInTouchCadence,
   Task,
@@ -93,6 +94,21 @@ export function setTaskCompletion(
   });
 }
 
+/** Deletes one task at the revision last read. There is no undo. */
+export function deleteTask(
+  taskId: string,
+  expectedUpdatedAt: string,
+  workspaceId?: string,
+): Promise<
+  ApiResult<{ readonly status: "deleted"; readonly taskId: string }>
+> {
+  return request(`/api/v1/tasks/${encodeURIComponent(taskId)}`, {
+    method: "DELETE",
+    headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
+    body: JSON.stringify({ expectedUpdatedAt }),
+  });
+}
+
 export function getTodayTasks(
   workspaceId?: string,
 ): Promise<ApiResult<TaskList>> {
@@ -144,6 +160,37 @@ export function createReminder(
   });
 }
 
+/** Changes a reminder's title or schedule; what it does not name stays. */
+export function editReminder(
+  reminderId: string,
+  input: ReminderEditInput,
+  workspaceId?: string,
+): Promise<
+  ApiResult<
+    { readonly reminder: Reminder; readonly status: "saved" | "unchanged" }
+  >
+> {
+  return request(`/api/v1/reminders/${encodeURIComponent(reminderId)}`, {
+    method: "PATCH",
+    headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteReminder(
+  reminderId: string,
+  expectedUpdatedAt: string,
+  workspaceId?: string,
+): Promise<
+  ApiResult<{ readonly reminderId: string; readonly status: "deleted" }>
+> {
+  return request(`/api/v1/reminders/${encodeURIComponent(reminderId)}`, {
+    method: "DELETE",
+    headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
+    body: JSON.stringify({ expectedUpdatedAt }),
+  });
+}
+
 export function createStayInTouchCadence(
   input: CadenceCreateInput,
   workspaceId?: string,
@@ -157,6 +204,24 @@ export function createStayInTouchCadence(
     headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
     body: JSON.stringify(input),
   });
+}
+
+/** Stops asking the member to stay in touch with one person. */
+export function deleteStayInTouchCadence(
+  cadenceId: string,
+  expectedUpdatedAt: string,
+  workspaceId?: string,
+): Promise<
+  ApiResult<{ readonly cadenceId: string; readonly status: "deleted" }>
+> {
+  return request(
+    `/api/v1/stay-in-touch-cadences/${encodeURIComponent(cadenceId)}`,
+    {
+      method: "DELETE",
+      headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
+      body: JSON.stringify({ expectedUpdatedAt }),
+    },
+  );
 }
 
 export function setReminderActive(

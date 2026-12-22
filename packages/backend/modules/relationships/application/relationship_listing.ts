@@ -184,6 +184,7 @@ export function createRelationshipListing(
         ];
         const summaries = await dependencies.people.summarize({
           ...actor,
+          avatars: true,
           personIds: endpointIds,
           transaction,
         });
@@ -199,10 +200,10 @@ export function createRelationshipListing(
           ) return [];
           const hydrated = decorate(record, type);
           const displayed = displays(hydrated, personId);
-          const summary = summaryById.get(displayed.personId);
+          const { avatar, name } = summaryById.get(displayed.personId)!;
           return [{
             ...hydrated,
-            display: { ...displayed, name: summary!.name },
+            display: { ...displayed, ...(avatar ? { avatar } : {}), name },
           }];
         });
         const final = visible.at(-1);

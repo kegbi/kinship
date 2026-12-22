@@ -90,6 +90,10 @@ export const listPeopleQuery = z.strictObject({
     description:
       "Starred people before everybody else, each group in the sort order.",
   }),
+  reachOut: z.enum(["true", "false"]).optional().meta({
+    description:
+      "Only active people whose stay-in-touch cadence falls due before the member's day ends. For a browser session; a personal token is refused (403).",
+  }),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
@@ -98,7 +102,7 @@ export const listPeople = defineRoute({
   path: "/api/v1/people",
   operationId: "listPeople",
   description:
-    "Directory only. Personal tokens require the people:read grant; it does not permit person identity, profile facts, dates, relationships, or profile aggregates.",
+    "Directory only. Personal tokens require the people:read grant; it does not permit person identity, profile facts, dates, relationships, or profile aggregates, so a token's answer leaves out each person's description, occupation, last contact, cadence, and what comes up next, and how many people are due for contact. The last-contacted order still follows from when each person was last in contact, and nextCursor carries the sort key of the last person listed.",
   tokenScope: "people:read",
   security: [{ kinship_session: [] }, { kinship_api_token: [] }],
   request: {
@@ -256,7 +260,7 @@ export const deletePerson = defineRoute({
 export const getPersonQuery = z.strictObject({
   include: z.enum(["summary", "rail"]).optional().meta({
     description:
-      "summary adds the bounded person summary; rail adds the summary and the first page of every rail section, each with its own status. Neither changes the default response.",
+      "summary adds the bounded person summary; rail adds the summary and the first page of every rail section, the open tasks and favorite notes included, each with its own status. Neither changes the default response.",
   }),
 });
 

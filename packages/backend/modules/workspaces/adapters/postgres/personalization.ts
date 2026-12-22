@@ -10,11 +10,17 @@ import {
   type PersonalizationSection,
   PROFILE_MODULE_DEFAULTS,
 } from "../../domain/personalization_rules.ts";
+import { isStartingList } from "../../domain/starting_lists.ts";
 import type {
   PersonalizationRepository,
   WorkspacePersonalizationDeleteCommand,
   WorkspacePersonalizationRepository,
 } from "../../ports/personalization_repository.ts";
+import {
+  fillDefaultRelationshipTypes,
+  holdsDefaultRelationshipTypes,
+} from "./default_relationship_types.ts";
+import { fillStartingList } from "./starting_lists.ts";
 
 interface Row {
   readonly canDelete: boolean;
@@ -216,6 +222,21 @@ export class PostgresWorkspacePersonalization
     command: Parameters<PersonalizationRepository["list"]>[0],
   ): ReturnType<PersonalizationRepository["list"]> {
     if (!await authorized(command)) return { status: "forbidden" };
+    const database = databaseFromSession(command.transaction);
+    // An older workspace's list is brought up to date where it is listed, not
+    // where one entry is inspected or changed.
+    if (isStartingList(command.section)) {
+      await fillStartingList(database, command.workspaceId, command.section);
+    } else if (
+      command.section === "relationship-types" &&
+      !await holdsDefaultRelationshipTypes(database, command.workspaceId)
+    ) await fillDefaultRelationshipTypes(database, command.workspaceId);
+    return await this.#entries(command);
+  }
+
+  async #entries(
+    command: Parameters<PersonalizationRepository["list"]>[0],
+  ): ReturnType<PersonalizationRepository["list"]> {
     const vocabulary = VOCABULARIES[command.section];
     if (!vocabulary) {
       if (command.section === "tags") return { status: "unavailable" };
@@ -285,12 +306,20 @@ export class PostgresWorkspacePersonalization
   async inspect(
     command: Parameters<PersonalizationRepository["inspect"]>[0],
   ): ReturnType<PersonalizationRepository["inspect"]> {
-    const listed = await this.list(command);
+    if (!await authorized(command)) return { status: "forbidden" };
+    const listed = await this.#entries(command);
     if (listed.status !== "ready") return listed;
     const found = listed.entries.find((candidate) =>
       candidate.id === command.id
     );
-    return found ? { entry: found, status: "ready" } : { status: "not-found" };
+    if (!found) return { status: "not-found" };
+    return {
+      entry: found,
+      ...(isStartingList(command.section) && listed.entries.length === 1
+        ? { lastEntry: true }
+        : {}),
+      status: "ready",
+    };
   }
 
   async prepareDelete(
@@ -319,6 +348,7 @@ export class PostgresWorkspacePersonalization
       return { status: "stale" };
     }
     if (!existing.entry.canDelete) return { status: "required-default" };
+    if (existing.lastEntry) return { status: "last-entry" };
     return existing;
   }
 
@@ -476,6 +506,7 @@ export class PostgresWorkspacePersonalization
     }
     if (command.action === "delete") {
       if (!existing.entry.canDelete) return { status: "required-default" };
+      if (existing.lastEntry) return { status: "last-entry" };
       await sql`
         delete from ${sql.table(`crm.${vocabulary.table}`)}
         where id = ${command.id}::uuid and workspace_id = ${command.workspaceId}::uuid
@@ -519,13 +550,20 @@ export class PostgresWorkspacePersonalization
             existing.entry.forwardLabel!;
           const reverseLabel = command.reverseLabel ??
             existing.entry.reverseLabel!;
-          const pairDuplicate = await sql<{ readonly duplicate: boolean }>`
+          // A type can already read like another, as an import can leave one.
+          // It can still be moved and turned off; only new words are checked.
+          if (
+            forwardLabel !== existing.entry.forwardLabel ||
+            reverseLabel !== existing.entry.reverseLabel
+          ) {
+            const pairDuplicate = await sql<{ readonly duplicate: boolean }>`
         select exists(select 1 from crm.relationship_types
           where workspace_id = ${command.workspaceId}::uuid and id <> ${command.id}::uuid
             and lower(forward_label) = lower(${forwardLabel})
             and lower(reverse_label) = lower(${reverseLabel})) as duplicate
       `.execute(database);
-          if (pairDuplicate.rows[0]?.duplicate) return "conflict" as const;
+            if (pairDuplicate.rows[0]?.duplicate) return "conflict" as const;
+          }
           await sql`update crm.relationship_types set forward_label = ${forwardLabel},
         reverse_label = ${reverseLabel}, sort_order = ${sortOrder},
         is_archived = ${!isActive}, updated_at = now()

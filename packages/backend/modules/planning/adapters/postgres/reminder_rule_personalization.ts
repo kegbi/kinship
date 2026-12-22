@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import { databaseFromSession } from "../../../../platform/postgres/session.ts";
 import { refreshLeadNotices } from "./reminder_repository.ts";
+import { fillStartingReminderRules } from "./starting_reminder_rules.ts";
 import {
   UNIQUE_CONFLICT,
   writeWithUniqueConflict,
@@ -68,12 +69,16 @@ export class PostgresReminderRulePersonalization
   implements ReminderRulePersonalizationFacade {
   async list(command: ReminderRulePersonalizationCommand): Promise<unknown> {
     if (command.section !== "reminder-rules") return { status: "unavailable" };
+    const database = databaseFromSession(command.transaction);
+    await fillStartingReminderRules(database, command.workspaceId, {
+      active: false,
+    });
     const result = await sql<
       ReminderRuleRow
     >`select id::text, days_before::int as "daysBefore",
       is_active as "isActive", updated_at::text as "updatedAt" from crm.reminder_rules
       where workspace_id = ${command.workspaceId}::uuid order by days_before, id`
-      .execute(databaseFromSession(command.transaction));
+      .execute(database);
     return {
       capabilities: { create: true, editValue: true },
       entries: result.rows.map(entry),
@@ -119,6 +124,11 @@ export class PostgresReminderRulePersonalization
       return { status: "stale" };
     }
     if (command.action === "delete") {
+      // An emptied list would be given its starting rules again.
+      const others = await sql`select 1 from crm.reminder_rules
+        where workspace_id = ${command.workspaceId}::uuid
+          and id <> ${command.id}::uuid limit 1`.execute(database);
+      if (others.rows.length === 0) return { status: "last-entry" };
       await sql`delete from crm.reminder_rules where id = ${command.id}::uuid
         and workspace_id = ${command.workspaceId}::uuid`.execute(database);
       await refreshLeadNotices(command.transaction, command.workspaceId);

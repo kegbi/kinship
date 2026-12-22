@@ -49,6 +49,7 @@ import {
   createPersonMerge,
   createPersonStarManagement,
   createProfileFactManagement,
+  type DrawableAvatarImages,
   importantDateAuditFrom,
   type ImportantDatePublisher,
   personAvatarAuditFrom,
@@ -74,11 +75,14 @@ export function peopleTransactionRunner(
 
 /**
  * The person boundary every neighbouring module reads a person through. It
- * takes no dependency of its own, so a root can build it before the modules
- * that consume it.
+ * takes nothing a composed module provides, so a root can build it before the
+ * modules that consume it. `images` is files' answer to which avatar images
+ * may be drawn; without it people are drawn with their initials.
  */
-export function personBoundary(): PostgresRelationshipPersonBoundary {
-  return new PostgresRelationshipPersonBoundary();
+export function personBoundary(
+  images?: DrawableAvatarImages,
+): PostgresRelationshipPersonBoundary {
+  return new PostgresRelationshipPersonBoundary(images);
 }
 
 export interface PeoplePorts {

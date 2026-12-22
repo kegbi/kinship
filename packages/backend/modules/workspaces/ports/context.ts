@@ -52,6 +52,8 @@ export interface ResolvedSessionDetails {
 /** That context, with every other workspace the same user may switch to. */
 export interface ResolvedSessionContext extends ActiveWorkspaceContext {
   readonly accessibleWorkspaces: readonly ActiveWorkspaceContext[];
+  /** The signed-in user's own name; absent when they have given none. */
+  readonly displayName?: string;
   readonly session: ResolvedSessionDetails;
 }
 

@@ -95,6 +95,121 @@ Deno.test("PLANNING-002 PostgreSQL scopes and retains cadence request history", 
   );
 });
 
+/** A person to reach every week since a month ago, and long overdue. */
+async function overduePerson(label: string) {
+  const fixture = await register(
+    `cadence-${label}-${crypto.randomUUID()}@example.test`,
+    `Cadence ${label}`,
+  );
+  const personId = await createPerson(fixture, "Overdue person");
+  const cadence = await request(
+    fixture,
+    "/api/v1/stay-in-touch-cadences",
+    "POST",
+    {
+      intervalCount: 1,
+      intervalUnit: "week",
+      personId,
+      requestId: crypto.randomUUID(),
+    },
+  );
+  assert(cadence.status === 201, "cadence created");
+  await sql`
+    update crm.stay_in_touch_cadences set
+      created_at = now() - interval '30 days',
+      next_due_at = now() - interval '23 days'
+    where person_id = ${personId}::uuid
+  `;
+  return { fixture, personId };
+}
+
+Deno.test("PLANNING-002 a call, a conversation's newest message, and an activity each move the cadence, and a note does not", async () => {
+  const { fixture, personId } = await overduePerson("contact");
+  const [channel] = await sql<{ readonly id: string }[]>`
+    insert into crm.contact_method_types (workspace_id, name)
+    values (${fixture.workspaceId}::uuid, 'Letters') returning id::text
+  `;
+  // A cadence only moves forward, so each of these is later than the last.
+  const started = Date.now() - 86_400_000;
+  const hour = (count: number) =>
+    new Date(started + count * 3_600_000).toISOString();
+  const moved: unknown[] = [];
+  for (
+    const input of [
+      { calledAt: hour(1), contactWasCaller: false, kind: "call", personId },
+      {
+        channelTypeId: channel!.id,
+        happenedAt: hour(1),
+        kind: "conversation",
+        messages: [{
+          content: "Hello",
+          direction: "inbound",
+          writtenAt: hour(2),
+        }],
+        personId,
+      },
+      {
+        happenedAt: hour(3),
+        kind: "activity",
+        participantIds: [personId],
+        summary: "A walk",
+      },
+      { body: "Prefers tea", kind: "note", personId },
+    ]
+  ) {
+    const recorded = await request(fixture, "/api/v1/interactions", "POST", {
+      ...input,
+      requestId: crypto.randomUUID(),
+    });
+    assert(recorded.status === 201, `${input.kind} recorded`);
+    const [row] = await sql<
+      { readonly contacted: Date | null; readonly days: number }[]
+    >`
+      select last_contacted_at as contacted,
+        round(extract(epoch from next_due_at - last_contacted_at) / 86400)::int
+          as days
+      from crm.stay_in_touch_cadences where person_id = ${personId}::uuid
+    `;
+    moved.push([input.kind, row?.contacted?.toISOString(), row?.days]);
+  }
+  const expected = [
+    ["call", hour(1), 7],
+    ["conversation", hour(2), 7],
+    ["activity", hour(3), 7],
+    ["note", hour(3), 7],
+  ];
+  assert(
+    JSON.stringify(moved) === JSON.stringify(expected),
+    `the cadence follows contact: ${JSON.stringify(moved)}`,
+  );
+});
+
+Deno.test("PLANNING-002 an activity still ahead is no contact yet, and makes the person due no later than one now would", async () => {
+  const { fixture, personId } = await overduePerson("planned");
+  const week = 7 * 86_400_000;
+  const before = Date.now();
+  const recorded = await request(fixture, "/api/v1/interactions", "POST", {
+    happenedAt: new Date(before + 2 * week).toISOString(),
+    kind: "activity",
+    participantIds: [personId],
+    requestId: crypto.randomUUID(),
+    summary: "Dinner in two weeks",
+  });
+  const after = Date.now();
+  assert(recorded.status === 201, "the dinner is recorded");
+  const [cadence] = await sql<
+    { readonly contacted: Date | null; readonly due: Date }[]
+  >`
+    select last_contacted_at as contacted, next_due_at as due
+    from crm.stay_in_touch_cadences where person_id = ${personId}::uuid
+  `;
+  const due = cadence!.due.getTime();
+  assert(
+    cadence!.contacted === null && due >= before + week && due <= after + week,
+    `the dinner counted as ${JSON.stringify(cadence)}`,
+  );
+});
+
 Deno.test("PLANNING-002 PostgreSQL timezone regeneration preserves actionability and attempts", async () => {
   const suffix = crypto.randomUUID();
   const fixture = await register(

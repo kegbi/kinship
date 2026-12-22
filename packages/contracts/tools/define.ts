@@ -22,8 +22,9 @@
  * - `aliases` sends one argument again under a second name, where a route
  *   repeats a path value in its body under another one (`update_pet` sends
  *   `factId` as the body's `id`).
- * - `omit` leaves out an optional body member this tool never sends
- *   (`archive_people` names no tag).
+ * - `omit` leaves out an optional query or body member this tool never sends
+ *   (`archive_people` names no tag; `list_people` cannot ask who is due for
+ *   contact, which the route refuses to every personal token).
  * - `require` makes an optional member required where this tool always sends
  *   it, because the route demands it for this tool's fixed values
  *   (`add_tag_to_people` must name the tag the route makes optional only for
@@ -90,7 +91,7 @@ export interface ToolSpec {
    * `{ id: "factId" }` sends the `factId` argument as the body's `id` too.
    */
   readonly aliases?: Readonly<Record<string, string>>;
-  /** Optional body members this tool never sends. */
+  /** Optional query or body members this tool never sends. */
   readonly omit?: readonly string[];
   /**
    * Optional arguments this tool always sends, so its input requires them:
@@ -229,7 +230,7 @@ function bodyObject(
  * of the request take without being declared the same value, a fixed value a
  * part of the request refuses, an alias of something that is not an argument,
  * an alias whose source is sent as another type or format than its target,
- * an omitted member the body requires, a required member that is fixed,
+ * an omitted member the request requires, a required member that is fixed,
  * aliased, minted, or already required, and a fixed, aliased, omitted,
  * required, or minted member the request does not take.
  */
@@ -248,27 +249,29 @@ export function defineTool(spec: ToolSpec): AgentTool {
   }
 
   const body = bodyObject(spec, fail);
-  const omitted = new Set(spec.omit ?? []);
-  for (const field of omitted) {
-    const member = body?.shape[field] as z.ZodType | undefined;
-    if (member === undefined) {
-      fail(`omits ${field}, which its body never takes`);
-    }
-    if (!member.safeParse(undefined).success) {
-      fail(`omits ${field}, which its body requires`);
-    }
-  }
-
   const parts: readonly (readonly [ToolLocation, z.ZodRawShape])[] = [
     ["path", route.request?.params?.shape ?? {}],
     ["query", route.request?.query?.shape ?? {}],
     ["body", body?.shape ?? {}],
   ];
+  const omitted = new Set(spec.omit ?? []);
+  for (const field of omitted) {
+    const members = parts.flatMap(([, shape]) =>
+      field in shape ? [shape[field] as z.ZodType] : []
+    );
+    if (members.length === 0) {
+      fail(`omits ${field}, which its request never takes`);
+    }
+    if (!members.every((member) => member.safeParse(undefined).success)) {
+      fail(`omits ${field}, which its request requires`);
+    }
+  }
+
   const locations: Record<string, ToolLocation[]> = {};
   const schemas: Record<string, z.ZodType[]> = {};
   for (const [location, shape] of parts) {
     for (const [field, member] of Object.entries(shape)) {
-      if (location === "body" && omitted.has(field)) continue;
+      if (omitted.has(field)) continue;
       (locations[field] ??= []).push(location);
       (schemas[field] ??= []).push(member as z.ZodType);
     }

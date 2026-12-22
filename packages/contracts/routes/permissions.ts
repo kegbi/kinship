@@ -99,6 +99,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // Settings.
   getMemberUiState: "member.self.manage",
   saveMemberUiState: "member.self.manage",
+  // What another permission guards is left out of a plain member's answer.
+  getSettingsOverview: "workspace.read",
   listManagedMembers: "workspace.members.manage",
   updateManagedMember: "workspace.members.manage",
   listPersonalizationEntries: "workspace.personalization.manage",

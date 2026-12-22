@@ -214,6 +214,7 @@ Deno.test("[UXD-013] HTTP leaves the person response unchanged without include",
           status: "ready",
           summary: {
             primaryContactMethods: [],
+            recordCounts: { debts: 0, files: 0, gifts: 0 },
             relationshipCounts: [],
             sectionCounts: [],
           },

@@ -265,12 +265,12 @@ BEQ-15, AUD-A2). A registration writes only the pending identity: the user, its
 verification link, the registering browser's verifier (a `token_hash` prefixed
 `registrant:`), and the name of the workspace it asked for, on the user row
 (`crm.users.pending_workspace_name`, schema v13). The workspace, the owner's
-membership, preferences, settings, default vocabulary, and creation audit are
-written when the address is proved, in the verification's own transaction,
-whichever browser proves it. That transaction reads the name under the user's
-row lock and clears it, so a workspace is provisioned at most once and the name
-the person typed is not kept afterwards; account erasure clears it too. An
-invitee, and a pending user from before AUD-A2, has no name and is only
+membership, preferences, settings, starting vocabularies and reminder rules, and
+creation audit are written when the address is proved, in the verification's own
+transaction, whichever browser proves it. That transaction reads the name under
+the user's row lock and clears it, so a workspace is provisioned at most once
+and the name the person typed is not kept afterwards; account erasure clears it
+too. An invitee, and a pending user from before AUD-A2, has no name and is only
 verified.
 
 The worker's retention job deletes what nobody can use any more. It runs on the

@@ -2,6 +2,13 @@ import { readWithinWorkspace } from "../../../../platform/postgres/transactions.
 import { sql } from "kysely";
 import type { Kysely } from "kysely";
 import type { ApplicationDatabase } from "../../../../platform/postgres/database.ts";
+import { lastContactByPerson } from "../../../../platform/postgres/last_contact.ts";
+import {
+  type PersonAvatarColumns,
+  personAvatarColumns,
+  personAvatarJoin,
+  personAvatarRecord,
+} from "../../../../platform/postgres/person_avatar.ts";
 import { personDisplayNameSql } from "../../../../platform/postgres/person_display.ts";
 import { pickDefined } from "../../../../platform/postgres/rows.ts";
 import {
@@ -21,8 +28,10 @@ import {
   type PersonProfileSection,
   type PersonProfileSectionRecordCount,
   type PersonProfileTag,
+  type PersonRecordCounts,
   type PersonRelationshipCount,
 } from "../../application/get_person_profile.ts";
+import type { PersonFavoriteNotes } from "../../application/compose_person_rail.ts";
 import type {
   PersonTimelineItem,
   PersonTimelineMessage,
@@ -32,10 +41,8 @@ import type {
   InteractionParticipant,
 } from "../../../../modules/interactions/public.ts";
 
-interface PersonProfileRow {
+interface PersonProfileRow extends PersonAvatarColumns {
   readonly archived_at: Date | null;
-  readonly avatar_background_color: string | null;
-  readonly avatar_file_id: string | null;
   readonly avatar_stored: boolean | null;
   readonly description: string | null;
   readonly family_name: string | null;
@@ -57,6 +64,7 @@ interface PersonProfileRow {
     | readonly PersonPrimaryContactMethod[]
     | null;
   readonly profile_sections: readonly PersonProfileSection[];
+  readonly record_counts: PersonRecordCounts | null;
   readonly relationship_counts: readonly PersonRelationshipCount[] | null;
   readonly section_counts: readonly PersonProfileSectionRecordCount[] | null;
   readonly tag_count: number;
@@ -72,6 +80,15 @@ interface PersonLifeEventsRow {
   readonly types: readonly PersonLifeEventType[];
 }
 
+interface FavoriteNoteRow {
+  readonly body: string;
+  readonly created_at: string;
+  readonly id: string;
+  readonly person_id: string;
+  readonly person_name: string;
+  readonly updated_at: string;
+}
+
 interface PersonTimelineContextRow {
   readonly archived_at: Date | null;
   readonly id: string | null;
@@ -82,18 +99,23 @@ interface PersonTimelineRow {
     | NonNullable<PersonTimelineItem["calendarDate"]>
     | null;
   readonly activity_type: string | null;
+  readonly activity_type_id: string | null;
   readonly channel_type: string | null;
+  readonly channel_type_id: string | null;
   readonly contact_method: string | null;
+  readonly contact_method_id: string | null;
   readonly contact_was_caller: boolean | null;
   readonly date_precision: PersonLifeEventPrecision;
   readonly emotions: readonly InteractionOption[] | null;
   readonly excerpt: string | null;
   readonly id: string;
+  readonly is_favorited: boolean | null;
   readonly kind: PersonTimelineItem["kind"];
   readonly messages: readonly PersonTimelineMessage[] | null;
   readonly occurred_at: string;
   readonly participants: readonly InteractionParticipant[] | null;
   readonly title: string | null;
+  readonly updated_at: string;
 }
 
 function timelineItem(row: PersonTimelineRow): PersonTimelineItem {
@@ -106,16 +128,23 @@ function timelineItem(row: PersonTimelineRow): PersonTimelineItem {
     ...(row.contact_was_caller !== null
       ? { contactWasCaller: row.contact_was_caller }
       : {}),
+    ...pickDefined({
+      activityTypeId: row.activity_type_id,
+      channelTypeId: row.channel_type_id,
+      contactMethodId: row.contact_method_id,
+    }),
     ...(row.calendar_date !== null ? { calendarDate: row.calendar_date } : {}),
     datePrecision: row.date_precision,
     ...(row.emotions !== null ? { emotions: row.emotions } : {}),
     ...(row.excerpt !== null ? { excerpt: row.excerpt } : {}),
     id: row.id,
+    ...(row.is_favorited !== null ? { isFavorited: row.is_favorited } : {}),
     kind: row.kind,
     ...(row.messages !== null ? { messages: row.messages } : {}),
     occurredAt: row.occurred_at,
     ...(row.participants !== null ? { participants: row.participants } : {}),
     ...(row.title !== null ? { title: row.title } : {}),
+    updatedAt: row.updated_at,
   };
 }
 
@@ -130,10 +159,7 @@ function identity(row: PersonProfileRow): PersonProfileIdentity | undefined {
   }
   return {
     avatar: {
-      ...pickDefined({
-        backgroundColor: row.avatar_background_color,
-        fileId: row.avatar_file_id,
-      }),
+      ...personAvatarRecord(row),
       hasStoredImage: row.avatar_stored === true,
     },
     ...pickDefined({
@@ -161,7 +187,7 @@ function identity(row: PersonProfileRow): PersonProfileIdentity | undefined {
 }
 
 export class PostgresPersonProfileRepository
-  implements PersonProfileRepository {
+  implements PersonFavoriteNotes, PersonProfileRepository {
   constructor(private readonly database: Kysely<ApplicationDatabase>) {}
 
   async get(
@@ -178,9 +204,10 @@ export class PostgresPersonProfileRepository
         coalesce(profile_summary.relationship_counts, '[]'::jsonb)
           as relationship_counts,
         coalesce(profile_summary.section_counts, '[]'::jsonb)
-          as section_counts`
+          as section_counts, profile_summary.record_counts`
           : sql`, null::jsonb as primary_contact_methods,
-        null::jsonb as relationship_counts, null::jsonb as section_counts`;
+        null::jsonb as relationship_counts, null::jsonb as section_counts,
+        null::jsonb as record_counts`;
         const summaryJoin = command.includeSummary
           ? sql`
       left join lateral (
@@ -310,7 +337,32 @@ export class PostgresPersonProfileRepository
               ) record
               group by record.section_id
             ) counted
-          ) as section_counts
+          ) as section_counts,
+          -- What the gifts and files endpoints list for this person.
+          jsonb_build_object(
+            'debts', (
+              select count(*)::int from crm.debts debt
+              where debt.workspace_id = workspace.id
+                and debt.person_id = person.id
+            ) + (
+              select count(*)::int from crm.recurring_debts rule
+              where rule.workspace_id = workspace.id
+                and rule.person_id = person.id
+            ),
+            'files', (
+              select count(*)::int from crm.person_file_links link
+              join crm.files stored on stored.id = link.file_id
+                and stored.workspace_id = workspace.id
+              where link.person_id = person.id
+                and link.kind in ('document', 'photo')
+                and stored.deleted_at is null and stored.status <> 'deleted'
+            ),
+            'gifts', (
+              select count(*)::int from crm.gifts gift
+              where gift.workspace_id = workspace.id
+                and gift.person_id = person.id
+            )
+          ) as record_counts
       ) profile_summary on true`
           : sql``;
         const result = await sql<PersonProfileRow>`
@@ -320,9 +372,7 @@ export class PostgresPersonProfileRepository
         coalesce(gender_choices.options, '[]'::jsonb) as gender_options,
         person.is_partial, person.is_starred,
         person.is_deceased, person.archived_at,
-        avatar.background_color as avatar_background_color,
-        case when avatar.source = 'file' then avatar_file.id::text end
-          as avatar_file_id,
+        ${personAvatarColumns},
         -- An avatar image stored for the person, drawn or held for review,
         -- which removing the avatar takes away (REL-080): the linked one,
         -- or any avatar-kind image of theirs the file check quarantined.
@@ -347,7 +397,9 @@ export class PostgresPersonProfileRepository
         coalesce(tag_summary.tag_count, 0)::int as tag_count,
         coalesce(tag_preview.tags, '[]'::jsonb) as tags
         , coalesce(profile_sections.sections, '[]'::jsonb) as profile_sections,
-        last_contact.last_contact_at,
+        ${
+          millisecondInstantColumn("last_contact.contacted_at")
+        } as last_contact_at,
         coalesce(due.open_task_count, 0)::int as open_task_count,
         due.next_reminder_at, due.stay_in_touch_at
         ${summaryColumns}
@@ -379,36 +431,10 @@ export class PostgresPersonProfileRepository
           where own.id = gender.id
         ) choice
       ) gender_choices on person.id is not null
-      left join crm.person_avatars avatar on avatar.person_id = person.id
-      left join crm.files avatar_file on avatar_file.id = avatar.file_id
-        and avatar_file.workspace_id = workspace.id
-        and avatar_file.status = 'available'
-        and avatar_file.deleted_at is null
-      -- The last-contact rule (GAP-053) for this one person: their newest
-      -- call, or conversation by its newest message. It is DUPLICATED in
-      -- read-models/people-directory/adapters/postgres/last_contact.ts, which
-      -- orders the directory by it; the two must change together, and
-      -- tests/integration/people_favorites_postgres_test.ts checks they agree.
-      left join lateral (
-        select ${
-          millisecondInstantColumn("max(contact.contacted_at)")
-        } as last_contact_at
-        from (
-          select max(call.called_at) as contacted_at from crm.calls call
-          where call.workspace_id = ${command.workspaceId}::uuid
-            and call.person_id = person.id
-          union all
-          select max(thread.happened_at) from crm.conversation_threads thread
-          where thread.workspace_id = ${command.workspaceId}::uuid
-            and thread.person_id = person.id
-          union all
-          select max(message.written_at)
-          from crm.conversation_threads thread
-          join crm.messages message on message.conversation_id = thread.id
-          where thread.workspace_id = ${command.workspaceId}::uuid
-            and thread.person_id = person.id
-        ) contact
-      ) last_contact on true
+      ${personAvatarJoin}
+      left join ${
+          lastContactByPerson(command.workspaceId, [command.personId])
+        } last_contact on last_contact.person_id = person.id
       left join lateral (
         select count(*)::int as tag_count
         from crm.person_tags counted_link
@@ -486,12 +512,49 @@ export class PostgresPersonProfileRepository
             ? {
               summary: {
                 primaryContactMethods: row.primary_contact_methods ?? [],
+                recordCounts: row.record_counts ??
+                  { debts: 0, files: 0, gifts: 0 },
                 relationshipCounts: row.relationship_counts ?? [],
                 sectionCounts: row.section_counts ?? [],
               },
             }
             : {}),
         };
+      },
+    );
+  }
+
+  async listFavoriteNotes(
+    command: Parameters<PersonFavoriteNotes["listFavoriteNotes"]>[0],
+  ): Promise<Awaited<ReturnType<PersonFavoriteNotes["listFavoriteNotes"]>>> {
+    return await readWithinWorkspace(
+      this.database,
+      command.workspaceId,
+      async (database) => {
+        const result = await sql<FavoriteNoteRow>`
+      select note.id::text, note.body, person.id::text as person_id,
+        ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))}
+          as person_name,
+        ${instantColumn("note.created_at")} as created_at,
+        ${instantColumn("note.updated_at")} as updated_at
+      from crm.notes note
+      join crm.people person on person.id = note.person_id
+        and person.workspace_id = note.workspace_id
+        and person.deleted_at is null
+      where note.workspace_id = ${command.workspaceId}::uuid
+        and note.person_id = ${command.personId}::uuid and note.is_favorited
+      order by note.created_at desc, note.id desc
+      limit ${command.limit}
+    `.execute(database);
+        return result.rows.map((row) => ({
+          body: row.body,
+          createdAt: row.created_at,
+          id: row.id,
+          isFavorited: true as const,
+          kind: "note" as const,
+          participants: [{ id: row.person_id, name: row.person_name }] as const,
+          updatedAt: row.updated_at,
+        }));
       },
     );
   }
@@ -695,7 +758,8 @@ export class PostgresPersonProfileRepository
       with projection as (
         select activity.id, 'activity'::text as kind,
           activity.happened_at as occurred_at, activity.summary as title,
-          activity.description as excerpt, 'full'::text as date_precision
+          activity.description as excerpt, 'full'::text as date_precision,
+          activity.updated_at, null::boolean as is_favorited
         from crm.activities activity
         join crm.activity_participants participant
           on participant.activity_id = activity.id
@@ -713,7 +777,7 @@ export class PostgresPersonProfileRepository
         }::text = 'activity')
         union all
         select note.id, 'note'::text, note.created_at, null::text, note.body,
-          'full'::text
+          'full'::text, note.updated_at, note.is_favorited
         from crm.notes note
         join crm.people note_person on note_person.id = note.person_id
           and note_person.workspace_id = note.workspace_id
@@ -728,7 +792,7 @@ export class PostgresPersonProfileRepository
         }::text = 'note')
         union all
         select call.id, 'call'::text, call.called_at, null::text, call.content,
-          'full'::text
+          'full'::text, call.updated_at, null::boolean
         from crm.calls call
         join crm.people call_person on call_person.id = call.person_id
           and call_person.workspace_id = call.workspace_id
@@ -743,7 +807,8 @@ export class PostgresPersonProfileRepository
         }::text = 'call')
         union all
         select thread.id, 'conversation'::text, thread.happened_at,
-          thread.title, null::text, 'full'::text
+          thread.title, null::text, 'full'::text, thread.updated_at,
+          null::boolean
         from crm.conversation_threads thread
         join crm.people thread_person on thread_person.id = thread.person_id
           and thread_person.workspace_id = thread.workspace_id
@@ -759,7 +824,7 @@ export class PostgresPersonProfileRepository
         union all
         select event.id, 'life-event'::text, resolved_event.occurred_at,
           coalesce(event.name, event_type.name), event.note,
-          resolved_event.date_precision
+          resolved_event.date_precision, event.updated_at, null::boolean
         from crm.life_events event
         join crm.people event_person on event_person.id = event.person_id
           and event_person.workspace_id = event.workspace_id
@@ -799,7 +864,9 @@ export class PostgresPersonProfileRepository
         limit ${command.limit + 1}
       )
       select page.id::text, page.kind, page.title, page.excerpt,
-        page.date_precision, activity_detail.activity_type,
+        page.date_precision, page.is_favorited,
+        ${instantColumn("page.updated_at")} as updated_at,
+        activity_detail.activity_type, activity_detail.activity_type_id,
         case when calendar_event.id is not null and calendar_event.happened_at is null
           then jsonb_strip_nulls(jsonb_build_object(
             'year', calendar_event.year, 'month', calendar_event.month, 'day', calendar_event.day))
@@ -807,7 +874,9 @@ export class PostgresPersonProfileRepository
         activity_participants.value as participants,
         coalesce(activity_emotions.value, call_emotions.value) as emotions,
         call_detail.contact_was_caller,
-        conversation_detail.channel_type, conversation_detail.contact_method,
+        conversation_detail.channel_type, conversation_detail.channel_type_id,
+        conversation_detail.contact_method,
+        conversation_detail.contact_method_id,
         conversation_messages.value as messages,
         ${instantColumn("page.occurred_at")} as occurred_at
       from page
@@ -816,7 +885,8 @@ export class PostgresPersonProfileRepository
         and calendar_event.workspace_id = ${command.workspaceId}::uuid
       left join lateral (
         select coalesce(nullif(activity_type.name, ''),
-          activity_type.translation_key) as activity_type
+          activity_type.translation_key) as activity_type,
+          activity_type.id::text as activity_type_id
         from crm.activities activity
         left join crm.activity_types activity_type
           on activity_type.id = activity.activity_type_id
@@ -869,7 +939,9 @@ export class PostgresPersonProfileRepository
         select case when channel_type.id is not null
             then coalesce(nullif(channel_type.name, ''), 'Communication')
           end as channel_type,
-          contact_method.value as contact_method
+          channel_type.id::text as channel_type_id,
+          contact_method.value as contact_method,
+          contact_method.id::text as contact_method_id
         from crm.conversation_threads thread
         join crm.people thread_person on thread_person.id = thread.person_id
           and thread_person.workspace_id = ${command.workspaceId}::uuid

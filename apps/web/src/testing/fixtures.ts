@@ -64,6 +64,7 @@ export function profileSummary(
 ): PersonProfileSummary {
   return {
     primaryContactMethods: [],
+    recordCounts: { debts: 0, files: 0, gifts: 0 },
     relationshipCounts: [],
     sectionCounts: [],
     ...overrides,

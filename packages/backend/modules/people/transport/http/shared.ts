@@ -20,7 +20,7 @@
  */
 
 import {
-  avatarView,
+  avatarDescriptor,
   type BulkPeopleActions,
   type ImportantDateManagement,
   type PeopleManagement,
@@ -107,25 +107,6 @@ function names(person: Omit<PersonIdentity, "updatedAt">) {
 /** A created or read person: the names, and the revision to edit them at. */
 export function identity(person: PersonIdentity) {
   return { ...names(person), updatedAt: person.updatedAt };
-}
-
-/**
- * The avatar a reader draws a person with (GAP-045): the colour, and the
- * private person-file URL of the image when one backs the avatar.
- */
-export function avatarDescriptor(
-  personId: string,
-  record: PersonAvatarRecord = {},
-): { readonly color: string; readonly imageUrl?: string } {
-  const view = avatarView(personId, record);
-  return {
-    color: view.color,
-    ...(view.fileId
-      ? {
-        imageUrl: `/api/v1/people/${personId}/files/${view.fileId}/content`,
-      }
-      : {}),
-  };
 }
 
 /**

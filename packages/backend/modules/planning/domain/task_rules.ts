@@ -42,6 +42,8 @@ export type TaskAuditAction =
 /** The person a task names, as the reader is allowed to see them. */
 export interface TaskPerson {
   readonly archived: boolean;
+  /** How the person is drawn; one who is gone is not drawn at all. */
+  readonly avatar?: { readonly color: string; readonly imageUrl?: string };
   readonly id: string;
   readonly name: string;
   readonly unavailable?: boolean;

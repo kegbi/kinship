@@ -1,23 +1,46 @@
 import { readWithinWorkspace } from "../../../../platform/postgres/transactions.ts";
 import { type Kysely, type RawBuilder, sql } from "kysely";
 import type { ApplicationDatabase } from "../../../../platform/postgres/database.ts";
+import {
+  importantDateTitleSql,
+  importantDateYearsSql,
+} from "../../../../platform/postgres/important_date.ts";
+import { lastContactOf } from "../../../../platform/postgres/last_contact.ts";
+import { memberTimeZone } from "../../../../platform/postgres/member_time_zone.ts";
+import { personAvatarsOf } from "../../../../platform/postgres/person_avatar.ts";
 import { personDisplayNameSql } from "../../../../platform/postgres/person_display.ts";
 import { pickDefined } from "../../../../platform/postgres/rows.ts";
 import { instantColumn } from "../../../../platform/postgres/timestamps.ts";
-import { UNNAMED_PERSON } from "../../../../modules/people/public.ts";
+import {
+  avatarDescriptor,
+  UNNAMED_PERSON,
+} from "../../../../modules/people/public.ts";
+import type { CadenceUnit } from "../../../../modules/planning/public.ts";
 import type {
   TodayAttentionItem,
   TodayAttentionRepository,
 } from "../../application/get_today_attention.ts";
 import { todayAttentionWindow } from "../../application/get_today_attention.ts";
 
+/** What only a cadence says, as its arm builds it. */
+interface CadenceDetail {
+  readonly intervalCount: number;
+  readonly intervalUnit: CadenceUnit;
+}
+
+/** What only an important date says, as its arm builds it. */
+interface DateDetail {
+  readonly dateKind: string;
+  readonly years?: number;
+}
+
 interface ItemRow {
   readonly archived: boolean | null;
   readonly channel: "email" | "in_app" | null;
+  readonly detail: CadenceDetail | DateDetail | null;
   readonly due_at: string | null;
   readonly id: string | null;
   readonly kind: TodayAttentionItem["kind"] | null;
-  readonly last_contacted_at: string | null;
   readonly occurs_on: string | null;
   readonly person_id: string | null;
   readonly person_name: string | null;
@@ -29,8 +52,8 @@ interface ItemRow {
 /** The columns every attention arm lists, in order. */
 const ARM_COLUMNS = sql.raw(
   "id, kind, title, due_at, occurs_on, reminder_status, channel, " +
-    "last_contacted_at, person_id, source_order, source_id, archived, " +
-    "unavailable, person_name",
+    "person_id, source_order, source_id, archived, unavailable, person_name, " +
+    "detail",
 );
 
 export class PostgresTodayAttentionRepository
@@ -44,15 +67,7 @@ export class PostgresTodayAttentionRepository
       this.database,
       command.workspaceId,
       async (transaction) => {
-        const context = await sql<{ readonly timezone: string }>`
-      select coalesce(
-        (select preference.timezone from crm.member_preferences preference
-          where preference.member_id = ${command.memberId}::uuid),
-        (select setting.default_timezone from crm.workspace_settings setting
-          where setting.workspace_id = ${command.workspaceId}::uuid),
-        'UTC') as timezone
-    `.execute(transaction);
-        const timezone = context.rows[0]!.timezone;
+        const timezone = await memberTimeZone(transaction, command);
         const window = todayAttentionWindow(command.now, timezone);
         const bucket = (dueAt: RawBuilder<unknown>) =>
           sql`case when ${dueAt} < ${window.todayStart} then 'overdue'
@@ -95,7 +110,6 @@ export class PostgresTodayAttentionRepository
             target_task.title, target_event.name, target_date.label, 'Reminder'),
           effective.due_at,
           occurrence.occurs_on, occurrence.status, occurrence.channel,
-          null::timestamptz,
           target_person.id as person_id,
           1::int, occurrence.id,
           target_person.archived_at is not null,
@@ -104,7 +118,7 @@ export class PostgresTodayAttentionRepository
             when target_person.deleted_at is not null then 'Deleted/Unavailable person'
             else ${
           sql.raw(personDisplayNameSql(UNNAMED_PERSON, "target_person"))
-        } end
+        } end, null::jsonb
         from authorized join crm.reminders reminder on reminder.workspace_id = authorized.id
         join (
           -- One row per occurrence: a member on 'both' has an in-app and an
@@ -175,8 +189,7 @@ export class PostgresTodayAttentionRepository
         select distinct on (candidate.id) candidate.* from (
         select task.id, 'task'::text as kind, task.title, task.due_at,
           null::date as occurs_on, null::text as reminder_status,
-          null::text as channel,
-          null::timestamptz as last_contacted_at, person.id as person_id,
+          null::text as channel, person.id as person_id,
           0::int as source_order, task.id as source_id,
           person.archived_at is not null as archived,
           person.id is not null and person.deleted_at is not null as unavailable,
@@ -184,7 +197,7 @@ export class PostgresTodayAttentionRepository
             when person.deleted_at is not null then 'Deleted/Unavailable person'
             else ${
           sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))
-        } end as person_name
+        } end as person_name, null::jsonb as detail
         from authorized join crm.tasks task on task.workspace_id = authorized.id
         left join crm.people person on person.id = task.person_id
           and person.workspace_id = authorized.id
@@ -205,14 +218,15 @@ export class PostgresTodayAttentionRepository
         ${
           limitedArm(sql`
         select person_date.id, 'important-date',
-          coalesce(person_date.label, case person_date.kind
-            when 'birthday' then 'Birthday' when 'deceased' then 'Death anniversary'
-            when 'first_met' then 'First met' when 'anniversary' then 'Anniversary'
-            else 'Important date' end),
+          ${sql.raw(importantDateTitleSql("person_date"))},
           calendar.occurs_on::timestamp at time zone ${timezone},
-          calendar.occurs_on, null::text, null::text, null::timestamptz,
+          calendar.occurs_on, null::text, null::text,
           person.id, 0::int, person_date.id, person.archived_at is not null,
-          false, ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))}
+          false, ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))},
+          jsonb_strip_nulls(jsonb_build_object('dateKind', person_date.kind,
+            'years', ${
+            sql.raw(importantDateYearsSql("person_date", "calendar.occurs_on"))
+          }))
         from authorized join crm.people person on person.workspace_id = authorized.id
         join crm.person_dates person_date on person_date.person_id = person.id
         join calendar on extract(month from calendar.occurs_on) = person_date.month
@@ -225,9 +239,10 @@ export class PostgresTodayAttentionRepository
           limitedArm(sql`
         select event.id, 'life-event', coalesce(event.name, 'Life event'),
           calendar.occurs_on::timestamp at time zone ${timezone},
-          calendar.occurs_on, null::text, null::text, null::timestamptz,
+          calendar.occurs_on, null::text, null::text,
           person.id, 0::int, event.id, person.archived_at is not null,
-          false, ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))}
+          false, ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))},
+          null::jsonb
         from authorized join crm.life_events event on event.workspace_id = authorized.id
         join crm.people person on person.id = event.person_id
           and person.workspace_id = authorized.id
@@ -245,9 +260,10 @@ export class PostgresTodayAttentionRepository
             sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))
           },
           cadence.next_due_at, null::date, null::text, null::text,
-          cadence.last_contacted_at,
           person.id, 2::int, cadence.id, person.archived_at is not null, false,
-          ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))}
+          ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))},
+          jsonb_build_object('intervalCount', cadence.interval_count,
+            'intervalUnit', cadence.interval_unit)
         from authorized join crm.people person on person.workspace_id = authorized.id
         join crm.stay_in_touch_cadences cadence on cadence.person_id = person.id
         where cadence.is_active and cadence.next_due_at is not null
@@ -264,24 +280,43 @@ export class PostgresTodayAttentionRepository
       )
       select id::text, kind, title, ${instantColumn("due_at")} as due_at,
         occurs_on::text, reminder_status, channel,
-        ${instantColumn("last_contacted_at")} as last_contacted_at,
-        person_id::text, archived, unavailable, person_name
+        person_id::text, archived, unavailable, person_name, detail
       from ranked where position <= case when bucket = 'upcoming'
         then ${command.upcomingLimit}::bigint
         else ${command.perAttentionGroupLimit}::bigint end
-      union all select null, null, null, null, null, null, null, null, null, null,
-        null, null
+      union all select null, null, null, null, null, null, null, null, null,
+        null, null, null
         from authorized
     `.execute(transaction);
         if (result.rows.length === 0) return { status: "forbidden" as const };
+        // Only the people listed are asked about, after every limit.
+        const avatars = await personAvatarsOf(
+          transaction,
+          command.workspaceId,
+          result.rows.flatMap((row) =>
+            row.person_id && !row.unavailable ? [row.person_id] : []
+          ),
+        );
+        const contacted = await lastContactOf(
+          transaction,
+          command.workspaceId,
+          result.rows.flatMap((row) =>
+            row.kind === "cadence" && row.person_id ? [row.person_id] : []
+          ),
+        );
         const items = result.rows.flatMap((row): TodayAttentionItem[] => {
           if (!row.id || !row.kind || !row.title || !row.due_at) return [];
           const person = row.person_id && row.person_name
             ? {
               archived: row.archived === true,
+              ...(row.unavailable ? { unavailable: true } : {
+                avatar: avatarDescriptor(
+                  row.person_id,
+                  avatars.get(row.person_id),
+                ),
+              }),
               id: row.person_id,
               name: row.person_name,
-              ...(row.unavailable ? { unavailable: true } : {}),
             }
             : undefined;
           if (row.kind === "task") {
@@ -295,10 +330,11 @@ export class PostgresTodayAttentionRepository
           }
           if (row.kind === "cadence" && person) {
             return [{
+              ...row.detail as CadenceDetail,
               dueAt: row.due_at,
               id: row.id,
               kind: row.kind,
-              ...pickDefined({ lastContactedAt: row.last_contacted_at }),
+              ...pickDefined({ lastContactedAt: contacted.get(person.id) }),
               person,
               title: row.title,
             }];
@@ -307,14 +343,20 @@ export class PostgresTodayAttentionRepository
             (row.kind === "important-date" || row.kind === "life-event") &&
             row.occurs_on
           ) {
-            return [{
+            const event = {
               dueAt: row.due_at,
               id: row.id,
-              kind: row.kind,
               occursOn: row.occurs_on,
               ...(person ? { person } : {}),
               title: row.title,
-            }];
+            };
+            return [
+              row.kind === "life-event" ? { ...event, kind: row.kind } : {
+                ...row.detail as DateDetail,
+                ...event,
+                kind: row.kind,
+              },
+            ];
           }
           return row.kind === "reminder" &&
               row.occurs_on && row.channel &&

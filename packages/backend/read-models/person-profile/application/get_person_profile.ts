@@ -4,6 +4,8 @@ import type { DatePrecision } from "../../../shared-kernel/partial_date.ts";
 import {
   actorMayRead,
   type ActorRevalidation,
+  type StartingList,
+  type StartingLists,
 } from "../../../modules/workspaces/public.ts";
 import type { PersonAvatarRecord } from "../../../modules/people/public.ts";
 
@@ -89,8 +91,17 @@ export type PersonProfileSectionCount =
     readonly status: "hidden";
   };
 
+/** What the gifts and files endpoints list for the person, in all pages. */
+export interface PersonRecordCounts {
+  /** Debts and the recurring rules that charge them. */
+  readonly debts: number;
+  readonly files: number;
+  readonly gifts: number;
+}
+
 export interface PersonProfileSummaryProjection {
   readonly primaryContactMethods: readonly PersonPrimaryContactMethod[];
+  readonly recordCounts: PersonRecordCounts;
   readonly relationshipCounts: readonly PersonRelationshipCount[];
   readonly sectionCounts: readonly PersonProfileSectionRecordCount[];
 }
@@ -98,6 +109,7 @@ export interface PersonProfileSummaryProjection {
 export interface PersonProfileSummary {
   readonly nextReminderAt?: string;
   readonly primaryContactMethods: readonly PersonPrimaryContactMethod[];
+  readonly recordCounts: PersonRecordCounts;
   readonly relationshipCounts: readonly PersonRelationshipCount[];
   readonly sectionCounts: readonly PersonProfileSectionCount[];
   readonly stayInTouchAt?: string;
@@ -247,18 +259,24 @@ function dueInformation(projection: PersonDueProjection): PersonDueInformation {
   return { ...projection, detail: `${details.join("; ")}.`, status: "ready" };
 }
 
+/** The sections whose module the workspace turned off. */
+function hiddenSections(
+  sections: readonly PersonProfileSection[] | undefined,
+): ReadonlySet<PersonProfileSectionId> {
+  return new Set(
+    sections?.filter((section) => section.status === "hidden").map((section) =>
+      section.id
+    ) ?? [],
+  );
+}
+
 function summary(
   projection: PersonProfileSummaryProjection,
-  sections: readonly PersonProfileSection[] | undefined,
+  hidden: ReadonlySet<PersonProfileSectionId>,
   due: PersonDueInformation,
 ): PersonProfileSummary {
   const counts = new Map(
     projection.sectionCounts.map((section) => [section.id, section.count]),
-  );
-  const hidden = new Set(
-    sections?.filter((section) => section.status === "hidden").map((section) =>
-      section.id
-    ) ?? [],
   );
   return {
     ...(due.nextReminderAt ? { nextReminderAt: due.nextReminderAt } : {}),
@@ -268,6 +286,7 @@ function summary(
         0,
         PERSON_PROFILE_PRIMARY_CONTACT_LIMIT,
       ),
+    recordCounts: projection.recordCounts,
     relationshipCounts: hidden.has("relationships")
       ? []
       : projection.relationshipCounts,
@@ -288,10 +307,15 @@ function summary(
  * The rail is composed only for a person the actor may read, after the
  * profile has found them, from the owning modules' reads in `rail`; a
  * composition without them answers every rail section as unavailable.
+ *
+ * The genders and life-event types an editor chooses from are read with the
+ * person. An older workspace may keep none; `workspaces` then fills the list
+ * through `startingLists`, and the read is made again.
  */
 export function createPersonProfile(dependencies: {
   readonly actors: ActorRevalidation;
   readonly rail?: PersonRailSources;
+  readonly startingLists?: StartingLists;
   readonly transaction: {
     run<T>(
       work: (transaction: ReadModelTransaction) => Promise<T>,
@@ -305,6 +329,22 @@ export function createPersonProfile(dependencies: {
   const rail = dependencies.rail
     ? createPersonRail(dependencies.rail)
     : undefined;
+  const { startingLists } = dependencies;
+  const offering = async <Result>(
+    actor: PersonProfileActor,
+    list: StartingList,
+    read: () => Promise<Result>,
+    isEmpty: (result: Result) => boolean,
+  ): Promise<Result> => {
+    const result = await read();
+    if (!startingLists || !isEmpty(result)) return result;
+    const { workspaceId } = actor;
+    const filled = await dependencies.transaction.run(
+      (transaction) => startingLists.fill({ list, transaction, workspaceId }),
+      { workspaceId },
+    );
+    return filled ? await read() : result;
+  };
 
   return {
     get: async (
@@ -315,21 +355,25 @@ export function createPersonProfile(dependencies: {
       if (!await readable(actor)) return { status: "forbidden" };
       const includeSummary = options.includeSummary === true ||
         options.includeRail === true;
-      const result = await dependencies.repository.get({
-        ...actor,
-        ...(includeSummary ? { includeSummary: true } : {}),
-        personId,
-      });
+      const result = await offering(
+        actor,
+        "gender-options",
+        () =>
+          dependencies.repository.get({
+            ...actor,
+            ...(includeSummary ? { includeSummary: true } : {}),
+            personId,
+          }),
+        (read) => "genderOptions" in read && read.genderOptions?.length === 0,
+      );
       if (result.status !== "ready" && result.status !== "archived") {
         return result;
       }
-      const tagsHidden =
-        result.person.profileSections?.some((section) =>
-          section.id === "tags" && section.status === "hidden"
-        ) === true;
+      const hidden = hiddenSections(result.person.profileSections);
+      const tagsHidden = hidden.has("tags");
       const due = dueInformation(result.dueInformation);
       const composed = options.includeRail
-        ? rail ? await rail(actor, personId) : unavailableRail()
+        ? rail ? await rail(actor, personId, hidden) : unavailableRail()
         : undefined;
       return {
         dueInformation: due,
@@ -347,18 +391,19 @@ export function createPersonProfile(dependencies: {
         status: result.status,
         ...(includeSummary && result.summary
           ? {
-            summary: summary(
-              result.summary,
-              result.person.profileSections,
-              due,
-            ),
+            summary: summary(result.summary, hidden, due),
           }
           : {}),
       };
     },
     listLifeEvents: async (actor: PersonProfileActor, personId: string) =>
       await readable(actor)
-        ? await dependencies.repository.listLifeEvents({ ...actor, personId })
+        ? await offering(
+          actor,
+          "life-event-types",
+          () => dependencies.repository.listLifeEvents({ ...actor, personId }),
+          (read) => read.status === "ready" && read.types.length === 0,
+        )
         : { status: "forbidden" as const },
     ...createPersonTimeline(dependencies),
   };
@@ -373,10 +418,12 @@ function unavailableRail(): PersonRail {
     "first-meeting": unavailable,
     "food-preferences": unavailable,
     "important-dates": unavailable,
+    notes: unavailable,
     pets: unavailable,
     relationships: unavailable,
     reminders: unavailable,
     tags: unavailable,
+    tasks: unavailable,
     work: unavailable,
   };
 }

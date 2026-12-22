@@ -1,10 +1,10 @@
 /**
  * How the first workspace is written, and how it is proved to be there.
  *
- * Proving a registered address writes five things in the verification's
+ * Proving a registered address writes six things in the verification's
  * transaction (SECA-04, AUD-A2) — the workspace, the owner's membership, their
- * preferences, the workspace settings, and the default relationship
- * vocabulary — and then asserts all of it back.
+ * preferences, the workspace settings, the default relationship vocabulary,
+ * and the starting lists — and then asserts all of it back.
  * `assertFirstWorkspacePostconditions` is not belt and braces: the new owner
  * has no earlier state to fall back on, so a partially written workspace has
  * to unwind rather than leave somebody with an account they cannot use.
@@ -59,6 +59,11 @@ export interface WorkspaceRegistrationWriter {
     readonly version: number;
     readonly workspaceId: string;
   }): Promise<void>;
+  /** Fails unless every list was empty and is now filled. */
+  provisionStartingLists(command: {
+    readonly transaction: RegistrationTransaction;
+    readonly workspaceId: string;
+  }): Promise<void>;
   assertFirstWorkspacePostconditions(command: {
     readonly joinedAt: Date;
     readonly memberId: string;
@@ -66,6 +71,14 @@ export interface WorkspaceRegistrationWriter {
     readonly transaction: RegistrationTransaction;
     readonly relationshipTypes: readonly DefaultRelationshipType[];
     readonly userId: string;
+    readonly workspaceId: string;
+  }): Promise<void>;
+}
+
+/** The reminder rules a new workspace starts with, which `planning` owns. */
+export interface StartingReminderRules {
+  provision(command: {
+    readonly transaction: RegistrationTransaction;
     readonly workspaceId: string;
   }): Promise<void>;
 }

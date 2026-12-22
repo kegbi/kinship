@@ -17,6 +17,7 @@ import {
 export function composePeopleDirectory(shared: SharedComposition) {
   const dependencies = {
     actors: shared.actors,
+    clock: shared.clock,
     repository: new PostgresPeopleDirectoryRepository(shared.database),
     transaction: shared.peopleTransaction,
   };

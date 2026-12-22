@@ -109,8 +109,18 @@ export const auditEvent = z.strictObject({
   }),
   id: z.uuid(),
   occurredAt: z.iso.datetime({ offset: true }),
+  /**
+   * The people the details identify, in the order they are mentioned, each
+   * once. Someone who no longer exists is left out; the identifier stays.
+   */
+  people: z.array(interactionParticipant).max(50).optional(),
   person: interactionParticipant.optional(),
   redacted: z.boolean(),
+  /**
+   * The type's current label, from the first person's side. Left out when that
+   * person no longer exists.
+   */
+  relationshipType: z.string().optional(),
   subject: z.strictObject({
     id: z.uuid().optional(),
     type: z.string().optional(),

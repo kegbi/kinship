@@ -20,10 +20,14 @@ import {
   NAME_FOLD_STEPS,
   nameSearchForms,
 } from "../../../../../contracts/schemas/name_search.ts";
+import { fixedClock } from "../../../../testing/fakes.ts";
 import { actor, headers, services } from "./people.test-helper.ts";
+
+const clock = fixedClock("2026-12-21T16:00:00.000Z");
 
 Deno.test("API-001 bearer scope authenticates only the people directory read", async () => {
   let listedWorkspace = "";
+  let directoryOnly: boolean | undefined;
   const routes = createPeopleRoutes({
     ...services({ create: () => Promise.reject(new Error("unused")) }),
     apiTokens: {
@@ -48,8 +52,9 @@ Deno.test("API-001 bearer scope authenticates only the people directory read", a
       },
     },
     directory: {
-      list: (resolved) => {
+      list: (resolved, input) => {
         listedWorkspace = resolved.workspaceId;
+        directoryOnly = input.directoryOnly;
         return Promise.resolve({ people: [], status: "ready" });
       },
     },
@@ -64,6 +69,17 @@ Deno.test("API-001 bearer scope authenticates only the people directory read", a
     accepted.status === 200 && listedWorkspace === actor.workspaceId,
     "bearer reads its active workspace",
   );
+  assert(directoryOnly === true, "people:read reads the directory only");
+  const due = await routes.request(
+    "http://localhost/api/v1/people?reachOut=true",
+    {
+      headers: {
+        authorization: "Bearer accepted-token",
+        "X-Workspace-Id": actor.workspaceId,
+      },
+    },
+  );
+  assertStatus(due, 403, "a read grant cannot filter by who is due");
   assert(
     (await routes.request("http://localhost/api/v1/people", {
       headers: { authorization: "Bearer accepted-token extra" },
@@ -92,6 +108,7 @@ Deno.test("PEOPLE-002 HTTP lists only the resolved active workspace", async () =
     { create: () => Promise.reject(new Error("must not create")) },
     createPeopleDirectory({
       actors: { revalidate: () => Promise.resolve("active" as const) },
+      clock,
       transaction: { run: (work) => work({ opaque: undefined }) },
       repository: {
         list: (command) => {
@@ -112,7 +129,9 @@ Deno.test("PEOPLE-002 HTTP lists only the resolved active workspace", async () =
               tagCount: personTags.length,
               tags: personTags,
             }],
+            reachOutCount: 2,
             status: "ready",
+            total: 1,
           });
         },
       },
@@ -120,11 +139,13 @@ Deno.test("PEOPLE-002 HTTP lists only the resolved active workspace", async () =
   ));
 
   const response = await app.request(
-    "http://localhost/api/v1/people?search=Ada&lifecycle=active&sort=family-name&limit=20",
+    "http://localhost/api/v1/people?search=Ada&lifecycle=active&sort=family-name&reachOut=true&limit=20",
     { headers },
   );
   assertStatus(response, 200, "directory response is ready");
   const body = await response.json() as {
+    readonly reachOutCount?: number;
+    readonly total?: number;
     readonly people?: readonly {
       readonly id: string;
       readonly tagCount: number;
@@ -137,6 +158,7 @@ Deno.test("PEOPLE-002 HTTP lists only the resolved active workspace", async () =
       body.people[0].tags.length === 5 && body.people[0].tagCount === 8,
     "directory returns a bounded tag preview and exact count",
   );
+  assertEquals([body.total, body.reachOutCount], [1, 2], "the page's counts");
   assert(
     (received as typeof actor & { readonly search: string })?.workspaceId ===
         actor.workspaceId &&
@@ -145,9 +167,16 @@ Deno.test("PEOPLE-002 HTTP lists only the resolved active workspace", async () =
     "resolved actor and query criteria reach the directory use case",
   );
   const named = received as {
+    readonly directoryOnly?: unknown;
     readonly nameFold?: unknown;
     readonly nameForms?: unknown;
+    readonly reachOut?: unknown;
   };
+  assertEquals(
+    [named.directoryOnly, named.reachOut],
+    [false, true],
+    "a session may filter by who is due and reads the whole row",
+  );
   assertEquals(named.nameForms, nameSearchForms("Ada"));
   assertEquals(named.nameFold, NAME_FOLD_STEPS);
 });
@@ -171,6 +200,7 @@ Deno.test("PEOPLE-006 HTTP hydrates one bounded introducer descriptor", async ()
     { create: () => Promise.reject(new Error("must not create")) },
     createPeopleDirectory({
       actors: { revalidate: () => Promise.resolve("active" as const) },
+      clock,
       transaction: { run: (work) => work({ opaque: undefined }) },
       repository: {
         findSelected: (command) => {
@@ -221,6 +251,7 @@ Deno.test("PEOPLE-006 HTTP binds excluded people to directory continuation", asy
     { create: () => Promise.reject(new Error("must not create")) },
     createPeopleDirectory({
       actors: { revalidate: () => Promise.resolve("active" as const) },
+      clock,
       transaction: { run: (work) => work({ opaque: undefined }) },
       repository: {
         list: (command) => {

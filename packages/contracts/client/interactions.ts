@@ -12,7 +12,9 @@ import type {
   CommunicationList,
   CommunicationOptions,
   Interaction,
+  InteractionChangeInputByKind,
   InteractionInput,
+  InteractionKind,
   InteractionOption,
   TodayFavoriteNotes,
   TodayRecentActivity,
@@ -29,6 +31,53 @@ export function recordInteraction(
     headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
     body: JSON.stringify(input),
   });
+}
+
+/**
+ * Changes one contact. Only what the input names changes; `null` clears what
+ * the kind may leave empty, and an older revision is refused.
+ */
+export function changeInteraction<Kind extends InteractionKind>(
+  kind: Kind,
+  interactionId: string,
+  input: InteractionChangeInputByKind[Kind],
+  workspaceId?: string,
+): Promise<
+  ApiResult<{ readonly record: Interaction; readonly status: "saved" }>
+> {
+  return request(
+    `/api/v1/interactions/${kind}/${encodeURIComponent(interactionId)}`,
+    {
+      method: "PATCH",
+      headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+/** Deletes one contact for everyone it names. There is no undo. */
+export function deleteInteraction(
+  kind: InteractionKind,
+  interactionId: string,
+  expectedUpdatedAt: string,
+  workspaceId?: string,
+): Promise<
+  ApiResult<
+    {
+      readonly id: string;
+      readonly kind: InteractionKind;
+      readonly status: "deleted";
+    }
+  >
+> {
+  return request(
+    `/api/v1/interactions/${kind}/${encodeURIComponent(interactionId)}`,
+    {
+      method: "DELETE",
+      headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
+      body: JSON.stringify({ expectedUpdatedAt }),
+    },
+  );
 }
 
 export function listInteractionOptions(

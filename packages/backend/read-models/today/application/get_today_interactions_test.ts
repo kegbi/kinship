@@ -32,7 +32,7 @@ Deno.test("INTERACTION-001 Today delegates a bounded read-only projection", asyn
   } as const;
   const [favorites, recent] = await Promise.all([
     projection.getFavoriteNotes(actor),
-    projection.getRecentActivity(actor),
+    projection.getRecentActivity(actor, { communications: true }),
   ]);
   assert(
     favorites.status === "ready" && recent.status === "ready" &&
@@ -58,7 +58,7 @@ Deno.test("INTERACTION-001 Today application keeps region failures independent",
   });
   const [favoriteFailure, recentReady] = await Promise.allSettled([
     projection.getFavoriteNotes(actor),
-    projection.getRecentActivity(actor),
+    projection.getRecentActivity(actor, { communications: true }),
   ]);
   assert(
     favoriteFailure.status === "rejected" &&
@@ -77,7 +77,7 @@ Deno.test("INTERACTION-001 Today application keeps region failures independent",
   });
   const [favoriteReady, recentFailure] = await Promise.allSettled([
     reverse.getFavoriteNotes(actor),
-    reverse.getRecentActivity(actor),
+    reverse.getRecentActivity(actor, { communications: true }),
   ]);
   assert(
     favoriteReady.status === "fulfilled" &&

@@ -64,9 +64,7 @@ export async function buildArtefacts(): Promise<readonly Artefact[]> {
     { path: "generated/auth-client.ts", contents: barrel },
     {
       path: "openapi/external.json",
-      contents: `${
-        JSON.stringify(buildExternalOpenApiDocument(document), null, 2)
-      }\n`,
+      contents: `${JSON.stringify(buildExternalOpenApiDocument(), null, 2)}\n`,
     },
     { path: "mcp/tools.json", contents: renderToolCatalog() },
   ];

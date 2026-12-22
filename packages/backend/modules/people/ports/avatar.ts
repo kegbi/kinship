@@ -1,13 +1,14 @@
 /**
- * How the module sets the image a person is drawn with (GAP-045).
+ * How the module sets and reads the image a person is drawn with (GAP-045).
  *
- * Two ports, for the two owners involved. `PersonAvatarRepository` is the
+ * Three ports, for the two owners involved. `PersonAvatarRepository` is the
  * people module's own `person_avatars` row: which avatar the person has now,
  * locked while it changes. `PersonAvatarImages` is the `files` module's upload
- * facade seen from here. People may not depend on files — files already
- * depends on people — so this module names the port it needs and the
- * composition root fills it with the files facade, the same direction the
- * gifts attachment target takes.
+ * facade seen from here, and `DrawableAvatarImages` its answer to which stored
+ * images may be shown. People may not depend on files — files already
+ * depends on people — so this module names the ports it needs and the
+ * composition root fills them from files, the same direction the gifts
+ * attachment target takes.
  *
  * The images port stores bytes outside any people transaction, because the
  * object store is not in the database's unit of work: a stored image is
@@ -79,6 +80,18 @@ export interface PersonAvatarImages {
     readonly actor: PeopleActor;
     readonly personId: string;
   }): Promise<AvatarDiscardResult>;
+}
+
+export interface DrawableAvatarImages {
+  /**
+   * Those of the workspace's stored images that may be drawn now, which one
+   * held for review, missing, or removed may not.
+   */
+  drawable(command: {
+    readonly fileIds: readonly string[];
+    readonly transaction: PeopleTransaction;
+    readonly workspaceId: string;
+  }): Promise<ReadonlySet<string>>;
 }
 
 export interface PersonAvatarRepository {

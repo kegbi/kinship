@@ -48,6 +48,8 @@ export interface RelationshipTypeOption {
 
 /** One side of an edge, as the person whose profile it is read from sees it. */
 export interface RelationshipDisplay {
+  /** How the other person is drawn, where a listing shows them. */
+  readonly avatar?: { readonly color: string; readonly imageUrl?: string };
   readonly label: string;
   readonly name?: string;
   readonly personId: string;

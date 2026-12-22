@@ -114,7 +114,7 @@ Deno.test("[SEARCH-001] HTTP answers the resolved workspace's groups with avatar
   const people = body.groups[0]!;
   assert(people.kind === "people", "people lead");
   assertEquals(people.results[0]?.avatar, {
-    color: "#123456",
+    color: "#2f56b0",
     imageUrl: `/api/v1/people/${personId}/files/${fileId}/content`,
   });
   const notes = body.groups[1]!;
@@ -206,7 +206,7 @@ Deno.test("[FEQ-05] HTTP answers a blank query with the member's recent people",
     assertEquals(people.results, [{
       archived: true,
       avatar: {
-        color: "#123456",
+        color: "#2f56b0",
         imageUrl: `/api/v1/people/${personId}/files/${fileId}/content`,
       },
       familyName: "Lovelace",

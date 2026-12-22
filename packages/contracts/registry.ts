@@ -102,6 +102,15 @@ export interface RouteDescriptor {
    * documented.
    */
   readonly undocumented?: string;
+  /**
+   * What a personal token is told and answered, where that is less than a
+   * session is. The token document publishes it in place of the route's own
+   * prose and answers; the handler has to answer a token accordingly.
+   */
+  readonly forTokens?: {
+    readonly description: string;
+    readonly responses: Readonly<Record<string, RouteResponse>>;
+  };
   /** Set only on a secret-bearing route; see `RouteSecrecy`. */
   readonly secrecy?: RouteSecrecy;
   /**

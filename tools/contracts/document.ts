@@ -199,9 +199,11 @@ function operation(route: RouteDescriptor): Record<string, unknown> {
  * has to maintain and which keeps a later change to the mounted order from
  * rewriting the committed artefact.
  */
-export function buildOpenApiDocument(): Record<string, unknown> {
+export function buildOpenApiDocument(
+  routes: readonly RouteDescriptor[] = DOCUMENTED_ROUTES,
+): Record<string, unknown> {
   const paths: Record<string, Record<string, unknown>> = {};
-  for (const route of [...DOCUMENTED_ROUTES].sort(comparePaths)) {
+  for (const route of [...routes].sort(comparePaths)) {
     (paths[route.path] ??= {})[route.method] = operation(route);
   }
   const document = createDocument({

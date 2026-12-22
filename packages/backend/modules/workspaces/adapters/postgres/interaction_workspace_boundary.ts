@@ -5,6 +5,7 @@ import type {
   InteractionWorkspaceBoundary,
   WorkspaceInteractionOption,
 } from "../../ports/interaction_boundary.ts";
+import { fillStartingList } from "./starting_lists.ts";
 
 interface OptionRow {
   readonly id: string;
@@ -136,6 +137,13 @@ export class PostgresInteractionWorkspaceBoundary
           and module.is_active = false) as conversations_hidden
     `.execute(database);
     const visibility = context.rows[0]!;
+    if (!visibility.calls_hidden || !visibility.conversations_hidden) {
+      await fillStartingList(
+        database,
+        command.workspaceId,
+        "contact-method-types",
+      );
+    }
     const [channels, emotions] = await Promise.all([
       sql<
         OptionRow
@@ -371,6 +379,9 @@ export class PostgresInteractionWorkspaceBoundary
       ) {
         return { status: "stale-cursor" };
       }
+    }
+    if (!visibility.activities_hidden) {
+      await fillStartingList(database, command.workspaceId, "activity-types");
     }
     const [types, emotions] = await Promise.all([
       visibility.activities_hidden

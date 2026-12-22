@@ -16,7 +16,7 @@ import {
 import {
   PostgresActorRevalidation,
 } from "../../packages/backend/modules/workspaces/adapters/postgres/actor_revalidation.ts";
-import { assert } from "../../packages/backend/testing/assert.ts";
+import { assert, assertEquals } from "../../packages/backend/testing/assert.ts";
 import {
   openSql,
   requireDatabaseUrl,
@@ -301,6 +301,79 @@ Deno.test("GOVERNANCE-002 PostgreSQL keeps authorized audit tenant-safe, redacte
   assert(forbidden.status === 403, "ordinary member received audit history");
   await sql`update crm.workspace_members set role = 'owner'
     where id = ${owner.memberId}::uuid`;
+});
+
+Deno.test("GOVERNANCE-002 PostgreSQL names the people and the relationship type an event identifies", async () => {
+  const suffix = crypto.randomUUID();
+  const owner = await register(
+    `audit-names-${suffix}@example.test`,
+    "Named audit",
+  );
+  const outsider = await register(
+    `audit-names-outsider-${suffix}@example.test`,
+    "Other named audit",
+  );
+  const ada = await createPersonThroughApi(api, owner, "Ada");
+  const ben = await createPersonThroughApi(api, owner, "Ben");
+  const foreign = await createPersonThroughApi(api, outsider, "Foreign");
+  const [type] = await sql<{ readonly id: string }[]>`
+    select id::text from crm.relationship_types
+    where workspace_id = ${owner.workspaceId}::uuid
+      and forward_label = 'parent'
+  `;
+  assert(type, "the workspace has a parent type");
+  const record = (action: string, payload: Record<string, unknown>) =>
+    sql`
+      insert into crm.audit_events (
+        id, workspace_id, subject_type, action, payload, occurred_at, created_at
+      ) values (
+        ${crypto.randomUUID()}::uuid, ${owner.workspaceId}::uuid, 'fixture',
+        ${action}, ${sql.json(payload as never)}, now(), now()
+      )
+    `;
+  await record("relationships.relationship-changed", {
+    action: "create",
+    fromPersonId: ben,
+    relationshipTypeId: type.id,
+    toPersonId: ada,
+  });
+  await record("interactions.communication-created", {
+    kind: "call",
+    personId: foreign,
+  });
+  const read = async (action: string) => {
+    const response = await api.request(
+      owner,
+      `/api/v1/audit-events?limit=1&action=${action}`,
+    );
+    const body = await response.json() as {
+      readonly items: readonly {
+        readonly details: Readonly<Record<string, unknown>>;
+        readonly people?: unknown;
+        readonly relationshipType?: string;
+      }[];
+    };
+    assert(response.status === 200 && body.items[0], "the audit event reads");
+    return body.items[0];
+  };
+
+  const related = await read("relationships.relationship-changed");
+  assertEquals(related.people, [
+    { id: ben, name: "Ben" },
+    { id: ada, name: "Ada" },
+  ]);
+  assertEquals(related.relationshipType, "parent");
+  assertEquals(
+    (await read("interactions.communication-created")).people,
+    undefined,
+    "another workspace's person stays unnamed",
+  );
+
+  await sql`update crm.people set deleted_at = now()
+    where id = ${ben}::uuid`;
+  const later = await read("relationships.relationship-changed");
+  assertEquals(later.people, [{ id: ada, name: "Ada" }]);
+  assertEquals(later.details.fromPersonId, ben, "the identifiers stay");
 });
 
 interface LegalDocumentFixtureLifecycle {

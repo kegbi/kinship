@@ -800,8 +800,8 @@ Deno.test("[PLANNING-003] an advance notice email names the date it is for and h
   const { email, fixture, personId } = await signedUp("email-lead");
   await choose(fixture, { digestTime: null, reminderDelivery: "email" });
   await sql`
-    insert into crm.reminder_rules (workspace_id, days_before, is_active)
-    values (${fixture.workspaceId}::uuid, 30, true)
+    update crm.reminder_rules set is_active = true
+    where workspace_id = ${fixture.workspaceId}::uuid and days_before = 30
   `;
   const created = await request(
     fixture,

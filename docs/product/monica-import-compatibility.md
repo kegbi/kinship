@@ -97,6 +97,13 @@ every business write share the import transaction; a failure rolls them all
 back. Mapping targets must remain active and belong to the workspace. Retired
 types are not reactivated.
 
+A source type the workspace already lists is reused, not added again. Activity
+and life-event types match by name, ignoring case, in the same category or none;
+the entry keeps the workspace's own settings and stays off if it was turned off.
+A relationship type that names one of the application's defaults, by a source
+key such as `bestfriend` or by the label shown for it, uses the workspace's own
+type with that label.
+
 Repeated imports reuse staged business identities and already reviewed currency
 and gender resolutions, without requesting those choices again or overwriting
 later user edits. Older unresolved imports support additive repair only while

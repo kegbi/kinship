@@ -273,7 +273,7 @@ export interface paths {
         readonly get?: never;
         readonly put?: never;
         readonly post?: never;
-        /** @description Requires a browser session or a personal token with interactions:write. Permanently deletes one activity for every participant, not only the person it was found through, with its emotions and the journal entry that links it; it leaves every participant's activity report and timeline, search, the journal, and Today. Stay-in-touch cadences it advanced are not moved back. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin. */
+        /** @description Requires a browser session or a personal token with interactions:write. Permanently deletes one activity for every participant, not only the person it was found through, with its emotions and the journal entry that links it; it leaves every participant's activity report, last-contact date, and timeline, search, the journal, and Today. Stay-in-touch cadences it advanced are not moved back, and the date they keep stays the last contact of a participant with nothing else recorded. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin. */
         readonly delete: operations["deleteActivity"];
         readonly options?: never;
         readonly head?: never;
@@ -291,7 +291,7 @@ export interface paths {
         readonly get?: never;
         readonly put?: never;
         readonly post?: never;
-        /** @description Requires a browser session or a personal token with interactions:write. Permanently deletes one call and its emotions; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin. */
+        /** @description Requires a browser session or a personal token with interactions:write. Permanently deletes one call and its emotions; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back, and the date it keeps stays the person's last contact when nothing else is recorded. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin. */
         readonly delete: operations["deleteCall"];
         readonly options?: never;
         readonly head?: never;
@@ -309,11 +309,11 @@ export interface paths {
         readonly get?: never;
         readonly put?: never;
         readonly post?: never;
-        /** @description Requires a browser session or a personal token with interactions:write. Permanently deletes one conversation and its messages; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin. */
+        /** @description Requires a browser session or a personal token with interactions:write. Permanently deletes one conversation and its messages; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back, and the date it keeps stays the person's last contact when nothing else is recorded. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin. */
         readonly delete: operations["deleteConversation"];
         readonly options?: never;
         readonly head?: never;
-        /** @description Requires a browser session or a personal token with interactions:write. Edits one conversation: channelTypeId, contactMethodId (one of the person's contact methods on that channel), happenedAt, title, and messages (replaces every message). Moving it later advances the person's stay-in-touch cadence as recording it would. Send only the fields to change: an omitted field stays as stored, null clears an optional one, and at least one field is required. expectedUpdatedAt is the record's updatedAt from getActivityReport or listPersonCommunications (or from the create or a previous edit); a stale revision is refused with 409. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin. */
+        /** @description Requires a browser session or a personal token with interactions:write. Edits one conversation: channelTypeId, contactMethodId (one of the person's contact methods on that channel), happenedAt, title, and messages (replaces every message). Moving it later, or adding a newer message, advances the person's stay-in-touch cadence as recording it would. Send only the fields to change: an omitted field stays as stored, null clears an optional one, and at least one field is required. expectedUpdatedAt is the record's updatedAt from getActivityReport or listPersonCommunications (or from the create or a previous edit); a stale revision is refused with 409. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin. */
         readonly patch: operations["updateConversation"];
         readonly trace?: never;
     };
@@ -608,7 +608,7 @@ export interface paths {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** @description Directory only. Personal tokens require the people:read grant; it does not permit person identity, profile facts, dates, relationships, or profile aggregates. */
+        /** @description Directory only. Personal tokens require the people:read grant; it does not permit person identity, profile facts, dates, relationships, or profile aggregates, so a token's answer leaves out each person's description, occupation, last contact, cadence, and what comes up next, and how many people are due for contact. The last-contacted order still follows from when each person was last in contact, and nextCursor carries the sort key of the last person listed. */
         readonly get: operations["listPeople"];
         readonly put?: never;
         /** @description Creates a person in the workspace and answers their id and updatedAt, the revision editPerson, archivePerson, restorePerson, and deletePerson accept as expectedUpdatedAt. Personal tokens require the people:write grant. Send a client-generated requestId and reuse it when retrying: the same requestId and names return the person it created at their current revision (201), and the same requestId with different names, or after that person was deleted, is refused (409). duplicateOverride is not compared, so a create warned as a possible duplicate may be retried with duplicateOverride and the same requestId. Without a requestId every call creates a new person. A name that already exists in the workspace answers a possible duplicate (409) unless the request sets duplicateOverride. */
@@ -1655,6 +1655,22 @@ export interface paths {
         readonly patch: operations["updateManagedMember"];
         readonly trace?: never;
     };
+    readonly "/api/v1/settings/overview": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["getSettingsOverview"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/settings/personal-lifecycle": {
         readonly parameters: {
             readonly query?: never;
@@ -1715,7 +1731,7 @@ export interface paths {
         readonly get?: never;
         readonly put?: never;
         readonly post?: never;
-        /** @description Personal tokens require vocabularies:write. Deletes one entry; send expectedUpdatedAt, and an optional replacementId, in the query string. While records still refer to the entry, the answer is replacement required with the count, and the delete succeeds only with a replacementId of another entry of the same section in the same workspace, to which those records move. Required or seeded entries cannot be deleted. These are administrative vocabularies: the token's issuer must currently be an owner or admin of the token's workspace, and is otherwise forbidden. Does not grant read access. Cookie-authenticated writes require the exact configured Origin; bearer writes require no Cookie or Origin. */
+        /** @description Personal tokens require vocabularies:write. Deletes one entry; send expectedUpdatedAt, and an optional replacementId, in the query string. While records still refer to the entry, the answer is replacement required with the count, and the delete succeeds only with a replacementId of another entry of the same section in the same workspace, to which those records move. Required and built-in entries, such as the default relationship types, cannot be deleted. Neither can the last entry of contact-method-types, contact-labels, activity-types, life-event-types, gender-options, or reminder-rules: disable it instead. These are administrative vocabularies: the token's issuer must currently be an owner or admin of the token's workspace, and is otherwise forbidden. Does not grant read access. Cookie-authenticated writes require the exact configured Origin; bearer writes require no Cookie or Origin. */
         readonly delete: operations["deletePersonalizationEntry"];
         readonly options?: never;
         readonly head?: never;
@@ -1996,7 +2012,7 @@ export interface paths {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** @description Requires a browser session or a personal token with today:read. A dashboard projection across people: returns recent notes and activities, including their content and participants. */
+        /** @description Requires a browser session or a personal token with today:read. A dashboard projection across people: returns the newest notes, activities, calls, and conversations by when they happened, including their content and people. A kind the workspace turned off is left out. A personal token is answered notes and activities only. */
         readonly get: operations["getTodayRecentActivity"];
         readonly put?: never;
         readonly post?: never;
@@ -2475,8 +2491,10 @@ export interface components {
             readonly id: string;
             /** Format: date-time */
             readonly occurredAt: string;
+            readonly people?: readonly components["schemas"]["InteractionParticipant"][];
             readonly person?: components["schemas"]["InteractionParticipant"];
             readonly redacted: boolean;
+            readonly relationshipType?: string;
             readonly subject: {
                 /** Format: uuid */
                 readonly id?: string;
@@ -2727,8 +2745,11 @@ export interface components {
         };
         readonly ConversationInteractionInput: {
             /** Format: uuid */
-            readonly channelTypeId: string;
-            /** Format: uuid */
+            readonly channelTypeId?: string;
+            /**
+             * Format: uuid
+             * @description One of the person's contact methods on the channel channelTypeId names; it needs one.
+             */
             readonly contactMethodId?: string;
             /** Format: date-time */
             readonly happenedAt: string;
@@ -3799,6 +3820,30 @@ export interface components {
                 readonly unchanged: number;
             };
         };
+        /** @description The nearest of the person's open tasks with a due date, overdue ones included, their important dates, and their own reminders, the last two within 90 days. The earliest day in the member's time zone wins; on one day a task comes before a date, and a date before a reminder. */
+        readonly PeopleDirectoryComingUp: {
+            /** Format: date-time */
+            readonly dueAt: string;
+            /** @constant */
+            readonly kind: "task";
+            readonly title: string;
+        } | {
+            /** @description The stored kind of the date: birthday, custom, deceased, first_met, or another word an import kept. */
+            readonly dateKind: string;
+            /** @constant */
+            readonly kind: "important-date";
+            /** Format: date */
+            readonly occursOn: string;
+            readonly title: string;
+            /** @description Years between the stored year and this occurrence; absent when the year is unknown or approximate. */
+            readonly years?: number;
+        } | {
+            /** @constant */
+            readonly kind: "reminder";
+            /** Format: date */
+            readonly occursOn: string;
+            readonly title: string;
+        };
         readonly PeopleDirectoryPage: {
             /** @constant */
             readonly status: "ready";
@@ -3806,20 +3851,44 @@ export interface components {
             readonly lifecycle: "active" | "archived";
             readonly people: readonly components["schemas"]["PeopleDirectoryPerson"][];
             readonly nextCursor?: string;
+            /** @description Active people whose stay-in-touch cadence falls due before the member's day ends, whatever the filters. Answered to a browser session's request without a cursor. */
+            readonly reachOutCount?: number;
             readonly selected?: components["schemas"]["PeopleDirectoryPerson"];
+            /** @description Everybody the filters match. Answered to a request without a cursor. */
+            readonly total?: number;
         };
         readonly PeopleDirectoryPerson: {
             readonly avatar?: components["schemas"]["PersonAvatar"];
+            /** @description The person's active stay-in-touch cadence. */
+            readonly cadence?: {
+                readonly intervalCount: number;
+                /** @enum {string} */
+                readonly intervalUnit: "day" | "week" | "month" | "year";
+                /** Format: date-time */
+                readonly nextDueAt: string;
+            };
+            readonly comingUp?: components["schemas"]["PeopleDirectoryComingUp"];
+            readonly description?: string;
             readonly familyName?: string;
             readonly givenName: string;
             /** Format: uuid */
             readonly id: string;
             readonly isPartial: boolean;
             readonly isStarred: boolean;
+            /**
+             * Format: date-time
+             * @description The person's newest call, conversation, or activity so far; with none recorded, the last contact their stay-in-touch cadence holds.
+             */
+            readonly lastContactAt?: string;
             /** @enum {string} */
             readonly lifecycle: "active" | "archived";
             readonly middleName?: string;
             readonly nickname?: string;
+            /** @description The person's current occupation, the newest when they hold several. */
+            readonly occupation?: {
+                readonly organizationName?: string;
+                readonly title: string;
+            };
             readonly tagCount: number;
             readonly tags: readonly components["schemas"]["PeopleDirectoryTag"][];
         };
@@ -4184,6 +4253,7 @@ export interface components {
             /** Format: date-time */
             readonly nextReminderAt?: string;
             readonly primaryContactMethods: readonly components["schemas"]["PersonPrimaryContactMethod"][];
+            readonly recordCounts: components["schemas"]["PersonRecordCounts"];
             readonly relationshipCounts: readonly components["schemas"]["PersonRelationshipCount"][];
             readonly sectionCounts: readonly components["schemas"]["PersonProfileSectionCount"][];
             /** Format: date-time */
@@ -4200,6 +4270,8 @@ export interface components {
             readonly relationships: components["schemas"]["PersonRailRelationships"];
             readonly "important-dates": components["schemas"]["PersonRailImportantDates"];
             readonly reminders: components["schemas"]["PersonRailReminders"];
+            readonly tasks: components["schemas"]["PersonRailTasks"];
+            readonly notes: components["schemas"]["PersonRailNotes"];
         };
         readonly PersonRailFacts: {
             /** @constant */
@@ -4211,6 +4283,15 @@ export interface components {
             readonly status: "ready";
             readonly value: components["schemas"]["ImportantDateList"];
         } | components["schemas"]["PersonRailSectionForbidden"] | components["schemas"]["PersonRailSectionUnavailable"];
+        readonly PersonRailNotes: {
+            /** @constant */
+            readonly status: "ready";
+            readonly value: {
+                readonly items: readonly components["schemas"]["NoteInteraction"][];
+                /** @constant */
+                readonly status: "ready";
+            };
+        } | components["schemas"]["PersonRailSectionHidden"] | components["schemas"]["PersonRailSectionForbidden"] | components["schemas"]["PersonRailSectionUnavailable"];
         readonly PersonRailRelationships: {
             /** @constant */
             readonly status: "ready";
@@ -4236,6 +4317,11 @@ export interface components {
             /** @constant */
             readonly status: "unavailable";
         };
+        readonly PersonRailTasks: {
+            /** @constant */
+            readonly status: "ready";
+            readonly value: components["schemas"]["TaskList"];
+        } | components["schemas"]["PersonRailSectionHidden"] | components["schemas"]["PersonRailSectionForbidden"] | components["schemas"]["PersonRailSectionUnavailable"];
         readonly PersonReady: {
             /** @enum {string} */
             readonly status: "ready" | "archived";
@@ -4244,6 +4330,12 @@ export interface components {
             readonly genderOptions?: readonly components["schemas"]["PersonGenderOption"][];
             readonly summary?: components["schemas"]["PersonProfileSummary"];
             readonly rail?: components["schemas"]["PersonRail"];
+        };
+        readonly PersonRecordCounts: {
+            /** @description Debts together with the recurring rules that charge them. */
+            readonly debts: number;
+            readonly files: number;
+            readonly gifts: number;
         };
         readonly PersonRelationshipCount: {
             readonly count: number;
@@ -4273,13 +4365,21 @@ export interface components {
             /** @enum {string} */
             readonly datePrecision: "day" | "full" | "month" | "month_day" | "unknown" | "year" | "year_month";
             readonly activityType?: string;
+            /** Format: uuid */
+            readonly activityTypeId?: string;
             readonly channelType?: string;
+            /** Format: uuid */
+            readonly channelTypeId?: string;
             readonly contactMethod?: string;
+            /** Format: uuid */
+            readonly contactMethodId?: string;
             readonly contactWasCaller?: boolean;
             readonly emotions?: readonly components["schemas"]["InteractionOption"][];
             readonly excerpt?: string;
             /** Format: uuid */
             readonly id: string;
+            /** @description Whether a note is a favorite; no other kind has it. */
+            readonly isFavorited?: boolean;
             /** @enum {string} */
             readonly kind: "activity" | "call" | "conversation" | "life-event" | "note";
             readonly messages?: readonly components["schemas"]["PersonTimelineMessage"][];
@@ -4287,6 +4387,11 @@ export interface components {
             readonly occurredAt: string;
             readonly participants?: readonly components["schemas"]["InteractionParticipant"][];
             readonly title?: string;
+            /**
+             * Format: date-time
+             * @description The record's revision; send it back as expectedUpdatedAt to edit or delete it.
+             */
+            readonly updatedAt?: string;
         };
         readonly PersonTimelineMessage: {
             readonly content: string;
@@ -4765,6 +4870,7 @@ export interface components {
             readonly status: "deleted";
         };
         readonly RelationshipDisplay: {
+            readonly avatar?: components["schemas"]["PersonAvatar"];
             readonly label: string;
             readonly name?: string;
             /** Format: uuid */
@@ -4823,6 +4929,11 @@ export interface components {
             readonly anchorOn: string;
             /** Format: date-time */
             readonly createdAt: string;
+            /**
+             * @description What the reminder was made from. Such a reminder is changed or removed by changing what it follows, so editing or deleting it is refused (reminder_managed_by_source). Absent for a reminder a member set on a person.
+             * @enum {string}
+             */
+            readonly follows?: "important-date" | "life-event" | "task";
             /** Format: uuid */
             readonly id: string;
             readonly isActive: boolean;
@@ -4977,6 +5088,7 @@ export interface components {
             readonly principal: {
                 /** Format: uuid */
                 readonly userId: string;
+                readonly displayName?: string;
             };
             readonly workspace: components["schemas"]["AuthenticatedWorkspace"];
             readonly member: components["schemas"]["AuthenticatedMember"];
@@ -5013,6 +5125,46 @@ export interface components {
                 readonly ipAddress?: string;
                 readonly userAgent?: string;
             }[];
+        };
+        readonly SettingsOverview: {
+            /** @constant */
+            readonly status: "ready";
+            readonly profile: {
+                readonly name: string;
+                /** Format: email */
+                readonly email: string;
+            };
+            readonly preferences: {
+                readonly locale: string;
+                readonly timezone: string;
+                /** @enum {string} */
+                readonly measurementSystem?: "metric" | "imperial";
+            };
+            readonly sessions: number;
+            readonly workspace: {
+                readonly name: string;
+                readonly defaultCurrency?: string;
+                readonly defaultReminderTime: string;
+                readonly timezone: string;
+            };
+            readonly lists: {
+                readonly contactMethodTypes: number;
+                readonly relationshipTypes: number;
+                readonly tags: number;
+            };
+            readonly members?: {
+                readonly active: number;
+                readonly invited: number;
+            };
+            readonly files?: {
+                readonly count: number;
+                readonly bytes: number;
+            };
+            /** Format: date-time */
+            readonly lastExportAt?: string;
+            /** Format: date-time */
+            readonly lastImportAt?: string;
+            readonly apiTokens?: number;
         };
         readonly SignInInput: {
             /** Format: email */
@@ -5180,6 +5332,7 @@ export interface components {
         };
         readonly TaskPerson: {
             readonly archived: boolean;
+            readonly avatar?: components["schemas"]["PersonAvatar"];
             /** Format: uuid */
             readonly id: string;
             readonly name: string;
@@ -5207,6 +5360,7 @@ export interface components {
         readonly TodayAttentionItem: components["schemas"]["TodayTaskAttentionItem"] | components["schemas"]["TodayReminderAttentionItem"] | components["schemas"]["TodayImportantDateAttentionItem"] | components["schemas"]["TodayLifeEventAttentionItem"] | components["schemas"]["TodayCadenceAttentionItem"];
         readonly TodayAttentionPerson: {
             readonly archived: boolean;
+            readonly avatar?: components["schemas"]["PersonAvatar"];
             /** Format: uuid */
             readonly id: string;
             readonly name: string;
@@ -5220,6 +5374,9 @@ export interface components {
             /** @constant */
             readonly kind: "cadence";
             readonly person: components["schemas"]["TodayAttentionPerson"];
+            readonly intervalCount: number;
+            /** @enum {string} */
+            readonly intervalUnit: "day" | "week" | "month" | "year";
             /** Format: date-time */
             readonly lastContactedAt?: string;
             readonly title: string;
@@ -5246,9 +5403,13 @@ export interface components {
             /** @constant */
             readonly kind: "important-date";
             readonly person?: components["schemas"]["TodayAttentionPerson"];
+            /** @description The stored kind of the date: birthday, custom, deceased, first_met, or another word an import kept. */
+            readonly dateKind: string;
             /** Format: date */
             readonly occursOn: string;
             readonly title: string;
+            /** @description Years between the stored year and this occurrence; absent when the year is unknown or approximate. */
+            readonly years?: number;
         };
         readonly TodayLifeEventAttentionItem: {
             /** Format: date-time */
@@ -5262,8 +5423,8 @@ export interface components {
             readonly occursOn: string;
             readonly title: string;
         };
-        readonly TodayRecentActivity: {
-            readonly items: readonly components["schemas"]["ActivityOrNoteInteraction"][];
+        readonly TodayRecentInteractions: {
+            readonly items: readonly components["schemas"]["Interaction"][];
             /** @constant */
             readonly status: "ready";
         };
@@ -5274,6 +5435,7 @@ export interface components {
         };
         readonly TodayRecentPerson: {
             readonly archived: boolean;
+            readonly avatar?: components["schemas"]["PersonAvatar"];
             /** Format: uuid */
             readonly id: string;
             readonly name: string;
@@ -8831,6 +8993,8 @@ export interface operations {
                 readonly starred?: "true" | "false";
                 /** @description Starred people before everybody else, each group in the sort order. */
                 readonly starredFirst?: "true" | "false";
+                /** @description Only active people whose stay-in-touch cadence falls due before the member's day ends. For a browser session; a personal token is refused (403). */
+                readonly reachOut?: "true" | "false";
                 readonly limit?: number;
             };
             readonly header?: {
@@ -9418,7 +9582,7 @@ export interface operations {
     readonly getPerson: {
         readonly parameters: {
             readonly query?: {
-                /** @description summary adds the bounded person summary; rail adds the summary and the first page of every rail section, each with its own status. Neither changes the default response. */
+                /** @description summary adds the bounded person summary; rail adds the summary and the first page of every rail section, the open tasks and favorite notes included, each with its own status. Neither changes the default response. */
                 readonly include?: "summary" | "rail";
             };
             readonly header?: {
@@ -15870,6 +16034,65 @@ export interface operations {
             };
         };
     };
+    readonly getSettingsOverview: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: {
+                /** @description Optional requested workspace; validated against active membership. */
+                readonly "X-Workspace-Id"?: string;
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Each setting's current value; what the member's role may not open is absent */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": components["schemas"]["SettingsOverview"];
+                };
+            };
+            /** @description RFC 9457 problem details */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description RFC 9457 problem details */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description RFC 9457 problem details */
+            readonly 403: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description RFC 9457 problem details */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     readonly getPersonalLifecyclePreview: {
         readonly parameters: {
             readonly query?: never;
@@ -18199,7 +18422,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["TodayRecentActivity"];
+                    readonly "application/json": components["schemas"]["TodayRecentInteractions"];
                 };
             };
             /** @description RFC 9457 problem details */

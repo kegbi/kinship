@@ -20,6 +20,7 @@ import {
   PostgresReminderWorkspaceBoundary,
 } from "./adapters/postgres/reminder_repository.ts";
 import { PostgresReminderRulePersonalization } from "./adapters/postgres/reminder_rule_personalization.ts";
+import { PostgresStartingReminderRules } from "./adapters/postgres/starting_reminder_rules.ts";
 import { PostgresTaskRepository } from "./adapters/postgres/task_repository.ts";
 import { PostgresPlanningWorkspaceLifecycleImpact } from "./adapters/postgres/workspace_lifecycle_impact.ts";
 import type { RelationshipPersonBoundary } from "../people/public.ts";
@@ -102,6 +103,7 @@ export function composePlanning(
       transaction: shared.peopleTransaction,
       workspace: new PostgresReminderWorkspaceBoundary(),
     }),
+    startingRules: new PostgresStartingReminderRules(),
     tasks: createTaskManagement({
       actors: shared.actors,
       audit: taskAuditFrom(shared.audit),

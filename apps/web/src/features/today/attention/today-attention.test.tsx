@@ -173,6 +173,7 @@ describe("PLANNING-001 Today attention island", () => {
     const birthday = {
       dueAt: "2026-11-22T00:00:00Z",
       id: uuid(1),
+      dateKind: "birthday",
       kind: "important-date",
       occursOn: "2026-11-22",
       person: named,
@@ -228,6 +229,7 @@ describe("PLANNING-001 Today attention island", () => {
     const birthday = {
       dueAt: "2026-08-18T09:00:00Z",
       id: uuid(1),
+      dateKind: "birthday",
       kind: "important-date",
       occursOn: "2026-08-20",
       person,
@@ -310,6 +312,7 @@ describe("PLANNING-001 Today attention island", () => {
         dueAt,
         occursOn: "2026-03-08",
         id: uuid(7),
+        dateKind: "birthday",
         kind: "important-date",
         person,
         title: "Birthday",
@@ -327,6 +330,7 @@ describe("PLANNING-001 Today attention island", () => {
         dueAt,
         occursOn: "2026-03-08",
         id: uuid(10),
+        dateKind: "birthday",
         kind: "important-date",
         title: "Imported personless date",
       },
@@ -336,6 +340,8 @@ describe("PLANNING-001 Today attention island", () => {
       {
         dueAt,
         id: uuid(12),
+        intervalCount: 1,
+        intervalUnit: "month",
         kind: "cadence",
         lastContactedAt: dueAt,
         person,
@@ -344,6 +350,8 @@ describe("PLANNING-001 Today attention island", () => {
       {
         dueAt,
         id: uuid(13),
+        intervalCount: 1,
+        intervalUnit: "month",
         kind: "cadence",
         person: { ...person, archived: true },
         title: "Never contacted",

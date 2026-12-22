@@ -72,6 +72,8 @@ export const sessionContext = z.strictObject({
   status: z.literal("authenticated"),
   principal: z.strictObject({
     userId: z.uuid(),
+    /** The user's own first and last name; absent when both are empty. */
+    displayName: z.string().optional(),
   }),
   workspace: authenticatedWorkspace,
   member: authenticatedMember,

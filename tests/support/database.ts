@@ -179,6 +179,32 @@ export async function revocableActor<Role extends string = "owner">(
   return { memberId, personId, role, userId, workspaceId };
 }
 
+/** The lists a new workspace starts with. */
+const STARTING_LIST_TABLES = [
+  "crm.activity_types",
+  "crm.contact_labels",
+  "crm.contact_method_types",
+  "crm.gender_options",
+  "crm.life_event_types",
+  "crm.reminder_rules",
+] as const;
+
+/**
+ * Takes away the lists a new workspace starts with, for a test that states its
+ * own entries or needs none. The next read that offers a list fills it again
+ * if it is still empty.
+ */
+export async function clearStartingLists(
+  sql: Sql,
+  workspaceId: string,
+): Promise<void> {
+  for (const table of STARTING_LIST_TABLES) {
+    await sql`
+      delete from ${sql(table)} where workspace_id = ${workspaceId}::uuid
+    `;
+  }
+}
+
 /** Ends a membership the way leaving a workspace does. */
 export async function revokeMembership(
   sql: Sql,

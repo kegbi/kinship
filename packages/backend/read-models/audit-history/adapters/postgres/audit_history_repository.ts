@@ -6,9 +6,11 @@ import { personDisplayNameSql } from "../../../../platform/postgres/person_displ
 import { pickDefined } from "../../../../platform/postgres/rows.ts";
 import { instantColumn } from "../../../../platform/postgres/timestamps.ts";
 import { UNNAMED_PERSON } from "../../../../modules/people/public.ts";
-import type {
-  AuditHistoryRepository,
-  AuditHistoryRepositoryItem,
+import {
+  type AuditHistoryRepository,
+  type AuditHistoryRepositoryItem,
+  type AuditNames,
+  auditReferences,
 } from "../../application/list_audit_history.ts";
 
 interface ContextRow {
@@ -64,6 +66,44 @@ function mapItem(row: AuditRow): AuditHistoryRepositoryItem {
       ...pickDefined({ id: row.subject_id, type: row.subject_type }),
     },
   };
+}
+
+/** The names of a whole page, in one statement, or in none if it has none. */
+async function namesFor(
+  database: Kysely<ApplicationDatabase>,
+  workspaceId: string,
+  items: readonly AuditHistoryRepositoryItem[],
+): Promise<AuditNames> {
+  const references = items.map(auditReferences);
+  const personIds = [...new Set(references.flatMap((item) => item.personIds))];
+  const typeIds = [
+    ...new Set(references.flatMap((item) => item.relationshipTypeIds)),
+  ];
+  const people = new Map<string, string>();
+  const relationshipTypes = new Map<string, string>();
+  if (personIds.length === 0 && typeIds.length === 0) {
+    return { people, relationshipTypes };
+  }
+  const result = await sql<{
+    readonly id: string;
+    readonly is_person: boolean;
+    readonly name: string;
+  }>`
+    select person.id::text, true as is_person,
+      ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))} as name
+    from crm.people person
+    where person.workspace_id = ${workspaceId}::uuid
+      and person.id = any(${personIds}::uuid[]) and person.deleted_at is null
+    union all
+    select type.id::text, false, type.forward_label
+    from crm.relationship_types type
+    where type.workspace_id = ${workspaceId}::uuid
+      and type.id = any(${typeIds}::uuid[])
+  `.execute(database);
+  for (const row of result.rows) {
+    (row.is_person ? people : relationshipTypes).set(row.id, row.name);
+  }
+  return { people, relationshipTypes };
 }
 
 export class PostgresAuditHistoryRepository implements AuditHistoryRepository {
@@ -175,8 +215,10 @@ export class PostgresAuditHistoryRepository implements AuditHistoryRepository {
     `.execute(database);
         const visible = result.rows.slice(0, command.limit);
         const final = visible.at(-1);
+        const items = visible.map(mapItem);
         return {
-          items: visible.map(mapItem),
+          items,
+          names: await namesFor(database, command.workspaceId, items),
           ...(result.rows.length > command.limit && final
             ? { next: { id: final.id, timestamp: final.occurred_at } }
             : {}),

@@ -2,14 +2,23 @@ import { readWithinWorkspace } from "../../../../platform/postgres/transactions.
 import { sql } from "kysely";
 import type { Kysely } from "kysely";
 import type { ApplicationDatabase } from "../../../../platform/postgres/database.ts";
+import {
+  type PersonAvatarColumns,
+  personAvatarColumns,
+  personAvatarJoin,
+  personAvatarRecord,
+} from "../../../../platform/postgres/person_avatar.ts";
 import { personDisplayNameSql } from "../../../../platform/postgres/person_display.ts";
 import { pickDefined } from "../../../../platform/postgres/rows.ts";
 import { instantColumn } from "../../../../platform/postgres/timestamps.ts";
-import { UNNAMED_PERSON } from "../../../../modules/people/public.ts";
+import {
+  avatarDescriptor,
+  UNNAMED_PERSON,
+} from "../../../../modules/people/public.ts";
 import type { TaskStatus } from "../../../../modules/planning/public.ts";
 import type { TodayTasksRepository } from "../../application/get_today_tasks.ts";
 
-interface TodayTaskRow {
+interface TodayTaskRow extends PersonAvatarColumns {
   readonly archived: boolean | null;
   readonly completed_at: string | null;
   readonly completed_by_member_id: string | null;
@@ -46,11 +55,12 @@ export class PostgresTodayTasksRepository implements TodayTasksRepository {
         person.archived_at is not null as archived,
         case when person.id is not null then
           ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))}
-        end as person_name
+        end as person_name, ${personAvatarColumns}
       from crm.tasks task
       left join crm.people person on person.id = task.person_id
         and person.workspace_id = task.workspace_id
         and person.deleted_at is null
+      ${personAvatarJoin}
       where task.workspace_id = ${command.workspaceId}::uuid
         and task.status = 'open' and task.deleted_at is null
         and task.due_at is not null and task.due_at <= ${command.dueBefore}
@@ -78,6 +88,10 @@ export class PostgresTodayTasksRepository implements TodayTasksRepository {
                     person: row.person_name
                       ? {
                         archived: row.archived === true,
+                        avatar: avatarDescriptor(
+                          row.person_id,
+                          personAvatarRecord(row),
+                        ),
                         id: row.person_id,
                         name: row.person_name,
                       }

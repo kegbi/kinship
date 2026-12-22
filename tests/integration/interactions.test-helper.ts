@@ -32,7 +32,11 @@ import { PostgresRelationshipPersonBoundary } from "../../packages/backend/modul
 import { PostgresAuditEventRecorder } from "../../packages/backend/modules/governance/adapters/postgres/audit_event_recorder.ts";
 import { PostgresInteractionWorkspaceBoundary } from "../../packages/backend/modules/workspaces/adapters/postgres/interaction_workspace_boundary.ts";
 import { openSql, requireDatabaseUrl } from "../support/database.ts";
-import { apiSupport, type SignedInFixture } from "../support/api.ts";
+import {
+  apiSupport,
+  type HttpMethod,
+  type SignedInFixture,
+} from "../support/api.ts";
 import { createPerson as createPersonThroughApi } from "../support/fixtures.ts";
 
 export function deepEqual(left: unknown, right: unknown): boolean {
@@ -117,7 +121,7 @@ export function createPerson(
 export function request(
   fixture: Fixture,
   path: string,
-  method: "DELETE" | "GET" | "POST" = "GET",
+  method: HttpMethod = "GET",
   body?: unknown,
 ): Promise<Response> {
   return api.request(fixture, path, method, body);

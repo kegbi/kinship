@@ -1,8 +1,17 @@
 import { readWithinWorkspace } from "../../../../platform/postgres/transactions.ts";
 import { type Kysely, sql } from "kysely";
 import type { ApplicationDatabase } from "../../../../platform/postgres/database.ts";
+import {
+  type PersonAvatarColumns,
+  personAvatarColumns,
+  personAvatarJoin,
+  personAvatarRecord,
+} from "../../../../platform/postgres/person_avatar.ts";
 import { personDisplayNameSql } from "../../../../platform/postgres/person_display.ts";
-import { UNNAMED_PERSON } from "../../../../modules/people/public.ts";
+import {
+  avatarDescriptor,
+  UNNAMED_PERSON,
+} from "../../../../modules/people/public.ts";
 import { isUuid } from "../../../../shared-kernel/validation.ts";
 import type { TodayRecentPeopleRepository } from "../../application/get_today_recent_people.ts";
 
@@ -52,22 +61,34 @@ export class PostgresTodayRecentPeopleRepository
         }
         // The ids are typed, not the column, so each is one probe of the
         // people key rather than a scan of the workspace (BEQ-13).
-        const result = await sql<{
-          readonly archived: boolean;
-          readonly id: string;
-          readonly name: string;
-        }>`
+        const result = await sql<
+          PersonAvatarColumns & {
+            readonly archived: boolean;
+            readonly id: string;
+            readonly name: string;
+          }
+        >`
           select person.id::text, person.archived_at is not null as archived,
-            ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))} as name
+            ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))} as name,
+            ${personAvatarColumns}
           from unnest(array[${sql.join(ids.map((id) => sql`${id}`))}]::uuid[])
             with ordinality as recent(person_id, position)
           join crm.people person on person.id = recent.person_id
             and person.workspace_id = ${command.workspaceId}::uuid
+          ${personAvatarJoin}
           where person.deleted_at is null
           order by recent.position
           limit ${command.limit}
         `.execute(transaction);
-        return { people: result.rows, status: "ready" as const };
+        return {
+          people: result.rows.map((row) => ({
+            archived: row.archived,
+            avatar: avatarDescriptor(row.id, personAvatarRecord(row)),
+            id: row.id,
+            name: row.name,
+          })),
+          status: "ready" as const,
+        };
       },
       { isolation: "repeatable read" },
     );

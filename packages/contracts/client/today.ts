@@ -9,6 +9,7 @@
  */
 
 import type {
+  PersonAvatar,
   TodayAttention,
   TodayAttentionItem,
   TodayAttentionPerson,
@@ -133,14 +134,41 @@ export function parseTodayReminders(value: unknown): TodayReminders {
   return value as unknown as TodayReminders;
 }
 
-function validTodayAttentionPerson(
+/** A portrait: a colour, and an image only from the person's own files. */
+function validTodayAvatar(value: unknown): value is PersonAvatar {
+  return exactTodayRecord(value, ["color"], ["imageUrl"]) &&
+    typeof value.color === "string" && /^#[0-9a-f]{6}$/.test(value.color) &&
+    (value.imageUrl === undefined ||
+      (typeof value.imageUrl === "string" &&
+        /^\/api\/v1\/people\/[0-9a-f-]{36}\/files\/[0-9a-f-]{36}\/content$/
+          .test(value.imageUrl)));
+}
+
+/** A person as the lists that draw their portrait send them. */
+function validTodayDrawnPerson(
   value: unknown,
-): value is TodayAttentionPerson {
-  return exactTodayRecord(value, ["archived", "id", "name"], ["unavailable"]) &&
+  optional: readonly string[] = [],
+): value is Record<string, unknown> {
+  return exactTodayRecord(value, ["archived", "id", "name"], [
+    "avatar",
+    ...optional,
+  ]) &&
     typeof value.archived === "boolean" && typeof value.id === "string" &&
     todayReminderUuid.test(value.id) &&
     typeof value.name === "string" &&
+    (value.avatar === undefined || validTodayAvatar(value.avatar));
+}
+
+function validTodayAttentionPerson(
+  value: unknown,
+): value is TodayAttentionPerson {
+  return validTodayDrawnPerson(value, ["unavailable"]) &&
     (value.unavailable === undefined || typeof value.unavailable === "boolean");
+}
+
+function validTodayCount(value: unknown, minimum: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) &&
+    value >= minimum;
 }
 
 function validTodayDate(value: unknown): value is string {
@@ -154,10 +182,14 @@ function validTodayAttentionItem(value: unknown): value is TodayAttentionItem {
   if (
     !exactTodayRecord(value, base, [
       "channel",
+      "dateKind",
+      "intervalCount",
+      "intervalUnit",
       "lastContactedAt",
       "occursOn",
       "person",
       "reminderStatus",
+      "years",
     ])
   ) return false;
   if (
@@ -168,9 +200,15 @@ function validTodayAttentionItem(value: unknown): value is TodayAttentionItem {
     return false;
   }
   if (value.kind === "task") return exactTodayRecord(value, base, ["person"]);
-  if (
-    value.kind === "important-date" || value.kind === "life-event"
-  ) {
+  if (value.kind === "important-date") {
+    return exactTodayRecord(value, [...base, "dateKind", "occursOn"], [
+      "person",
+      "years",
+    ]) && validTodayDate(value.occursOn) &&
+      typeof value.dateKind === "string" &&
+      (value.years === undefined || validTodayCount(value.years, 0));
+  }
+  if (value.kind === "life-event") {
     return exactTodayRecord(value, [...base, "occursOn"], ["person"]) &&
       validTodayDate(value.occursOn);
   }
@@ -189,7 +227,14 @@ function validTodayAttentionItem(value: unknown): value is TodayAttentionItem {
       );
   }
   return value.kind === "cadence" &&
-    exactTodayRecord(value, [...base, "person"], ["lastContactedAt"]) &&
+    exactTodayRecord(value, [
+      ...base,
+      "intervalCount",
+      "intervalUnit",
+      "person",
+    ], ["lastContactedAt"]) &&
+    validTodayCount(value.intervalCount, 1) &&
+    ["day", "week", "month", "year"].includes(String(value.intervalUnit)) &&
     validTodayAttentionPerson(value.person) &&
     (value.lastContactedAt === undefined ||
       validTodayInstant(value.lastContactedAt));
@@ -222,12 +267,7 @@ export function parseTodayRecentPeople(value: unknown): TodayRecentPeople {
   const valid = exactTodayRecord(value, ["people", "status"]) &&
     value.status === "ready" &&
     Array.isArray(value.people) && value.people.length <= 8 &&
-    value.people.every((person) =>
-      exactTodayRecord(person, ["archived", "id", "name"]) &&
-      typeof person.archived === "boolean" &&
-      typeof person.id === "string" && todayReminderUuid.test(person.id) &&
-      typeof person.name === "string"
-    );
+    value.people.every((person) => validTodayDrawnPerson(person));
   if (!valid) throw new TypeError("Invalid Today recent people response.");
   return value as unknown as TodayRecentPeople;
 }

@@ -430,6 +430,29 @@ Deno.test("[GAP-017] a retried conversation compares its canonical messages", ()
   );
 });
 
+Deno.test("a conversation may leave out its channel, unless it names a contact method", () => {
+  const bare = {
+    happenedAt: "2026-03-04T10:00:00.000Z",
+    kind: "conversation" as const,
+    personId,
+    requestId,
+  };
+  assertEquals(validateCommunication(bare), {});
+  assertEquals(validateCommunication({ ...bare, contactMethodId }), {
+    channelTypeId: "Choose the channel this contact method is on.",
+  });
+  const { channelTypeId: _channel, ...stored } = storedConversation();
+  assertEquals(
+    [
+      matchesStored(stored, bare, memberId),
+      matchesStored(stored, conversationInput(), memberId),
+      matchesStored(storedConversation(), bare, memberId),
+    ],
+    [true, false, false],
+    "a retry is the same request only when neither names a channel",
+  );
+});
+
 Deno.test("[GAP-017] a call request names the fields it got wrong", () => {
   assertEquals(validateCommunication(callInput()), {});
   assertEquals(

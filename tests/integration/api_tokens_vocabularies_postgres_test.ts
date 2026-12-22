@@ -237,6 +237,7 @@ Deno.test("[MCP-B9] PostgreSQL vocabulary grants read every owner's sections and
   for (
     const path of [
       "/api/v1/settings/members",
+      "/api/v1/settings/overview",
       "/api/v1/settings/workspace",
       "/api/v1/settings/preferences",
       "/api/v1/settings/profile",

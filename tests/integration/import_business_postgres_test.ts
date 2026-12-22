@@ -365,6 +365,218 @@ Deno.test({
   },
 });
 
+Deno.test({
+  name:
+    "An imported relationship type is the workspace's own default when it names one, by key or label, in any group",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const url = requireDatabaseUrl(),
+      sql = openSql(url),
+      connection = connectDatabase(url),
+      boundary = new PostgresVocabularyBusinessImportBoundary();
+    const actor = await revocableActor(
+      sql,
+      `relationship-keys-${crypto.randomUUID()}`,
+    );
+    try {
+      // Seeded by the first vocabulary and not read since.
+      const [seeded] =
+        await sql`insert into crm.relationship_types(workspace_id,forward_label,reverse_label,is_system,can_delete,sort_order) values(${actor.workspaceId}::uuid,'bestfriend','bestfriend',true,false,20) returning id::text`;
+      // Made by a member, and reads like another of the defaults.
+      const [own] =
+        await sql`insert into crm.relationship_types(workspace_id,forward_label,reverse_label,can_delete) values(${actor.workspaceId}::uuid,'Dating','dating',true) returning id::text`;
+      const group = crypto.randomUUID();
+      const type = (forwardLabel: string, reverseLabel: string) => ({
+        id: crypto.randomUUID(),
+        data: {
+          kind: "relationship_type" as const,
+          forwardLabel,
+          reverseLabel,
+          canDelete: false,
+          createdAt: null,
+          updatedAt: null,
+        },
+        references: { groupId: group },
+      });
+      const records = [
+        type("bestfriend", "bestfriend"),
+        type("date", "date"),
+        type("Boss", "Subordinate"),
+        type("aunt or uncle", "niece or nephew"),
+        type("neighbour", "neighbour"),
+      ];
+      const retargeted = await writeWithinWorkspace(
+        connection.db,
+        actor.workspaceId,
+        (tx) =>
+          boundary.importRecords({
+            actor,
+            transaction: { opaque: tx },
+            records: [{
+              id: group,
+              data: {
+                kind: "relationship_group",
+                name: "Friends",
+                canDelete: true,
+                createdAt: null,
+                updatedAt: null,
+              },
+              references: {},
+            }, ...records],
+          }),
+      ) ?? {};
+      const stored = new Map(
+        (await sql<
+          { id: string; system: boolean; labels: string }[]
+        >`select id::text,is_system as system,forward_label||'/'||reverse_label as labels from crm.relationship_types where workspace_id=${actor.workspaceId}::uuid`)
+          .map((row) => [row.id, { system: row.system, labels: row.labels }]),
+      );
+      assertEquals(retargeted[records[0]!.id], seeded!.id);
+      assertEquals(retargeted[records[1]!.id], own!.id);
+      assertEquals(
+        records.map((record) => stored.get(retargeted[record.id] ?? record.id)),
+        [
+          { system: true, labels: "best friend/best friend" },
+          { system: false, labels: "Dating/dating" },
+          { system: true, labels: "boss/direct report" },
+          { system: true, labels: "aunt or uncle/niece or nephew" },
+          { system: false, labels: "neighbour/neighbour" },
+        ],
+      );
+      assertEquals(stored.size, 27, "the defaults and the one new type");
+    } finally {
+      await connection.destroy();
+      await sql.end();
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "An imported activity or life event type is the one the workspace already lists by that name",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const url = requireDatabaseUrl(),
+      sql = openSql(url),
+      connection = connectDatabase(url);
+    const actor = await revocableActor(
+      sql,
+      `listed-types-${crypto.randomUUID()}`,
+    );
+    const filed = crypto.randomUUID();
+    const type = (
+      kind: "activity_type" | "life_event_type",
+      name: string | null,
+      key: string | null = null,
+      references: Readonly<Record<string, string>> = {},
+    ) => ({
+      id: crypto.randomUUID(),
+      data: {
+        kind,
+        name,
+        translationKey: key,
+        seedKey: key,
+        locationBehavior: null,
+        createdAt: null,
+        updatedAt: null,
+      },
+      references,
+    });
+    const stored = async (table: string) =>
+      new Map(
+        (await sql<
+          { id: string; name: string; category: string | null }[]
+        >`select id::text,name,category_id::text as category from ${
+          sql(table)
+        } where workspace_id=${actor.workspaceId}::uuid`).map((
+          row,
+        ) => [row.id, row]),
+      );
+    try {
+      await sql`insert into crm.activity_types(workspace_id,name,is_archived) values(${actor.workspaceId}::uuid,'Walk',false),(${actor.workspaceId}::uuid,'Chess',true)`;
+      await sql`insert into crm.life_event_types(workspace_id,name) values(${actor.workspaceId}::uuid,'New job')`;
+      const activities = [
+        type("activity_type", "walk", null, { categoryId: filed }),
+        type("activity_type", "Chess"),
+        type("activity_type", "Concert", null, { categoryId: filed }),
+        type("activity_type", "Concert"),
+      ];
+      const events = [
+        type("life_event_type", null, "new_job"),
+        type("life_event_type", "New school"),
+      ];
+      const retargeted = await writeWithinWorkspace(
+        connection.db,
+        actor.workspaceId,
+        async (tx) => {
+          const context = { actor, transaction: { opaque: tx } };
+          const vocabulary = new PostgresVocabularyBusinessImportBoundary();
+          await vocabulary.importRecords({
+            ...context,
+            records: [{
+              id: filed,
+              data: {
+                kind: "activity_category",
+                name: "Outdoors",
+                translationKey: null,
+                createdAt: null,
+                updatedAt: null,
+              },
+              references: {},
+            }],
+          });
+          const targets: Record<string, string> = {};
+          // One at a time, as an import commits them.
+          for (const record of activities) {
+            Object.assign(
+              targets,
+              await vocabulary.importRecords({
+                ...context,
+                records: [{
+                  ...record,
+                  data: { ...record.data, kind: "activity_type" },
+                }],
+              }),
+            );
+          }
+          for (const record of events) {
+            Object.assign(
+              targets,
+              await new PostgresWorkspaceBusinessImportBoundary().importRecords(
+                { ...context, records: [record] },
+              ),
+            );
+          }
+          return targets;
+        },
+      );
+      const named = (rows: Awaited<ReturnType<typeof stored>>, id: string) =>
+        rows.get(retargeted[id] ?? id)?.name;
+      const activityTypes = await stored("crm.activity_types");
+      assertEquals(
+        activities.map((record) => named(activityTypes, record.id)),
+        ["Walk", "Chess", "Concert", "Concert"],
+      );
+      assertEquals(
+        activityTypes.size,
+        4,
+        "a type that was turned off is reused, and one filed elsewhere is not",
+      );
+      const eventTypes = await stored("crm.life_event_types");
+      assertEquals(
+        events.map((record) => named(eventTypes, record.id)),
+        ["New job", "New school"],
+      );
+      assertEquals(eventTypes.size, 2);
+    } finally {
+      await connection.destroy();
+      await sql.end();
+    }
+  },
+});
+
 import { personBoundary } from "../../packages/backend/modules/people/composition.ts";
 import { PostgresFileBusinessImportBoundary } from "../../packages/backend/modules/files/adapters/postgres/import_business_boundary.ts";
 import { PostgresPeopleBusinessImportBoundary } from "../../packages/backend/modules/people/adapters/postgres/import_business_boundary.ts";

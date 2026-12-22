@@ -153,10 +153,12 @@ function presentedRail(rail: PersonRail) {
         },
       }
       : dates,
+    notes: rail.notes,
     pets: facts(rail.pets),
     relationships: rail.relationships,
     reminders: rail.reminders,
     tags: facts(rail.tags),
+    tasks: rail.tasks,
     work: facts(rail.work),
   };
 }

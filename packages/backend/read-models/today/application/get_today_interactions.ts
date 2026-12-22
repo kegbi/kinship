@@ -8,10 +8,16 @@ import {
 export interface ReadModelTransaction {
   readonly opaque: unknown;
 }
+import type { CommunicationRecord } from "../../../modules/interactions/public.ts";
 import type {
   ActivityReportActor,
   ActivityReportItem,
 } from "../../activity-report/public.ts";
+
+export interface RecentActivityScope {
+  /** Whether calls and conversations are read beside notes and activities. */
+  readonly communications: boolean;
+}
 
 export interface TodayInteractionsRepository {
   getFavoriteNotes(
@@ -28,13 +34,14 @@ export interface TodayInteractionsRepository {
     }
     | Failure<"forbidden">
   >;
+  /** The kinds of interaction the workspace shows, newest first. */
   getRecentActivity(
-    command: ActivityReportActor & {
+    command: ActivityReportActor & RecentActivityScope & {
       readonly recentLimit: number;
     },
   ): Promise<
     | {
-      readonly items: readonly ActivityReportItem[];
+      readonly items: readonly (ActivityReportItem | CommunicationRecord)[];
       readonly status: "ready";
     }
     | Failure<"forbidden">
@@ -73,10 +80,14 @@ export function createTodayInteractions(dependencies: {
           favoriteLimit: 8,
         })
         : { status: "forbidden" as const },
-    getRecentActivity: async (actor: ActivityReportActor) =>
+    getRecentActivity: async (
+      actor: ActivityReportActor,
+      scope: RecentActivityScope,
+    ) =>
       await readable(actor)
         ? await dependencies.repository.getRecentActivity({
           ...actor,
+          ...scope,
           recentLimit: 20,
         })
         : { status: "forbidden" as const },

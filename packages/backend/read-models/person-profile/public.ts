@@ -26,24 +26,31 @@ export type {
   PersonProfileSummary,
   PersonProfileSummaryProjection,
   PersonProfileTag,
+  PersonRecordCounts,
   PersonRelationshipCount,
 } from "./application/get_person_profile.ts";
 export { createPersonTimeline } from "./application/list_person_timeline.ts";
 export {
   createPersonRail,
   PERSON_RAIL_FACT_SECTIONS,
+  PERSON_RAIL_NOTES,
   PERSON_RAIL_PAGE,
+  PERSON_RAIL_TASKS,
 } from "./application/compose_person_rail.ts";
 export type {
+  PersonFavoriteNote,
+  PersonFavoriteNotes,
   PersonRail,
   PersonRailFacts,
   PersonRailFactSection,
   PersonRailHideableSection,
   PersonRailImportantDates,
+  PersonRailNotes,
   PersonRailRelationships,
   PersonRailReminders,
   PersonRailSection,
   PersonRailSources,
+  PersonRailTasks,
 } from "./application/compose_person_rail.ts";
 export type {
   PersonTimeline,

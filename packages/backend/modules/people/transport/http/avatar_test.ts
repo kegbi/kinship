@@ -61,7 +61,7 @@ Deno.test("[PEOPLE-007] an uploaded image answers with the avatar descriptor", a
   assertStatus(response, 200);
   assertEquals(await response.json(), {
     avatar: {
-      color: "#b3d5fe",
+      color: "#2f56b0",
       hasStoredImage: true,
       imageUrl: `/api/v1/people/${personId}/files/${fileId}/content`,
     },

@@ -22,6 +22,7 @@ import { PostgresActorRevalidation } from "../../packages/backend/modules/worksp
 import { PostgresLifeEventWorkspaceBoundary } from "../../packages/backend/modules/workspaces/adapters/postgres/life_event_workspace_boundary.ts";
 import { assert } from "../../packages/backend/testing/assert.ts";
 import {
+  clearStartingLists,
   openSql,
   requireDatabaseUrl,
   revocableActor,
@@ -104,6 +105,7 @@ Deno.test("[JOURNAL-002] PostgreSQL life events: record, edit, remove, audit, an
   );
   const personId = await person(primary, "Ada");
   const foreignPersonId = await person(foreign, "Private");
+  await clearStartingLists(sql, primary.workspaceId);
   const moveType = await lifeEventType(primary.workspaceId, "Relocation");
   const retiredType = await lifeEventType(
     primary.workspaceId,

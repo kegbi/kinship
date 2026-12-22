@@ -488,6 +488,17 @@ Deno.test("[MCP-C2] an omitted body member is neither an argument nor sent", () 
   );
 });
 
+Deno.test("[MCP-C2] an omitted query parameter is neither an argument nor sent", () => {
+  const list = defineTool({
+    ...base,
+    name: "list_things",
+    route: listThings,
+    omit: ["cursor"],
+  });
+  assertEquals(Object.keys(list.input.shape), ["personId"]);
+  assert(!("cursor" in list.locations), "an omitted parameter goes nowhere");
+});
+
 Deno.test("[MCP-C5] a required member is one the route makes optional and this tool always sends", () => {
   const bulk = defineRoute({
     method: "post",

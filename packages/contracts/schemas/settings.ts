@@ -440,6 +440,51 @@ export const sessionSettings = z.strictObject({
   })),
 }).meta({ id: "SessionSettings" });
 
+const settingsCount = z.number().int().min(0);
+
+/**
+ * Each setting's current value, for the settings overview.
+ *
+ * What only owners and admins manage is absent from another member's answer:
+ * the members, the files, the export and import times, and the API tokens.
+ */
+export const settingsOverview = z.strictObject({
+  status: z.literal("ready"),
+  /** First and last name, whichever exist. */
+  profile: z.strictObject({ name: z.string(), email: z.email() }),
+  /** The zone in effect: the member's own, else the workspace's, else UTC. */
+  preferences: z.strictObject({
+    locale: z.string(),
+    timezone: z.string(),
+    measurementSystem: z.enum(["metric", "imperial"]).optional(),
+  }),
+  /** The member's own live sessions, the one asking included. */
+  sessions: settingsCount,
+  workspace: z.strictObject({
+    name: z.string(),
+    /** Absent until the workspace chooses one. */
+    defaultCurrency: z.string().optional(),
+    defaultReminderTime: z.string(),
+    timezone: z.string(),
+  }),
+  /** The entries in use. */
+  lists: z.strictObject({
+    contactMethodTypes: settingsCount,
+    relationshipTypes: settingsCount,
+    tags: settingsCount,
+  }),
+  /** Active members, and invitations still waiting for an answer. */
+  members: z.strictObject({ active: settingsCount, invited: settingsCount })
+    .optional(),
+  files: z.strictObject({ count: settingsCount, bytes: settingsCount })
+    .optional(),
+  /** Absent as well until one has completed. */
+  lastExportAt: z.iso.datetime({ offset: true }).optional(),
+  lastImportAt: z.iso.datetime({ offset: true }).optional(),
+  /** Personal tokens that still work, whoever in the workspace holds them. */
+  apiTokens: settingsCount.optional(),
+}).meta({ id: "SettingsOverview" });
+
 export const workspaceSettingsInput = z.strictObject({
   name: singleLineText().min(1).max(200),
   slug: workspaceSlug.optional(),

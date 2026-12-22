@@ -140,6 +140,56 @@ in place. If a release changed persisted data incompatibly, keep writes stopped
 and use the isolated restore procedure before promoting a compatible revision.
 Retain the failed revision and safe failure codes in Dokploy release history.
 
+### Rolling back past the readable relationship labels
+
+The first release that shows "best friend" where earlier ones show "bestfriend"
+needs two statements around such a rollback. Run each once in `psql` as the
+bootstrap superuser (`POSTGRES_USER`); the application roles see only one
+workspace at a time.
+
+Run the first while API and worker are stopped, before the earlier revision
+starts. It puts the default types back in their original order; without it, the
+earlier revision answers `503` for every relationship of a workspace that moved
+one. The order that workspace chose for these types is lost.
+
+```sql
+update crm.relationship_types type
+set sort_order = original.place, updated_at = now()
+from (values
+  ('partner', 'partner', 0), ('spouse', 'spouse', 1), ('lover', 'lover', 3),
+  ('parent', 'child', 7), ('child', 'parent', 8), ('sibling', 'sibling', 9),
+  ('grandparent', 'grandchild', 10), ('grandchild', 'grandparent', 11),
+  ('cousin', 'cousin', 14), ('stepparent', 'stepchild', 17),
+  ('stepchild', 'stepparent', 18), ('friend', 'friend', 19),
+  ('colleague', 'colleague', 21)
+) as original (forward_label, reverse_label, place)
+where type.is_system
+  and (type.forward_label, type.reverse_label)
+    = (original.forward_label, original.reverse_label);
+```
+
+The earlier revision adds the old names again, beside the readable ones. Run the
+second once the newer revision is back, with the time the earlier one was
+started. It removes the old names that no relationship uses. One that is used
+stays, and a member can rename it or turn it off in the settings.
+
+```sql
+delete from crm.relationship_types type
+where type.is_system
+  and type.created_at >= '<time the earlier revision was started>'
+  and (type.forward_label, type.reverse_label) in (
+    ('date', 'date'), ('inlovewith', 'lovedby'), ('lovedby', 'inlovewith'),
+    ('ex', 'ex'), ('uncle', 'nephew'), ('nephew', 'uncle'),
+    ('godfather', 'godson'), ('godson', 'godfather'),
+    ('bestfriend', 'bestfriend'), ('boss', 'subordinate'),
+    ('subordinate', 'boss'), ('mentor', 'protege'), ('protege', 'mentor')
+  )
+  and not exists (
+    select 1 from crm.relationships
+    where relationships.relationship_type_id = type.id
+  );
+```
+
 ### Temporary owner-authorized backup exception
 
 An initial deployment may run under an explicit temporary owner waiver while an

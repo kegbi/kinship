@@ -1,6 +1,8 @@
 import { readWithinWorkspace } from "../../../../platform/postgres/transactions.ts";
 import { type Kysely, sql } from "kysely";
 import type { ApplicationDatabase } from "../../../../platform/postgres/database.ts";
+import { lastContactOf } from "../../../../platform/postgres/last_contact.ts";
+import { memberTimeZone } from "../../../../platform/postgres/member_time_zone.ts";
 import { pickDefined } from "../../../../platform/postgres/rows.ts";
 import { instantColumn } from "../../../../platform/postgres/timestamps.ts";
 import type {
@@ -25,7 +27,6 @@ interface ReminderRow {
 interface CadenceRow {
   readonly due_at: string;
   readonly id: string;
-  readonly last_contacted_at: string | null;
   readonly person_id: string;
   readonly person_archived: boolean;
   readonly person_name: string;
@@ -40,15 +41,7 @@ export class PostgresTodayRemindersRepository
       this.database,
       command.workspaceId,
       async (database) => {
-        const context = await sql<{ readonly timezone: string }>`
-      select coalesce(
-        (select preference.timezone from crm.member_preferences preference
-          where preference.member_id = ${command.memberId}::uuid),
-        (select setting.default_timezone from crm.workspace_settings setting
-          where setting.workspace_id = ${command.workspaceId}::uuid),
-        'UTC') as timezone
-    `.execute(database);
-        const timezone = context.rows[0]!.timezone;
+        const timezone = await memberTimeZone(database, command);
         const [reminders, cadences] = await Promise.all([
           sql<ReminderRow>`
         with ranked as (
@@ -111,8 +104,7 @@ export class PostgresTodayRemindersRepository
         select cadence.id::text, person.id::text as person_id,
           person.archived_at is not null as person_archived,
           coalesce(nullif(person.nickname, ''), nullif(concat_ws(' ', person.given_name, person.family_name), ''), 'Person') as person_name,
-          ${instantColumn("cadence.next_due_at")} as due_at,
-          ${instantColumn("cadence.last_contacted_at")} as last_contacted_at
+          ${instantColumn("cadence.next_due_at")} as due_at
         from crm.stay_in_touch_cadences cadence
         join crm.people person on person.id = cadence.person_id
         where person.workspace_id = ${command.workspaceId}::uuid
@@ -122,11 +114,16 @@ export class PostgresTodayRemindersRepository
         limit 100
       `.execute(database),
         ]);
+        const contacted = await lastContactOf(
+          database,
+          command.workspaceId,
+          cadences.rows.map((row) => row.person_id),
+        );
         return {
           cadences: cadences.rows.map((row): TodayCadenceItem => ({
             dueAt: row.due_at,
             id: row.id,
-            ...pickDefined({ lastContactedAt: row.last_contacted_at }),
+            ...pickDefined({ lastContactedAt: contacted.get(row.person_id) }),
             person: {
               archived: row.person_archived,
               id: row.person_id,

@@ -1,7 +1,11 @@
 import type { TransactionScope } from "../../../shared-kernel/transaction.ts";
 import type { Clock } from "../../../shared-kernel/clock.ts";
 import type { Failure } from "../../../shared-kernel/result.ts";
-import type { PeopleActor } from "../../../modules/people/public.ts";
+import type {
+  PeopleActor,
+  PersonAvatarDescriptor,
+} from "../../../modules/people/public.ts";
+import type { CadenceUnit } from "../../../modules/planning/public.ts";
 import {
   actorMayRead,
   type ActorRevalidation,
@@ -10,6 +14,8 @@ import type { ReadModelTransaction } from "./get_today_interactions.ts";
 
 export interface TodayAttentionPerson {
   readonly archived: boolean;
+  /** How the person is drawn; one who is gone is not drawn at all. */
+  readonly avatar?: PersonAvatarDescriptor;
   readonly id: string;
   readonly name: string;
   readonly unavailable?: boolean;
@@ -25,7 +31,16 @@ interface TodayAttentionBase {
 export type TodayAttentionItem =
   | (TodayAttentionBase & { readonly kind: "task" })
   | (TodayAttentionBase & {
-    readonly kind: "important-date" | "life-event";
+    /** The kind the date is stored as. */
+    readonly dateKind: string;
+    readonly kind: "important-date";
+    /** Actual calendar occurrence, independent of reminder delivery. */
+    readonly occursOn: string;
+    /** Years since the stored year, when that is known and exact. */
+    readonly years?: number;
+  })
+  | (TodayAttentionBase & {
+    readonly kind: "life-event";
     /** Actual calendar occurrence, independent of reminder delivery. */
     readonly occursOn: string;
   })
@@ -44,6 +59,8 @@ export type TodayAttentionItem =
       | "retry";
   })
   | (TodayAttentionBase & {
+    readonly intervalCount: number;
+    readonly intervalUnit: CadenceUnit;
     readonly kind: "cadence";
     readonly lastContactedAt?: string;
     readonly person: TodayAttentionPerson;

@@ -212,7 +212,7 @@ Deno.test("[PEOPLE-008] the duplicate review lists pairs with avatar descriptors
         givenName: "Ada",
         id,
         updatedAt: REVISION,
-        avatar: { color: "#b3d5fe" },
+        avatar: { color: "#2f56b0" },
       })),
       reasons: ["name"],
     }],

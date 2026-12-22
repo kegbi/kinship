@@ -24,9 +24,7 @@ import type {
   PeopleTagOptionsPage,
   PersonAvatarChanged,
   PersonDeletionImpact,
-  PersonDueInformation,
   PersonEditInput,
-  PersonGenderOption,
   PersonIdentity,
   PersonIdentityReady,
   PersonInput,
@@ -38,9 +36,7 @@ import type {
   PersonMerged,
   PersonMergeInput,
   PersonMergePreview,
-  PersonProfileIdentity,
-  PersonProfileSummary,
-  PersonRail,
+  PersonReady,
   PersonStarChanged,
   PersonTimelineKind,
   PersonTimelinePage,
@@ -70,6 +66,7 @@ export function listPeople(
   if (input.selectedPersonId) {
     query.set("selectedPersonId", input.selectedPersonId);
   }
+  if (input.reachOut) query.set("reachOut", "true");
   if (input.sort) query.set("sort", input.sort);
   if (input.starred) query.set("starred", "true");
   if (input.starredFirst) query.set("starredFirst", "true");
@@ -141,18 +138,7 @@ export function getPerson(
   personId: string,
   workspaceId?: string,
   include?: "summary" | "rail",
-): Promise<
-  ApiResult<
-    {
-      readonly dueInformation: PersonDueInformation;
-      readonly genderOptions?: readonly PersonGenderOption[];
-      readonly status: "ready" | "archived";
-      readonly person: PersonProfileIdentity;
-      readonly rail?: PersonRail;
-      readonly summary?: PersonProfileSummary;
-    }
-  >
-> {
+): Promise<ApiResult<PersonReady>> {
   const suffix = include ? `?include=${include}` : "";
   return request(`/api/v1/people/${encodeURIComponent(personId)}${suffix}`, {
     headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,

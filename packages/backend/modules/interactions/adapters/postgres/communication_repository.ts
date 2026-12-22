@@ -189,7 +189,7 @@ export class PostgresCommunicationRepository
       insert into crm.conversation_threads (id, workspace_id, person_id, channel_type_id,
         contact_method_id, happened_at, title, created_at, updated_at) values (
         ${command.id}::uuid, ${command.workspaceId}::uuid, ${command.person.id}::uuid,
-        ${command.channelType.id}::uuid, ${
+        ${command.channelType?.id ?? null}::uuid, ${
       command.contactMethod?.id ?? null
     }::uuid,
         ${command.happenedAt}, ${
@@ -218,8 +218,10 @@ export class PostgresCommunicationRepository
     `.execute(database);
     }
     return {
-      channelType: command.channelType,
-      ...pickDefined({ contactMethod: command.contactMethod }),
+      ...pickDefined({
+        channelType: command.channelType,
+        contactMethod: command.contactMethod,
+      }),
       createdAt: row.created_at,
       happenedAt: command.happenedAt.toISOString(),
       id: command.id,

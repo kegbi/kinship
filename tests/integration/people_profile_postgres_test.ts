@@ -83,7 +83,7 @@ Deno.test({
     await sql.begin(async (transaction) => {
       await transaction`
         insert into crm.gender_options (id, workspace_id, name)
-        values (${genderId}, ${owner.workspaceId}, 'Woman')
+        values (${genderId}, ${owner.workspaceId}, 'Profile gender')
       `;
       await transaction`
         insert into crm.people (
@@ -149,7 +149,7 @@ Deno.test({
         insert into crm.contact_method_types (
           id, workspace_id, name, kind, protocol, sort_order
         ) values
-          (${contactTypeIds[0]}, ${owner.workspaceId}, 'Email', 'email',
+          (${contactTypeIds[0]}, ${owner.workspaceId}, 'Letters', 'email',
             'mailto', 1),
           (${contactTypeIds[1]}, ${owner.workspaceId}, 'Phone', 'phone',
             'tel', 2),
@@ -286,7 +286,8 @@ Deno.test({
       ready.status === 200 && readyBody.status === "ready" &&
         readyBody.person.description ===
           "Mathematician and correspondent." &&
-        readyBody.person.gender === "Woman" && readyBody.person.isStarred &&
+        readyBody.person.gender === "Profile gender" &&
+        readyBody.person.isStarred &&
         readyBody.person.isDeceased && readyBody.person.isSelf,
       "active profile returns current-workspace orientation",
     );
@@ -553,6 +554,7 @@ Deno.test({
     const contactMethodId = crypto.randomUUID();
     const firstMessageId = crypto.randomUUID();
     const secondMessageId = crypto.randomUUID();
+    const revision = "2026-08-30T08:00:00.123456Z";
     const activityEmotionName = `Timeline delight ${activityEmotionId}`;
     const callEmotionName = `Timeline gratitude ${callEmotionId}`;
 
@@ -589,7 +591,7 @@ Deno.test({
       `;
       await transaction`
         insert into crm.contact_method_types (id, workspace_id, name)
-        values (${channelTypeId}, ${owner.workspaceId}, 'Email')
+        values (${channelTypeId}, ${owner.workspaceId}, 'Letters')
       `;
       await transaction`
         insert into crm.person_contact_methods (id, person_id, type_id, value, workspace_id)
@@ -680,6 +682,25 @@ Deno.test({
             ${lifeEventTypeId}, null, 'Known only to a month', 1843, 12, null,
             null, 'year_month', '2026-08-20T12:00:00.000Z')
       `;
+      for (
+        const table of [
+          "crm.activities",
+          "crm.calls",
+          "crm.conversation_threads",
+          "crm.life_events",
+          "crm.notes",
+        ]
+      ) {
+        await transaction`
+          update ${transaction(table)}
+          set updated_at = ${revision}::text::timestamptz
+          where workspace_id = ${owner.workspaceId}
+        `;
+      }
+      await transaction`
+        update crm.notes set is_favorited = true, favorited_at = now()
+        where id = ${noteId}
+      `;
     });
 
     const merged = await listPersonTimeline(owner, personId, "limit=50");
@@ -687,14 +708,18 @@ Deno.test({
       readonly items: readonly {
         readonly datePrecision: string;
         readonly activityType?: string;
+        readonly activityTypeId?: string;
         readonly channelType?: string;
+        readonly channelTypeId?: string;
         readonly contactMethod?: string;
+        readonly contactMethodId?: string;
         readonly contactWasCaller?: boolean;
         readonly emotions?: readonly {
           readonly id: string;
           readonly name: string;
         }[];
         readonly id: string;
+        readonly isFavorited?: boolean;
         readonly kind: string;
         readonly messages?: readonly {
           readonly content: string;
@@ -707,6 +732,7 @@ Deno.test({
           readonly name: string;
         }[];
         readonly title?: string;
+        readonly updatedAt?: string;
       }[];
       readonly status: string;
     };
@@ -748,7 +774,7 @@ Deno.test({
       "call timeline detail preserves caller direction and emotions",
     );
     assert(
-      conversation?.channelType === "Email" &&
+      conversation?.channelType === "Letters" &&
         conversation.contactMethod === "ada@example.test" &&
         JSON.stringify(conversation.messages) === JSON.stringify([
             {
@@ -763,6 +789,25 @@ Deno.test({
             },
           ]),
       "conversation timeline detail preserves channel, contact method, and ordered messages",
+    );
+    const edits = [activity, note, call, conversation, happened].map((
+      item,
+    ) => [
+      item?.updatedAt,
+      item?.activityTypeId ?? item?.channelTypeId ?? item?.isFavorited,
+      item?.contactMethodId,
+    ]);
+    assert(
+      JSON.stringify(edits) === JSON.stringify([
+        [revision, activityTypeId, null],
+        [revision, true, null],
+        [revision, null, null],
+        [revision, channelTypeId, contactMethodId],
+        [revision, null, null],
+      ]),
+      `each item carries what its own edit starts from: ${
+        JSON.stringify(edits)
+      }`,
     );
     const detailFields = [
       "activityType",
@@ -919,7 +964,7 @@ Deno.test({
 });
 
 /**
- * The rail sections `include=rail` composes, keyed as the answer keys them,
+ * The profile facts `include=rail` composes, keyed as the answer keys them,
  * with the path each one's own endpoint answers on (AUD-Q3).
  */
 const RAIL_FACT_SECTIONS = [
@@ -944,9 +989,10 @@ const RAIL_FACT_SECTIONS = [
  * facts 45 (6 each, 8 for contact methods with their resolved types, 7 for
  * tags with their names), relationships 9, their types 8, important dates 5,
  * and reminders 8. The eleven requests it replaces sent those 75 module
- * statements plus a session resolution each.
+ * statements plus a session resolution each. Since 2026-12-21 the rail also
+ * carries the open tasks, 5, and the favorite notes, 3.
  */
-const RAIL_STATEMENT_BUDGET = 83;
+const RAIL_STATEMENT_BUDGET = 91;
 
 Deno.test({
   name:
@@ -1003,7 +1049,7 @@ Deno.test({
         await transaction`
           insert into crm.contact_method_types (
             id, workspace_id, name, kind, protocol, sort_order
-          ) values (${contactTypeId}, ${owner.workspaceId}, 'Email', 'email',
+          ) values (${contactTypeId}, ${owner.workspaceId}, 'Letters', 'email',
             'mailto', 1)
         `;
         await transaction`
@@ -1050,6 +1096,85 @@ Deno.test({
             workspace_id, person_id, interval_count, interval_unit, next_due_at
           ) values (${owner.workspaceId}, ${personId}, 1, 'month',
             '2026-08-21T09:00:00.000Z')
+        `;
+        await transaction`
+          insert into crm.tasks (
+            workspace_id, person_id, title, status, due_at, completed_at
+          ) values
+            (${owner.workspaceId}, ${personId}, 'Undated', 'open', null, null),
+            (${owner.workspaceId}, ${personId}, 'Later', 'open',
+              '2026-09-10T09:00:00.000Z', null),
+            (${owner.workspaceId}, ${personId}, 'Sooner', 'open',
+              '2026-08-30T09:00:00.000Z', null),
+            (${owner.workspaceId}, ${personId}, 'Done', 'completed',
+              '2026-08-20T09:00:00.000Z', '2026-08-20T09:00:00.000Z'),
+            (${owner.workspaceId}, ${relatedId}, 'Elsewhere', 'open',
+              '2026-08-29T09:00:00.000Z', null)
+        `;
+        // Nine favorites, so the oldest falls past the eight the rail shows.
+        await transaction`
+          insert into crm.notes (
+            workspace_id, person_id, body, is_favorited, favorited_at,
+            created_at, updated_at
+          )
+          select ${owner.workspaceId}::uuid, ${personId}::uuid, 'Pinned ' || day, true,
+            now(), make_timestamptz(2026, 8, day, 9, 0, 0, 'UTC'),
+            make_timestamptz(2026, 9, day, 9, 0, 0, 'UTC')
+          from generate_series(1, 9) day
+          union all
+          select ${owner.workspaceId}::uuid, ${personId}::uuid, 'Plain', false,
+            null, '2026-08-20T09:00:00.000Z', '2026-08-20T09:00:00.000Z'
+          union all
+          select ${owner.workspaceId}::uuid, ${relatedId}::uuid, 'Elsewhere',
+            true, now(), '2026-08-21T09:00:00.000Z', '2026-08-21T09:00:00.000Z'
+        `;
+        await transaction`
+          insert into crm.gifts (workspace_id, person_id, name, status) values
+            (${owner.workspaceId}, ${personId}, 'Orrery', 'idea'),
+            (${owner.workspaceId}, ${personId}, 'Punch cards', 'archived'),
+            (${owner.workspaceId}, ${relatedId}, 'Elsewhere', 'idea')
+        `;
+        await transaction`
+          insert into crm.debts (
+            workspace_id, person_id, direction, status, amount, currency_code,
+            settled_at
+          ) values
+            (${owner.workspaceId}, ${personId}, 'i_owe', 'open', 5, 'EUR',
+              null),
+            (${owner.workspaceId}, ${personId}, 'they_owe', 'settled', 7,
+              'EUR', '2026-08-20T09:00:00.000Z')
+        `;
+        await transaction`
+          insert into crm.recurring_debts (
+            workspace_id, person_id, direction, amount, currency_code,
+            day_of_month, starts_on
+          ) values (${owner.workspaceId}, ${personId}, 'i_owe', 9, 'EUR', 1,
+            '2099-01-01')
+        `;
+        await transaction`
+          with stored as (
+            insert into crm.files (
+              workspace_id, original_filename, mime_type, byte_size, status,
+              deleted_at
+            )
+            select ${owner.workspaceId}::uuid, seeded.name, 'image/png', 1,
+              seeded.status, seeded.deleted_at
+            from (values
+              ('letter', 'available', null::timestamptz),
+              ('portrait', 'missing', null),
+              ('avatar', 'available', null),
+              ('removed', 'deleted', now())
+            ) seeded(name, status, deleted_at)
+            returning id, original_filename
+          )
+          insert into crm.person_file_links (
+            workspace_id, person_id, file_id, kind
+          )
+          select ${owner.workspaceId}::uuid, ${personId}::uuid, stored.id,
+            case stored.original_filename
+              when 'letter' then 'document' when 'avatar' then 'avatar'
+              else 'photo' end
+          from stored
         `;
       });
       const dated = await countedApi.request(
@@ -1101,9 +1226,39 @@ Deno.test({
           status: "ready",
           value: await own(`/api/v1/people/${personId}/reminders`),
         },
+        tasks: {
+          status: "ready",
+          value: await own(
+            `/api/v1/tasks?personId=${personId}&status=open&limit=50`,
+          ),
+        },
       });
       const expected = await sectionAnswers();
-      const summary = await own(`/api/v1/people/${personId}?include=summary`);
+      const summary = await own(
+        `/api/v1/people/${personId}?include=summary`,
+      ) as { readonly summary: { readonly recordCounts: unknown } };
+      const money = await own(`/api/v1/people/${personId}/gifts`) as Record<
+        "debts" | "gifts" | "recurringDebts",
+        readonly unknown[]
+      >;
+      const stored = await own(`/api/v1/people/${personId}/files`) as {
+        readonly files: readonly unknown[];
+      };
+      assertEquals(
+        [
+          money.debts.length,
+          money.recurringDebts.length,
+          stored.files.length,
+          money.gifts.length,
+        ],
+        [2, 1, 2, 2],
+        "the gifts and files endpoints list this person's own records",
+      );
+      assertEquals(
+        summary.summary.recordCounts,
+        { debts: 3, files: 2, gifts: 2 },
+        "the summary counts what those endpoints list, rules with debts",
+      );
 
       const railPath = `/api/v1/people/${personId}?include=rail`;
       // The first read prepares what later reads reuse.
@@ -1115,11 +1270,36 @@ Deno.test({
       const statements = observed;
       observed = undefined;
       assert(composed.status === 200, "the counted rail read answers");
-      const body = await composed.json() as Record<string, unknown> & {
-        readonly rail: Record<string, unknown>;
-      };
-      const { rail, ...profile } = body;
+      const { rail: { notes, ...rail }, ...profile } = await composed
+        .json() as Record<string, unknown> & {
+          readonly rail: Record<string, unknown> & {
+            readonly notes: {
+              readonly status: string;
+              readonly value: {
+                readonly items: readonly {
+                  readonly body: string;
+                  readonly id: string;
+                }[];
+              };
+            };
+          };
+        };
       assertEquals(profile, summary, "the rail read keeps the summary answer");
+      const favorites = notes.value.items;
+      assertEquals(
+        favorites.map((note) => note.body),
+        [9, 8, 7, 6, 5, 4, 3, 2].map((day) => `Pinned ${day}`),
+        "the rail carries the person's newest eight favorite notes",
+      );
+      assertEquals(favorites[0], {
+        body: "Pinned 9",
+        createdAt: "2026-08-09T09:00:00.000000Z",
+        id: favorites[0]!.id,
+        isFavorited: true,
+        kind: "note",
+        participants: [{ id: personId, name: "Ada Lovelace" }],
+        updatedAt: "2026-09-09T09:00:00.000000Z",
+      }, "a favorite note names its person and its revision");
       for (const [section, answer] of Object.entries(expected)) {
         assertEquals(
           rail[section],
@@ -1130,7 +1310,7 @@ Deno.test({
       assertEquals(
         Object.keys(rail).sort(),
         Object.keys(expected).sort(),
-        "the rail answers exactly its ten sections",
+        "the rail answers no other section",
       );
       assert(
         statements.length <= RAIL_STATEMENT_BUDGET,
@@ -1146,8 +1326,10 @@ Deno.test({
         insert into crm.workspace_profile_modules
           (workspace_id, key, name, is_active)
         values
+          (${owner.workspaceId}, 'notes', 'Notes', false),
           (${owner.workspaceId}, 'pets', 'Pets', false),
-          (${owner.workspaceId}, 'relationships', 'Relationships', false)
+          (${owner.workspaceId}, 'relationships', 'Relationships', false),
+          (${owner.workspaceId}, 'tasks', 'Tasks', false)
         on conflict (workspace_id, key) do update set is_active = false
       `;
       const hidden = await countedApi.request(owner, railPath);
@@ -1155,12 +1337,13 @@ Deno.test({
       const hiddenRail = (await hidden.json() as {
         readonly rail: Record<string, { readonly status: string }>;
       }).rail;
-      assertEquals(hiddenRail.pets, { status: "hidden" }, "pets are hidden");
-      assertEquals(
-        hiddenRail.relationships,
-        { status: "hidden" },
-        "relationships are hidden",
-      );
+      for (const section of ["notes", "pets", "relationships", "tasks"]) {
+        assertEquals(
+          hiddenRail[section],
+          { status: "hidden" },
+          `${section} are hidden`,
+        );
+      }
       assertEquals(
         hiddenRail["contact-methods"],
         expected["contact-methods"],
@@ -1216,16 +1399,20 @@ Deno.test({
         keys: new Map([[1, new Uint8Array(32).fill(0x52)]]),
       },
     });
-    const { importantDates, profileFacts, relationships, reminders } = services;
+    const { importantDates, profileFacts, relationships, reminders, tasks } =
+      services;
     assert(
-      importantDates && profileFacts && relationships && reminders,
+      importantDates && profileFacts && relationships && reminders && tasks,
       "the rail's owning modules are composed",
     );
+    const repository = new PostgresPersonProfileRepository(peopleConnection.db);
     const rail = {
       facts: profileFacts,
       importantDates,
+      notes: repository,
       relationships,
       reminders,
+      tasks,
     };
     const profileOf = (
       revalidate: typeof actors.revalidate,
@@ -1233,7 +1420,7 @@ Deno.test({
       createPersonProfile({
         actors: { revalidate },
         rail,
-        repository: new PostgresPersonProfileRepository(peopleConnection.db),
+        repository,
         transaction: new PostgresPeopleTransaction(peopleConnection.db),
       });
 
@@ -1257,13 +1444,15 @@ Deno.test({
       "relationships",
       "important-dates",
       "reminders",
+      "tasks",
     ] as const;
+    // The favorite notes are the person read's own, admitted with it.
+    const { notes: _notes, ...railAnswer } = refused.rail;
     assertEquals(
-      Object.keys(refused.rail).sort(),
+      Object.keys(railAnswer).sort(),
       [...sections].sort(),
-      "the rail answers exactly its ten sections",
+      "the rail answers no other section",
     );
-    const railAnswer = refused.rail;
     assertEquals(
       sections.map((section) => [section, railAnswer[section]]),
       sections.map((section) => [section, { status: "forbidden" }]),

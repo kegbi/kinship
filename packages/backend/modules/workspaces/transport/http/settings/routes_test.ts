@@ -168,6 +168,7 @@ Deno.test("[GAP-021] the mounted settings concerns register every route in order
     [
       "GET /api/v1/member/ui-state",
       "PATCH /api/v1/member/ui-state",
+      "GET /api/v1/settings/overview",
       "GET /api/v1/settings/profile",
       "PUT /api/v1/settings/profile",
       "GET /api/v1/settings/preferences",
@@ -183,7 +184,7 @@ Deno.test("[GAP-021] the mounted settings concerns register every route in order
       "PATCH /api/v1/settings/personalization/:section/:id",
       "DELETE /api/v1/settings/personalization/:section/:id",
     ].join("\n"),
-    "seven mounted concerns register what one file used to",
+    "each mounted concern registers its own routes",
   );
 });
 
@@ -192,6 +193,7 @@ Deno.test("[GAP-021] every mounted settings path answers from its own concern", 
   for (
     const path of [
       "/api/v1/member/ui-state",
+      "/api/v1/settings/overview",
       "/api/v1/settings/profile",
       "/api/v1/settings/preferences",
       "/api/v1/settings/sessions",

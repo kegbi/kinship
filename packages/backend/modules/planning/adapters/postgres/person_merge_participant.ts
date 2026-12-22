@@ -44,8 +44,10 @@ const CADENCE: PersonReferenceSite = {
  * people merge through the important-date publisher, as editing the date
  * would. A person has one stay-in-touch cadence: the primary keeps its own
  * interval, taking the later last contact and the due date that follows from
- * it, and otherwise inherits the duplicate's. `inspect` names a discarded
- * interval before the merge, so the member sees it and the audit keeps it.
+ * it, and otherwise inherits the duplicate's. Either has by then heard of the
+ * newest contact in the merged history, which interactions publishes as it
+ * relinks. `inspect` names a discarded interval before the merge, so the member
+ * sees it and the audit keeps it.
  */
 export class PostgresPlanningPersonMergeParticipant
   implements PersonMergeParticipant {

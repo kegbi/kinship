@@ -1,14 +1,20 @@
 import { sql } from "kysely";
 import { personDisplayNameSql } from "../../../../platform/postgres/person_display.ts";
 import { databaseFromSession } from "../../../../platform/postgres/session.ts";
+import { pickDefined } from "../../../../platform/postgres/rows.ts";
+import { avatarDescriptor } from "../../application/avatar_descriptor.ts";
 import { UNNAMED_PERSON } from "../../domain/person_name.ts";
 import type {
+  DrawableAvatarImages,
   InteractionPersonBoundary,
   RelationshipPersonBoundary,
 } from "../../public.ts";
 
 export class PostgresRelationshipPersonBoundary
   implements InteractionPersonBoundary {
+  /** Without `images` a summary draws initials only, never a stored image. */
+  constructor(private readonly images?: DrawableAvatarImages) {}
+
   async existsForImport(
     c: {
       readonly workspaceId: string;
@@ -109,20 +115,46 @@ export class PostgresRelationshipPersonBoundary
     if (ids.length === 0) return [];
     const result = await sql<{
       readonly archived_at: Date | null;
+      readonly avatar_color: string | null;
+      readonly avatar_file_id: string | null;
       readonly id: string;
       readonly name: string;
     }>`
-      select id::text, archived_at,
-        ${sql.raw(personDisplayNameSql(UNNAMED_PERSON))} as name
-      from crm.people
-      where workspace_id = ${command.workspaceId}::uuid
-        and id in (${sql.join(ids.map((id) => sql`${id}::uuid`))})
-        and deleted_at is null
-      order by id
+      select person.id::text, person.archived_at,
+        ${sql.raw(personDisplayNameSql(UNNAMED_PERSON, "person"))} as name,
+        avatar.background_color as avatar_color,
+        case when avatar.source = 'file' then avatar.file_id::text end
+          as avatar_file_id
+      from crm.people person
+      left join crm.person_avatars avatar on avatar.person_id = person.id
+      where person.workspace_id = ${command.workspaceId}::uuid
+        and person.id in (${sql.join(ids.map((id) => sql`${id}::uuid`))})
+        and person.deleted_at is null
+      order by person.id
       limit 50
     `.execute(databaseFromSession(command.transaction));
+    const drawable = command.avatars
+      ? await this.images?.drawable({
+        fileIds: result.rows.flatMap((row) => row.avatar_file_id ?? []),
+        transaction: command.transaction,
+        workspaceId: command.workspaceId,
+      })
+      : undefined;
     return result.rows.map((row) => ({
       archived: row.archived_at !== null,
+      ...(command.avatars
+        ? {
+          avatar: avatarDescriptor(
+            row.id,
+            pickDefined({
+              backgroundColor: row.avatar_color,
+              fileId: row.avatar_file_id && drawable?.has(row.avatar_file_id)
+                ? row.avatar_file_id
+                : undefined,
+            }),
+          ),
+        }
+        : {}),
       id: row.id,
       name: row.name,
     }));

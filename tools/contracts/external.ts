@@ -1,4 +1,6 @@
 /** Bearer-only projection of the executable contract, with whole schema closure. */
+import type { RouteDescriptor } from "../../packages/contracts/registry.ts";
+import { DOCUMENTED_ROUTES } from "../../packages/contracts/routes/mod.ts";
 import { buildOpenApiDocument } from "./document.ts";
 
 type ObjectValue = Record<string, unknown>;
@@ -8,9 +10,20 @@ function object(value: unknown): ObjectValue {
   return value as ObjectValue;
 }
 
+/** The route as a personal token meets it. */
+function asToldToTokens(route: RouteDescriptor): RouteDescriptor {
+  return route.forTokens
+    ? {
+      ...route,
+      description: route.forTokens.description,
+      responses: { ...route.responses, ...route.forTokens.responses },
+    }
+    : route;
+}
+
 /** Keep complete referenced components, including sibling properties/refinements. */
 export function buildExternalOpenApiDocument(
-  source = buildOpenApiDocument(),
+  source = buildOpenApiDocument(DOCUMENTED_ROUTES.map(asToldToTokens)),
 ): ObjectValue {
   const paths: Record<string, ObjectValue> = {};
   for (const [path, methods] of Object.entries(object(source.paths))) {

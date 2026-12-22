@@ -59,6 +59,10 @@ const configured = createConfiguredApiApp(
 );
 const api = apiSupport(configured.app, mail, sql);
 
+/** The deployment's participants, whose merges move no cadence here. */
+const participants = () =>
+  personMergeParticipants({ interactionRecorded: () => Promise.resolve() });
+
 /** The one reference that is a text key rather than a foreign key. */
 const TEXT_KEYS = ["crm.data_import_entities.target_key"];
 
@@ -122,9 +126,7 @@ async function peopleForeignKeys(): Promise<readonly string[]> {
 
 function handledReferences(): readonly string[] {
   return [
-    ...personMergeParticipants().flatMap((participant) =>
-      participant.references
-    ),
+    ...participants().flatMap((participant) => participant.references),
     ...new PostgresPersonMergeRepository().ownTables.references,
   ];
 }
@@ -240,7 +242,7 @@ async function activity(workspaceId: string): Promise<string> {
   const id = crypto.randomUUID();
   await sql`
     insert into crm.activities (id, workspace_id, summary, happened_at)
-    values (${id}, ${workspaceId}, 'Tea', now())
+    values (${id}, ${workspaceId}, 'Tea', '2026-05-01T12:00:00Z')
   `;
   return id;
 }
@@ -898,6 +900,52 @@ Deno.test("[PEOPLE-008] colliding rows keep the primary's and drop the duplicate
   assertEquals(audit?.discarded[3]?.intervalCount, 30);
 });
 
+Deno.test("[PEOPLE-008] a merged person is due again from the newest contact either one had, and never sooner than they were", async () => {
+  const owner = await register("cadence");
+  // One of the pair has a weekly cadence, the other was called on 10 June.
+  const merged = async (
+    name: string,
+    cadenceOf: "duplicate" | "primary",
+    contacted: string,
+    due: string,
+  ) => {
+    const primary = await addPerson(owner, name);
+    const duplicate = await addPerson(owner, name);
+    const [kept, called] = cadenceOf === "primary"
+      ? [primary, duplicate]
+      : [duplicate, primary];
+    await sql`
+      insert into crm.stay_in_touch_cadences (workspace_id, person_id,
+        interval_count, interval_unit, last_contacted_at, next_due_at)
+      values (${owner.workspaceId}, ${kept}, 1, 'week', ${contacted}, ${due})
+    `;
+    await sql`
+      insert into crm.calls (workspace_id, person_id, called_at)
+      values (${owner.workspaceId}, ${called}, '2026-06-10T09:30:00Z')
+    `;
+    const response = await merge(owner, primary, { duplicateId: duplicate });
+    assertEquals(response.status, 200, await response.clone().text());
+    const [cadence] = await sql<
+      { readonly contacted: string; readonly due: string }[]
+    >`
+      select
+        to_char(last_contacted_at at time zone 'UTC', 'YYYY-MM-DD') as contacted,
+        to_char(next_due_at at time zone 'UTC', 'YYYY-MM-DD') as due
+      from crm.stay_in_touch_cadences where person_id = ${primary}
+    `;
+    return [cadence?.contacted, cadence?.due];
+  };
+  assertEquals([
+    await merged("Edith Clarke", "primary", "2026-01-01", "2026-01-08"),
+    await merged("Ida Rhodes", "duplicate", "2026-01-01", "2026-01-08"),
+    await merged("Joan Clarke", "primary", "2026-08-01", "2026-08-08"),
+  ], [
+    ["2026-06-10", "2026-06-17"],
+    ["2026-06-10", "2026-06-17"],
+    ["2026-08-01", "2026-08-08"],
+  ]);
+});
+
 Deno.test("[PEOPLE-008] a merge keeps the duplicate's not-duplicate decisions on the primary", async () => {
   const owner = await register("dismissals");
   const workspaceId = owner.workspaceId;
@@ -1051,7 +1099,7 @@ Deno.test("[PEOPLE-008] a failing participant rolls the whole merge back", async
         discard: () => Promise.resolve({ status: "discarded" as const }),
       },
       logger: silentLogger(),
-      participants: [...personMergeParticipants(), failing],
+      participants: [...participants(), failing],
       publisher: personDateReminderPublisher(
         shared,
         composeWorkspaceBoundaries().reminderDelivery,

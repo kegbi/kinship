@@ -19,8 +19,17 @@ import type {
   PersonWorkspaceView,
   ProfileSettings,
   ResolvedMemberPreferences,
+  SettingsOverview,
   WorkspaceSettings,
 } from "./types.ts";
+
+export function getSettingsOverview(
+  workspaceId?: string,
+): Promise<ApiResult<SettingsOverview>> {
+  return request("/api/v1/settings/overview", {
+    headers: workspaceHeader(workspaceId),
+  });
+}
 
 export function getSettingsProfile(
   workspaceId?: string,

@@ -56,7 +56,7 @@
  * | `life_events.person_id`                          | journal       | relink                                                                     |
  * | `tasks.person_id`                                | planning      | relink                                                                     |
  * | `reminders.person_id`                            | planning      | relink (occurrences follow their reminder)                                 |
- * | `stay_in_touch_cadences.person_id`               | planning      | keep the primary's interval; a later last contact moves its due date       |
+ * | `stay_in_touch_cadences.person_id`               | planning      | keep the primary's interval; the newest contact of the two moves its date  |
  * | `relationships.from_person_id`                   | relationships | drop edges between the pair; drop one the primary has; else relink         |
  * | `relationships.to_person_id`                     | relationships | as `from_person_id`                                                        |
  * | `gifts.person_id`                                | gifts         | relink                                                                     |

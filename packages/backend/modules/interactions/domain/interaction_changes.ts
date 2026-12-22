@@ -24,6 +24,7 @@ import {
 import {
   canonicalEmotionIds,
   canonicalMessages,
+  conversationContactAt,
   type MessageValue,
   type StoredCommunication,
 } from "./communication_rules.ts";
@@ -356,8 +357,9 @@ export function participantsOf(stored: StoredRecord): readonly string[] {
 }
 
 /**
- * When the record happened once the change is applied: what a stay-in-touch
- * cadence is told about. A note has no occurrence and advances no cadence.
+ * When the record was contact once the change is applied: what a stay-in-touch
+ * cadence is told about. A conversation counts from its newest message. A note
+ * has no occurrence and advances no cadence.
  */
 export function occurrenceOf(
   stored: StoredRecord,
@@ -370,10 +372,29 @@ export function occurrenceOf(
       return change.kind === "call" && change.calledAt
         ? change.calledAt.toISOString()
         : stored.calledAt;
+    case "conversation": {
+      const edit = change.kind === "conversation" ? change : undefined;
+      return conversationContactAt({
+        happenedAt: edit?.happenedAt?.toISOString() ?? stored.happenedAt,
+        messages: edit?.messages ?? stored.messages,
+      });
+    }
     default:
-      return (change.kind === "activity" || change.kind === "conversation") &&
-          change.happenedAt
+      return change.kind === "activity" && change.happenedAt
         ? change.happenedAt.toISOString()
         : stored.happenedAt;
   }
+}
+
+/**
+ * Whether the change moved the contact a cadence counts from: it now happened
+ * at another time, or the people who took part were chosen again.
+ */
+export function movesContact(
+  stored: StoredRecord,
+  change: CheckedChange,
+): boolean {
+  return "participantIds" in change ||
+    occurrenceOf(stored, change) !==
+      occurrenceOf(stored, { kind: change.kind } as CheckedChange);
 }

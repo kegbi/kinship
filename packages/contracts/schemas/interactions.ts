@@ -158,8 +158,11 @@ const conversationMessageInput = z.strictObject({
 });
 
 export const conversationInteractionInput = z.strictObject({
-  channelTypeId: z.uuid(),
-  contactMethodId: z.uuid().optional(),
+  channelTypeId: z.uuid().optional(),
+  contactMethodId: z.uuid().optional().meta({
+    description:
+      "One of the person's contact methods on the channel channelTypeId names; it needs one.",
+  }),
   happenedAt: z.iso.datetime({ offset: true }),
   kind: z.literal("conversation"),
   messages: z.array(conversationMessageInput).max(50).optional(),
@@ -218,6 +221,13 @@ export const todayFavoriteNotes = z.strictObject({
   status: z.literal("ready"),
 }).meta({ id: "TodayFavoriteNotes" });
 
+/** The recent-activity region as a browser session reads it. */
+export const todayRecentInteractions = z.strictObject({
+  items: z.array(interaction).max(20),
+  status: z.literal("ready"),
+}).meta({ id: "TodayRecentInteractions" });
+
+/** The same region as a personal token reads it, without communications. */
 export const todayRecentActivity = z.strictObject({
   items: z.array(activityOrNoteInteraction).max(20),
   status: z.literal("ready"),

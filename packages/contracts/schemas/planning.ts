@@ -13,6 +13,7 @@
  */
 
 import { z } from "zod";
+import { dateKind, dateYears, personAvatar } from "./people.ts";
 import { oneOf } from "./shared.ts";
 
 export const cadenceCreateInput = z.strictObject({
@@ -32,9 +33,13 @@ export const reminderActiveInput = z.strictObject({
   active: z.boolean(),
 });
 
+/**
+ * A person's cadence, as stored. An import keeps an interval longer than
+ * `CadenceCreateInput` lets a member ask for, so no answer bounds the count.
+ */
 export const stayInTouchCadence = z.strictObject({
   id: z.uuid(),
-  intervalCount: z.number().int().min(1).max(100),
+  intervalCount: z.number().int().min(1),
   intervalUnit: z.enum(["day", "week", "month", "year"]),
   isActive: z.boolean(),
   lastContactedAt: z.iso.datetime({ offset: true }).optional(),
@@ -72,6 +77,9 @@ export const reminderOccurrence = z.strictObject({
 export const reminder = z.strictObject({
   anchorOn: z.iso.date(),
   createdAt: z.iso.datetime({ offset: true }),
+  follows: z.enum(["important-date", "life-event", "task"]).optional().describe(
+    "What the reminder was made from. Such a reminder is changed or removed by changing what it follows, so editing or deleting it is refused (reminder_managed_by_source). Absent for a reminder a member set on a person.",
+  ),
   id: z.uuid(),
   isActive: z.boolean(),
   nextOccurrence: reminderOccurrence.optional(),
@@ -163,6 +171,7 @@ export const reminderOccurrenceAcknowledged = z.strictObject({
 
 export const taskPerson = z.strictObject({
   archived: z.boolean(),
+  avatar: personAvatar.optional(),
   id: z.uuid(),
   name: z.string(),
   unavailable: z.boolean().optional(),
@@ -233,6 +242,7 @@ export const taskReady = z.strictObject({
 
 export const todayAttentionPerson = z.strictObject({
   archived: z.boolean(),
+  avatar: personAvatar.optional(),
   id: z.uuid(),
   name: z.string(),
   unavailable: z.boolean().optional(),
@@ -249,6 +259,8 @@ export const todayCadenceAttentionItem = z.strictObject({
   id: z.uuid(),
   kind: z.literal("cadence"),
   person: todayAttentionPerson,
+  intervalCount: z.number().int().min(1),
+  intervalUnit: z.enum(["day", "week", "month", "year"]),
   lastContactedAt: z.iso.datetime({ offset: true }).optional(),
   title: z.string(),
 }).meta({ id: "TodayCadenceAttentionItem" });
@@ -258,8 +270,10 @@ export const todayImportantDateAttentionItem = z.strictObject({
   id: z.uuid(),
   kind: z.literal("important-date"),
   person: todayAttentionPerson.optional(),
+  dateKind,
   occursOn: z.iso.date(),
   title: z.string(),
+  years: dateYears.optional(),
 }).meta({ id: "TodayImportantDateAttentionItem" });
 
 export const todayLifeEventAttentionItem = z.strictObject({

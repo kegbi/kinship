@@ -6,7 +6,11 @@
  * `people.test-helper.ts`.
  */
 
-import { assertCrossWorkspaceRefused } from "../support/database.ts";
+import {
+  assertCrossWorkspaceRefused,
+  holdRows,
+  waitingBehind,
+} from "../support/database.ts";
 import {
   createPeopleManagement,
   type PeopleActor,
@@ -26,11 +30,12 @@ import { PostgresRelationshipPersonBoundary } from "../../packages/backend/modul
 import { PostgresAuditEventRecorder } from "../../packages/backend/modules/governance/adapters/postgres/audit_event_recorder.ts";
 import { PostgresRelationshipWorkspaceBoundary } from "../../packages/backend/modules/workspaces/adapters/postgres/relationship_workspace_boundary.ts";
 import { PostgresRelationshipRepository } from "../../packages/backend/modules/relationships/adapters/postgres/relationship_repository.ts";
-import { assert } from "../../packages/backend/testing/assert.ts";
+import { assert, assertEquals } from "../../packages/backend/testing/assert.ts";
 import {
   actors,
   configured,
   createPerson,
+  databaseUrl,
   type Fixture,
   peopleConnection,
   raceSql,
@@ -625,9 +630,9 @@ Deno.test({
       `relationship-backfill-hidden-${crypto.randomUUID()}@example.test`,
       "Existing hidden relationship workspace",
     );
-    const failing = await register(
-      `relationship-backfill-failing-${crypto.randomUUID()}@example.test`,
-      "Existing invalid relationship workspace",
+    const twice = await register(
+      `relationship-backfill-twice-${crypto.randomUUID()}@example.test`,
+      "Existing workspace with one default twice",
     );
     const history = await register(
       `relationship-backfill-history-${crypto.randomUUID()}@example.test`,
@@ -637,7 +642,7 @@ Deno.test({
       delete from crm.relationship_types
       where workspace_id in (
         ${empty.workspaceId}::uuid, ${partial.workspaceId}::uuid,
-        ${hidden.workspaceId}::uuid, ${failing.workspaceId}::uuid
+        ${hidden.workspaceId}::uuid, ${twice.workspaceId}::uuid
       )
     `;
     const partialDefault = DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.types[7]!;
@@ -666,9 +671,9 @@ Deno.test({
         workspace_id, forward_label, reverse_label, is_system, can_delete,
         is_archived, sort_order
       ) values
-        (${failing.workspaceId}::uuid, ${duplicate.forwardLabel},
+        (${twice.workspaceId}::uuid, ${duplicate.forwardLabel},
           ${duplicate.reverseLabel}, true, false, false, ${duplicate.sortOrder}),
-        (${failing.workspaceId}::uuid, ${duplicate.forwardLabel},
+        (${twice.workspaceId}::uuid, ${duplicate.forwardLabel},
           ${duplicate.reverseLabel}, true, false, false, ${duplicate.sortOrder})
     `;
     const typeAccess = (fixture: Fixture) =>
@@ -850,20 +855,320 @@ Deno.test({
         hiddenCount[0]?.count === 0,
       "hidden relationships module backfilled or disclosed defaults",
     );
-    const failingResponse = await typeAccess(failing);
-    const failureCounts = await sql<{
+    const twiceResponse = await typeAccess(twice);
+    const [twiceCounts] = await sql<{
       readonly count: number;
       readonly distinct_labels: number;
     }[]>`
       select count(*)::int count,
         count(distinct (forward_label, reverse_label))::int distinct_labels
       from crm.relationship_types
-      where workspace_id = ${failing.workspaceId}::uuid
+      where workspace_id = ${twice.workspaceId}::uuid
     `;
-    assert(
-      failingResponse.status === 503 && failureCounts[0]?.count === 2 &&
-        failureCounts[0]?.distinct_labels === 1,
-      "failed default postcondition left partial backfill rows",
+    assertEquals(twiceResponse.status, 200);
+    assertEquals(twiceCounts, {
+      count: DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.types.length + 1,
+      distinct_labels: DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.types.length,
+    }, "a default held twice is held, and only the others are added");
+  },
+});
+
+interface StoredType {
+  readonly archived: boolean;
+  readonly forward: string;
+  readonly id: string;
+  readonly reverse: string;
+}
+
+/** Puts a workspace's default types back to the keys the first version had. */
+async function restoreRelationshipKeys(workspaceId: string): Promise<void> {
+  for (const type of DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.types) {
+    await sql`
+      update crm.relationship_types
+      set forward_label = ${type.forwardKey}, reverse_label = ${type.reverseKey}
+      where workspace_id = ${workspaceId}::uuid and is_system
+        and forward_label = ${type.forwardLabel}
+        and reverse_label = ${type.reverseLabel}
+    `;
+  }
+}
+
+async function storedTypes(
+  workspaceId: string,
+): Promise<readonly StoredType[]> {
+  return await sql<StoredType[]>`
+    select id::text, forward_label as forward, reverse_label as reverse,
+      is_archived as archived
+    from crm.relationship_types where workspace_id = ${workspaceId}::uuid
+    order by sort_order, id
+  `;
+}
+
+Deno.test({
+  name:
+    "RELATIONSHIP-001 PostgreSQL relabels an existing workspace's default types in place, once, and never one it renamed",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const fixture = await register(
+      `relationship-relabel-${crypto.randomUUID()}@example.test`,
+      "Keyed relationship workspace",
+    );
+    const request = (path: string, method = "GET", body?: unknown) =>
+      configured.app.request(`http://localhost/api/v1${path}`, {
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        headers: {
+          "content-type": "application/json",
+          cookie: fixture.cookie,
+          origin: "http://localhost",
+          "X-Workspace-Id": fixture.workspaceId,
+        },
+        method,
+      });
+    await restoreRelationshipKeys(fixture.workspaceId);
+    const before = await storedTypes(fixture.workspaceId);
+    const keyed = (forward: string) => {
+      const type = before.find((candidate) => candidate.forward === forward);
+      assert(type, `the workspace holds ${forward}`);
+      return type.id;
+    };
+    const [bestFriend, ex, mentor, uncle] = [
+      keyed("bestfriend"),
+      keyed("ex"),
+      keyed("mentor"),
+      keyed("uncle"),
+    ];
+    // What the workspace did itself: a new name, a new place, and an archive.
+    await sql`update crm.relationship_types
+      set forward_label = 'coach', reverse_label = 'player'
+      where id = ${mentor}::uuid`;
+    await sql`update crm.relationship_types set sort_order = 500
+      where id = ${uncle}::uuid`;
+    await sql`update crm.relationship_types set is_archived = true
+      where id = ${ex}::uuid`;
+
+    const first = await Promise.all([
+      request("/relationship-types"),
+      request("/relationship-types"),
+    ]);
+    assertEquals(first.map((response) => response.status), [200, 200]);
+    const after = await storedTypes(fixture.workspaceId);
+    const byId = new Map(after.map((type) => [type.id, type]));
+    assertEquals(byId.get(bestFriend)?.forward, "best friend");
+    assertEquals(byId.get(uncle)?.reverse, "niece or nephew");
+    assertEquals(byId.get(mentor)?.forward, "coach");
+    assertEquals(byId.get(ex), {
+      id: ex,
+      forward: "ex-partner",
+      reverse: "ex-partner",
+      archived: true,
+    });
+    for (const type of DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.types) {
+      assertEquals(
+        after.filter((stored) =>
+          stored.forward === type.forwardLabel &&
+          stored.reverse === type.reverseLabel
+        ).length,
+        1,
+        `${type.forwardLabel} is there once`,
+      );
+    }
+
+    // Once relabelled, a key is a name like any other and stays as given.
+    const listed = await (await request(
+      "/settings/personalization/relationship-types",
+    )).json() as {
+      readonly entries: readonly {
+        readonly id: string;
+        readonly updatedAt: string;
+      }[];
+    };
+    const revision = listed.entries.find((entry) => entry.id === bestFriend)
+      ?.updatedAt;
+    assertEquals(
+      (await request(
+        `/settings/personalization/relationship-types/${bestFriend}`,
+        "PATCH",
+        {
+          expectedUpdatedAt: revision,
+          forwardLabel: "bestfriend",
+          reverseLabel: "bestfriend",
+        },
+      )).status,
+      200,
+    );
+    assertEquals((await request("/relationship-types")).status, 200);
+    assertEquals(
+      (await storedTypes(fixture.workspaceId))
+        .find((type) => type.id === bestFriend)?.forward,
+      "bestfriend",
+    );
+  },
+});
+
+const readTypes = (fixture: Fixture): Promise<Response> =>
+  Promise.resolve(configured.app.request(
+    "http://localhost/api/v1/relationship-types",
+    {
+      headers: {
+        cookie: fixture.cookie,
+        "X-Workspace-Id": fixture.workspaceId,
+      },
+    },
+  ));
+
+Deno.test({
+  name:
+    "RELATIONSHIP-001 PostgreSQL takes a type that reads like a default for that default, whoever made it and in any capitals",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const fixture = await register(
+      `relationship-twins-${crypto.randomUUID()}@example.test`,
+      "Readable before the upgrade",
+    );
+    await restoreRelationshipKeys(fixture.workspaceId);
+    // One default was renamed and then added back; one type is a member's own.
+    await sql`
+      insert into crm.relationship_types (
+        workspace_id, forward_label, reverse_label, is_system, can_delete,
+        sort_order
+      ) values
+        (${fixture.workspaceId}::uuid, 'Best friend', 'Best friend', true,
+          false, 20),
+        (${fixture.workspaceId}::uuid, 'In love with', 'loved by', false, true,
+          27)
+    `;
+    const before = await storedTypes(fixture.workspaceId);
+    for (const read of ["first", "second"]) {
+      assertEquals((await readTypes(fixture)).status, 200, `the ${read} read`);
+      const words = (await storedTypes(fixture.workspaceId)).map((type) =>
+        `${type.forward}/${type.reverse}`.toLowerCase()
+      );
+      assertEquals(words.length, before.length, `added by the ${read} read`);
+      assertEquals(
+        words.filter((pair, index) => words.indexOf(pair) !== index),
+        [],
+        `there twice after the ${read} read`,
+      );
+    }
+  },
+});
+
+Deno.test({
+  name:
+    "RELATIONSHIP-001 PostgreSQL relabels a type an import brought, unless another already reads so, and never one made by hand",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const fixture = await register(
+      `relationship-imported-${crypto.randomUUID()}@example.test`,
+      "Imported before the upgrade",
+    );
+    await restoreRelationshipKeys(fixture.workspaceId);
+    const [group] = await sql<{ readonly id: string }[]>`
+      insert into crm.relationship_type_groups (workspace_id, name)
+      values (${fixture.workspaceId}::uuid, 'love') returning id::text
+    `;
+    const add = async (
+      [forward, reverse]: readonly [string, string],
+      canDelete: boolean,
+      groupId: string | null = null,
+    ) => {
+      const [type] = await sql<{ readonly id: string }[]>`
+        insert into crm.relationship_types (
+          workspace_id, group_id, forward_label, reverse_label, can_delete
+        ) values (${fixture.workspaceId}::uuid, ${groupId}::uuid, ${forward},
+          ${reverse}, ${canDelete}) returning id::text
+      `;
+      return type!.id;
+    };
+    // An import keeps the source's group, or none, and whether it was stock.
+    const imported = await add(["bestfriend", "bestfriend"], false, group!.id);
+    const ungrouped = await add(["uncle", "nephew"], false);
+    const besideReadable = await add(["date", "date"], false, group!.id);
+    await add(["Dating", "dating"], true);
+    const byHand = await add(["ex", "ex"], true);
+
+    assertEquals((await readTypes(fixture)).status, 200);
+    const labels = new Map(
+      (await storedTypes(fixture.workspaceId)).map((type) => [
+        type.id,
+        type.forward,
+      ]),
+    );
+    assertEquals(
+      [imported, ungrouped, besideReadable, byHand].map((id) => labels.get(id)),
+      ["best friend", "aunt or uncle", "date", "ex"],
+    );
+  },
+});
+
+Deno.test({
+  name:
+    "RELATIONSHIP-001 PostgreSQL keeps a rename that commits while the first read relabels",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const fixture = await register(
+      `relationship-rename-race-${crypto.randomUUID()}@example.test`,
+      "Renamed during the upgrade",
+    );
+    await restoreRelationshipKeys(fixture.workspaceId);
+    const renamed = (await storedTypes(fixture.workspaceId)).find((type) =>
+      type.forward === "bestfriend"
+    )!.id;
+    const rename = await holdRows(databaseUrl, (transaction) =>
+      transaction`
+        update crm.relationship_types
+        set forward_label = 'soulmate', reverse_label = 'soulmate'
+        where id = ${renamed}::uuid
+      `);
+    try {
+      const read = readTypes(fixture);
+      await waitingBehind(sql, rename.pid);
+      await rename.release();
+      assertEquals((await read).status, 200);
+    } finally {
+      await rename.release();
+    }
+    assertEquals(
+      (await storedTypes(fixture.workspaceId)).find((type) =>
+        type.id === renamed
+      )?.forward,
+      "soulmate",
+    );
+  },
+});
+
+Deno.test({
+  name:
+    "WORKSPACE-001 PostgreSQL shows readable relationship labels on the settings page before anything else reads them",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const fixture = await register(
+      `relationship-relabel-settings-${crypto.randomUUID()}@example.test`,
+      "Keyed settings workspace",
+    );
+    await restoreRelationshipKeys(fixture.workspaceId);
+    const response = await configured.app.request(
+      "http://localhost/api/v1/settings/personalization/relationship-types",
+      {
+        headers: {
+          cookie: fixture.cookie,
+          "X-Workspace-Id": fixture.workspaceId,
+        },
+      },
+    );
+    const body = await response.json() as {
+      readonly entries: readonly { readonly forwardLabel: string }[];
+    };
+    assertEquals(
+      body.entries.map((entry) => entry.forwardLabel),
+      DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.types.map((type) =>
+        type.forwardLabel
+      ),
     );
   },
 });

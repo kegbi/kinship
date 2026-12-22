@@ -605,6 +605,28 @@ Deno.test("[MCP-D1] a call edit re-advances the cadence when its time moves", as
   );
 });
 
+Deno.test("a conversation edit re-advances the cadence when a newer message is added", async () => {
+  const subject = harness();
+  const result = await subject.changes.changeInteraction(
+    actor,
+    conversationId,
+    {
+      expectedUpdatedAt: revision,
+      kind: "conversation",
+      messages: [{
+        content: "See you",
+        direction: "inbound",
+        writtenAt: "2026-08-17T08:00:00Z",
+      }],
+    },
+  );
+  assertEquals(result.status, "saved");
+  assertEquals(subject.published, [{
+    happenedAt: "2026-08-17T08:00:00.000Z",
+    personIds: [ada],
+  }]);
+});
+
 Deno.test("[MCP-D1] a conversation edit keeps its contact method on its channel and replaces its messages", async () => {
   const subject = harness();
   const result = await subject.changes.changeInteraction(
@@ -694,6 +716,41 @@ Deno.test("[MCP-D1] a conversation edit keeps its contact method on its channel 
     "saved",
     "a channel the stored contact method belongs to is accepted",
   );
+});
+
+Deno.test("a contact method asks for the conversation's channel, as it does on a new one", async () => {
+  const subject = harness();
+  subject.records.set(conversationId, {
+    createdAt: revision,
+    happenedAt: "2026-08-16T18:15:00.000Z",
+    id: conversationId,
+    kind: "conversation",
+    messages: [],
+    personId: ada,
+    updatedAt: revision,
+  });
+  const change = {
+    contactMethodId,
+    expectedUpdatedAt: revision,
+    kind: "conversation" as const,
+  };
+  const refused = await subject.changes.changeInteraction(
+    actor,
+    conversationId,
+    change,
+  );
+  assert(
+    refused.status === "validation-error" &&
+      Object.keys(refused.errors).join() === "channelTypeId",
+    `the channel is what is missing: ${JSON.stringify(refused)}`,
+  );
+  assertEquals(subject.saved, [], "nothing was written");
+  const together = await subject.changes.changeInteraction(
+    actor,
+    conversationId,
+    { ...change, channelTypeId },
+  );
+  assertEquals(together.status, "saved");
 });
 
 Deno.test("[MCP-D1] a removal deletes at the expected revision and audits without content", async () => {

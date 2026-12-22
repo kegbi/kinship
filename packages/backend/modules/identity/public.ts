@@ -59,6 +59,8 @@ export type {
   InvitationIdentityFacade,
 } from "./ports/invitation_identity.ts";
 export type {
+  IdentityAccountOverview,
+  IdentityAccountOverviewFacade,
   IdentityAccountSettingsFacade,
   IdentityProfile,
   IdentitySessionSummary,

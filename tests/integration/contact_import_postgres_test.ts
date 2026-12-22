@@ -4,7 +4,11 @@ import {
 } from "../../apps/api/composition.ts";
 import { browserSecurityPolicy } from "../../apps/api/security_config.ts";
 import { assert, assertEquals } from "../../packages/backend/testing/assert.ts";
-import { openSql, requireDatabaseUrl } from "../support/database.ts";
+import {
+  clearStartingLists,
+  openSql,
+  requireDatabaseUrl,
+} from "../support/database.ts";
 import { apiSupport, type SignedInFixture } from "../support/api.ts";
 
 const databaseUrl = requireDatabaseUrl();
@@ -70,10 +74,11 @@ async function importVCard(fixture: SignedInFixture, text: string) {
 }
 
 /**
- * The Email and Phone types, made as a member makes them: through
+ * The Email and Phone types alone, made as a member makes them: through
  * Personalization, the Phone one created as custom and then given its kind.
  */
 async function contactTypes(fixture: SignedInFixture) {
+  await clearStartingLists(sql, fixture.workspaceId);
   const path = "/api/v1/settings/personalization/contact-method-types";
   const email = await post(fixture, path, {
     contactKind: "email",
@@ -519,6 +524,7 @@ Deno.test("[IMPORT-002] contact imports are tenant-safe, admin-only, and bounded
 
 Deno.test("[IMPORT-002] a custom type named for a kind stands in for it, and the dry run says so", async () => {
   const primary = await register("contacts-named-type");
+  await clearStartingLists(sql, primary.workspaceId);
   await sql`insert into crm.contact_method_types (workspace_id, name, kind)
     values (${primary.workspaceId}::uuid, 'website', 'custom'),
       (${primary.workspaceId}::uuid, 'Phone', 'custom')`;

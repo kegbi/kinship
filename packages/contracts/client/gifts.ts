@@ -14,10 +14,12 @@ import type {
   DebtSettlementList,
   DebtStatus,
   DebtStatusInput,
+  DebtUpdateInput,
   Gift,
   GiftCreateInput,
   GiftDebtList,
   GiftStatus,
+  GiftUpdateInput,
   PageInput,
   RecurringDebt,
   RecurringDebtCreateInput,
@@ -69,6 +71,47 @@ export function createGift(
   });
 }
 
+/** Changes what a gift says; its state moves with `changeGiftStatus`. */
+export function changeGift(
+  personId: string,
+  giftId: string,
+  input: GiftUpdateInput,
+  workspaceId?: string,
+): Promise<
+  ApiResult<{ readonly gift: Gift; readonly status: "saved" | "unchanged" }>
+> {
+  return request(
+    `/api/v1/people/${encodeURIComponent(personId)}/gifts/${
+      encodeURIComponent(giftId)
+    }`,
+    {
+      method: "PATCH",
+      headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function deleteGift(
+  personId: string,
+  giftId: string,
+  expectedUpdatedAt: string,
+  workspaceId?: string,
+): Promise<
+  ApiResult<{ readonly giftId: string; readonly status: "deleted" }>
+> {
+  return request(
+    `/api/v1/people/${encodeURIComponent(personId)}/gifts/${
+      encodeURIComponent(giftId)
+    }`,
+    {
+      method: "DELETE",
+      headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
+      body: JSON.stringify({ expectedUpdatedAt }),
+    },
+  );
+}
+
 export function changeGiftStatus(
   personId: string,
   giftId: string,
@@ -99,6 +142,27 @@ export function createDebt(
     headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
     body: JSON.stringify(input),
   });
+}
+
+/** Changes what a debt says; it is settled with `changeDebtStatus`. */
+export function changeDebt(
+  personId: string,
+  debtId: string,
+  input: DebtUpdateInput,
+  workspaceId?: string,
+): Promise<
+  ApiResult<{ readonly debt: Debt; readonly status: "saved" | "unchanged" }>
+> {
+  return request(
+    `/api/v1/people/${encodeURIComponent(personId)}/debts/${
+      encodeURIComponent(debtId)
+    }`,
+    {
+      method: "PATCH",
+      headers: workspaceId ? { "X-Workspace-Id": workspaceId } : undefined,
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export function changeDebtStatus(

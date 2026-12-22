@@ -42,8 +42,10 @@ export const PEOPLE_TOOLS: readonly AgentTool[] = [
     name: "list_people",
     title: "List people",
     description:
-      "Searches and pages through the people in the token's workspace and returns each one's id, names, star, lifecycle, and up to five tags. Call it first to find a person's id: search matches names; tag filters by a tag id from list_tags; starred and starredFirst use the workspace star; archived people need lifecycle \"archived\". Returns at most limit people (default 20, at most 50) and a nextCursor to pass back with the same filters for the next page. It reads the directory only, not profiles.",
+      "Searches and pages through the people in the token's workspace and returns each one's id, names, star, lifecycle, and up to five tags. Call it first to find a person's id: search matches names; tag filters by a tag id from list_tags; starred and starredFirst use the workspace star; archived people need lifecycle \"archived\". Returns at most limit people (default 20, at most 50) and a nextCursor to pass back with the same filters for the next page; the first page also says total, how many people match. It reads the directory only, not profiles.",
     route: listPeople,
+    // Who is due for contact is refused to every personal token.
+    omit: ["reachOut"],
   }),
   defineTool({
     name: "list_tags",

@@ -276,7 +276,7 @@ and the history; do not add either here.
       the dates, and the reminders, while most islands' own reads skip a section
       the summary counted empty (FEQ-04,
       `apps/web/src/features/person/section-mounts.ts:79–91`).
-      `RAIL_STATEMENT_BUDGET` = 83
+      `RAIL_STATEMENT_BUDGET` = 91
       (`tests/integration/people_profile_postgres_test.ts:929–943`) is measured
       for a filled rail; a blank person's open sends the same section reads in
       one request, and its count is not measured. Third, the page now waits for

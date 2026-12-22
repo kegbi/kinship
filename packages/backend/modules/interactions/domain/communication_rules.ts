@@ -72,7 +72,7 @@ export type RecordCommunicationInput =
     readonly requestId: string;
   }
   | {
-    readonly channelTypeId: string;
+    readonly channelTypeId?: string;
     readonly contactMethodId?: string;
     readonly happenedAt: string;
     readonly kind: "conversation";
@@ -153,6 +153,21 @@ export function orderMessages<T extends CommunicationMessage>(
 ): readonly T[] {
   return [...messages].sort((left, right) =>
     compareMessageValues(left, right) || left.id.localeCompare(right.id)
+  );
+}
+
+/**
+ * When there was last contact in a conversation: its newest message, or its
+ * own time when no message is later. Both are canonical UTC instants, so their
+ * text order is their time order.
+ */
+export function conversationContactAt(conversation: {
+  readonly happenedAt: string;
+  readonly messages: readonly { readonly writtenAt: string }[];
+}): string {
+  return conversation.messages.reduce(
+    (newest, { writtenAt }) => writtenAt > newest ? writtenAt : newest,
+    conversation.happenedAt,
   );
 }
 
@@ -263,7 +278,8 @@ export function matchesStored(
   }
   const messages = canonicalMessages(input.messages ?? []);
   const storedMessages = canonicalMessages(stored.messages);
-  return stored.channelTypeId === canonicalUuid(input.channelTypeId) &&
+  return stored.channelTypeId ===
+      (input.channelTypeId ? canonicalUuid(input.channelTypeId) : undefined) &&
     stored.contactMethodId ===
       (input.contactMethodId
         ? canonicalUuid(input.contactMethodId)
@@ -278,6 +294,10 @@ export function matchesStored(
         message.writtenAt === expected.writtenAt;
     });
 }
+
+/** Why a contact method is refused on a conversation that has no channel. */
+export const CONTACT_METHOD_NEEDS_CHANNEL =
+  "Choose the channel this contact method is on.";
 
 /**
  * The fields a request must get right before anything is read or written.
@@ -311,8 +331,10 @@ export function validateCommunication(
       errors.emotionIds = "Choose at most 20 active emotions.";
     }
   } else {
-    if (!isUuid(input.channelTypeId)) {
+    if (input.channelTypeId && !isUuid(input.channelTypeId)) {
       errors.channelTypeId = "Choose an active channel.";
+    } else if (input.contactMethodId && !input.channelTypeId) {
+      errors.channelTypeId = CONTACT_METHOD_NEEDS_CHANNEL;
     }
     if (input.contactMethodId && !isUuid(input.contactMethodId)) {
       errors.contactMethodId = "Choose a contact method for this person.";

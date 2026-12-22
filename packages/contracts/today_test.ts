@@ -22,6 +22,14 @@ const PERSON = {
   id: "11111111-1111-4111-8111-111111111111",
   name: "Ada",
 };
+/** The same person as the lists that draw their portrait send them. */
+const DRAWN = {
+  ...PERSON,
+  avatar: {
+    color: "#2f56b0",
+    imageUrl: `/api/v1/people/${PERSON.id}/files/${PERSON.id}/content`,
+  },
+};
 const INSTANT = "2026-01-01T09:00:00Z";
 
 const REMINDERS = {
@@ -43,6 +51,23 @@ const ATTENTION_ITEM = {
   id: PERSON.id,
   kind: "task",
   title: "Write back",
+};
+
+const CADENCE_ITEM = {
+  ...ATTENTION_ITEM,
+  intervalCount: 2,
+  intervalUnit: "week",
+  kind: "cadence",
+  lastContactedAt: INSTANT,
+  person: DRAWN,
+};
+
+const DATE_ITEM = {
+  ...ATTENTION_ITEM,
+  dateKind: "birthday",
+  kind: "important-date",
+  occursOn: "2026-01-02",
+  years: 40,
 };
 
 const ATTENTION = {
@@ -107,21 +132,19 @@ Deno.test("[GAP-022] the Today guards accept the responses the API sends", () =>
   assert(
     parseTodayAttention({
       ...ATTENTION,
-      upcoming: [{
-        ...ATTENTION_ITEM,
-        kind: "cadence",
-        lastContactedAt: INSTANT,
-        person: PERSON,
-      }],
+      upcoming: [CADENCE_ITEM],
     }).upcoming.length === 1,
-    "a cadence item carries the person it is about",
+    "a cadence item carries its interval and the person it is about",
   );
-  for (const kind of ["important-date", "life-event"]) {
+  for (
+    const event of [
+      DATE_ITEM,
+      { ...ATTENTION_ITEM, kind: "life-event", occursOn: "2026-01-02" },
+    ]
+  ) {
     assert(
-      parseTodayAttention({
-        ...ATTENTION,
-        upcoming: [{ ...ATTENTION_ITEM, kind, occursOn: "2026-01-02" }],
-      }).upcoming.length === 1,
+      parseTodayAttention({ ...ATTENTION, upcoming: [event] }).upcoming
+        .length === 1,
       "calendar events have no invented delivery status",
     );
     assertThrows(
@@ -129,9 +152,7 @@ Deno.test("[GAP-022] the Today guards accept the responses the API sends", () =>
         parseTodayAttention({
           ...ATTENTION,
           upcoming: [{
-            ...ATTENTION_ITEM,
-            kind,
-            occursOn: "2026-01-02",
+            ...event,
             channel: "in_app",
             reminderStatus: "pending",
           }],
@@ -140,8 +161,8 @@ Deno.test("[GAP-022] the Today guards accept the responses the API sends", () =>
     );
   }
   assert(
-    parseTodayRecentPeople({ people: [PERSON], status: "ready" }).people
-      .length === 1,
+    parseTodayRecentPeople({ people: [PERSON, DRAWN], status: "ready" }).people
+      .length === 2,
     "a well-formed recent-people feed passes",
   );
 });
@@ -252,6 +273,24 @@ Deno.test("[GAP-022] the Today guards refuse a response that drifted", () => {
           kind: "reminder",
           occursOn: "2026-01-02",
           reminderStatus: "failed",
+        }],
+      }],
+      ["a cadence with no interval", {
+        ...ATTENTION,
+        upcoming: [{ ...CADENCE_ITEM, intervalUnit: undefined }],
+      }],
+      ["a date that does not say of what kind", {
+        ...ATTENTION,
+        upcoming: [{ ...DATE_ITEM, dateKind: undefined }],
+      }],
+      ["a portrait from anywhere but the person's files", {
+        ...ATTENTION,
+        upcoming: [{
+          ...CADENCE_ITEM,
+          person: {
+            ...PERSON,
+            avatar: { ...DRAWN.avatar, imageUrl: "https://example.test/a.png" },
+          },
         }],
       }],
       ["a channel on a task", {

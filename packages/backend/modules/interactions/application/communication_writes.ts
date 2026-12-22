@@ -19,6 +19,7 @@ import { boundedText } from "../../../shared-kernel/validation.ts";
 import {
   canonicalEmotionIds,
   type CommunicationRecord,
+  conversationContactAt,
   deriveCommunicationId,
   derivedMessages,
   matchesStored,
@@ -95,11 +96,13 @@ export function createCommunicationWrites(
         const emotionIds = input.kind === "call"
           ? canonicalEmotionIds(input.emotionIds)
           : [];
+        const channelTypeId = input.kind === "conversation" &&
+            input.channelTypeId
+          ? canonicalUuid(input.channelTypeId)
+          : undefined;
         const context = await dependencies.workspace.inspectCommunication({
           ...canonical,
-          ...(input.kind === "conversation"
-            ? { channelTypeId: canonicalUuid(input.channelTypeId) }
-            : {}),
+          ...(channelTypeId ? { channelTypeId } : {}),
           emotionIds,
           kind: input.kind,
           lock: true,
@@ -135,8 +138,7 @@ export function createCommunicationWrites(
           });
           if (
             inspected.status !== "ready" ||
-            inspected.contactMethod.typeId !==
-              canonicalUuid(input.channelTypeId)
+            inspected.contactMethod.typeId !== channelTypeId
           ) return { status: "not-found" as const };
           contactMethod = {
             id: inspected.contactMethod.id,
@@ -160,7 +162,9 @@ export function createCommunicationWrites(
           })
           : await dependencies.repository.createConversation({
             ...canonical,
-            channelType: context.channelType!,
+            ...(context.channelType
+              ? { channelType: context.channelType }
+              : {}),
             ...(contactMethod ? { contactMethod } : {}),
             happenedAt: new Date(input.happenedAt),
             id,
@@ -196,7 +200,7 @@ export function createCommunicationWrites(
         await dependencies.publisher?.interactionRecorded({
           happenedAt: record.kind === "call"
             ? record.calledAt
-            : record.happenedAt,
+            : conversationContactAt(record),
           memberId: canonical.memberId,
           personIds: [record.person.id],
           transaction,

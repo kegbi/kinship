@@ -14,10 +14,11 @@
  *
  * Stay-in-touch cadences only ever move forward (planning keeps the latest
  * contact it heard of), so an edit that moves an activity, a call, or a
- * conversation, or changes who took part, tells planning again, exactly as a
- * create does, and planning ignores a time earlier than the one it holds. A
- * removal publishes nothing and pulls no cadence back. Nothing a cadence
- * stores points at the record, so neither leaves a dangling reference.
+ * conversation's newest message, or changes who took part, tells planning
+ * again, exactly as a create does, and planning ignores a time earlier than
+ * the one it holds. A removal publishes nothing and pulls no cadence back.
+ * Nothing a cadence stores points at the record, so neither leaves a dangling
+ * reference.
  *
  * A removal is permanent, so it leaves the record's request tombstone in the
  * same transaction (MCP-E3): the create that made it, re-sent with its
@@ -30,12 +31,16 @@ import type {
   Failure,
   ValidationFailure,
 } from "../../../shared-kernel/result.ts";
-import type { CommunicationRecord } from "../domain/communication_rules.ts";
+import {
+  type CommunicationRecord,
+  CONTACT_METHOD_NEEDS_CHANNEL,
+} from "../domain/communication_rules.ts";
 import {
   changedFields,
   type CheckedChange,
   type InteractionChangeInput,
   type InteractionKind,
+  movesContact,
   occurrenceOf,
   participantsOf,
   type StoredRecord,
@@ -185,28 +190,37 @@ async function peopleStand(
 }
 
 /**
- * The contact method a conversation keeps after the change must still be one
- * of its person's, on the channel the conversation keeps. It is checked only
- * when the change touches either, so a conversation whose contact method the
- * person later removed (the schema clears it) can still be edited.
+ * Why the contact method a conversation keeps after the change is refused. It
+ * must still be one of its person's, on the channel the conversation keeps,
+ * and a conversation without a channel has to name one with it, as a new
+ * conversation does. It is checked only when the change touches either, so a
+ * conversation whose contact method the person later removed (the schema
+ * clears it) can still be edited.
  */
-async function contactMethodStands(
+async function contactMethodRefusal(
   dependencies: InteractionChangeDependencies,
   actor: InteractionActor,
   stored: StoredRecord,
   change: CheckedChange,
   transaction: InteractionTransaction,
-): Promise<boolean> {
+): Promise<Failure<"not-found"> | ValidationFailure | undefined> {
   if (stored.kind !== "conversation" || change.kind !== "conversation") {
-    return true;
+    return undefined;
   }
   if (
     change.channelTypeId === undefined && change.contactMethodId === undefined
-  ) return true;
+  ) return undefined;
   const contactMethodId = change.contactMethodId === undefined
     ? stored.contactMethodId
     : change.contactMethodId ?? undefined;
-  if (!contactMethodId) return true;
+  if (!contactMethodId) return undefined;
+  const channelTypeId = change.channelTypeId ?? stored.channelTypeId;
+  if (!channelTypeId) {
+    return {
+      errors: { channelTypeId: CONTACT_METHOD_NEEDS_CHANNEL },
+      status: "validation-error",
+    };
+  }
   const inspected = await dependencies.people.inspectContactMethod({
     contactMethodId,
     personId: stored.personId,
@@ -214,8 +228,9 @@ async function contactMethodStands(
     workspaceId: actor.workspaceId,
   });
   return inspected.status === "ready" &&
-    inspected.contactMethod.typeId ===
-      (change.channelTypeId ?? stored.channelTypeId);
+      inspected.contactMethod.typeId === channelTypeId
+    ? undefined
+    : { status: "not-found" };
 }
 
 /** The stored record as a reader sees it, names resolved. */
@@ -301,15 +316,14 @@ export function createInteractionChanges(
         );
         if ("status" in people) return people;
         const { participants } = people;
-        if (
-          !await contactMethodStands(
-            dependencies,
-            canonical,
-            stored,
-            change,
-            transaction,
-          )
-        ) return { status: "not-found" };
+        const refusal = await contactMethodRefusal(
+          dependencies,
+          canonical,
+          stored,
+          change,
+          transaction,
+        );
+        if (refusal) return refusal;
         const occurredAt = dependencies.clock.now();
         const saved = await dependencies.repository.save({
           ...canonical,
@@ -343,10 +357,7 @@ export function createInteractionChanges(
           transaction,
         });
         const happenedAt = occurrenceOf(stored, change);
-        const moved = ["calledAt", "happenedAt", "participantIds"].some((
-          field,
-        ) => field in change);
-        if (happenedAt && moved) {
+        if (happenedAt && movesContact(stored, change)) {
           await dependencies.publisher?.interactionRecorded({
             happenedAt,
             memberId: canonical.memberId,

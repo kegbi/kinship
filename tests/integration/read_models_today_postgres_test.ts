@@ -6,6 +6,7 @@
  * membership has been revoked.
  */
 
+import { canonicalJson } from "../../packages/backend/modules/import-export/domain/formats/canonical.ts";
 import { PostgresTodayAttentionRepository } from "../../packages/backend/read-models/today/adapters/postgres/today_attention_repository.ts";
 import { PostgresTodayInteractionsRepository } from "../../packages/backend/read-models/today/adapters/postgres/today_interactions_repository.ts";
 import { PostgresTodayRecentPeopleRepository } from "../../packages/backend/read-models/today/adapters/postgres/today_recent_people_repository.ts";
@@ -18,7 +19,7 @@ import {
   createTodayReminders,
   createTodayTasks,
 } from "../../packages/backend/read-models/today/public.ts";
-import { assert } from "../../packages/backend/testing/assert.ts";
+import { assert, assertEquals } from "../../packages/backend/testing/assert.ts";
 import {
   assertCrossWorkspaceRefused,
   revokeMembership,
@@ -204,6 +205,7 @@ Deno.test("[TODAY-001] GAP-037 PostgreSQL Today interactions stay in the reader'
 
   const recent = await repository.getRecentActivity({
     ...actor,
+    communications: true,
     recentLimit: 20,
   });
   const favourites = await repository.getFavoriteNotes({
@@ -231,7 +233,7 @@ Deno.test("[TODAY-001] GAP-037 PostgreSQL Today interactions stay in the reader'
   const facade = createTodayInteractions({ actors, repository, transaction });
   await revokeMembership(sql, reader.memberId);
   const [refusedRecent, refusedFavourites] = await Promise.all([
-    facade.getRecentActivity(actor),
+    facade.getRecentActivity(actor, { communications: true }),
     facade.getFavoriteNotes(actor),
   ]);
   assert(
@@ -326,6 +328,257 @@ Deno.test("[TODAY-001] GAP-037 PostgreSQL Today reminders and cadences stay in t
   assert(refused.status === "forbidden", "a revoked member read reminders");
 });
 
+Deno.test("[TODAY-001] a cadence on Today says when the person was last in contact, not what its schedule stored", async () => {
+  const { reader } = await twoWorkspaces("today-last-contact");
+  const quiet = await addPerson(reader, "Never reached");
+  await addCadence(reader.personId, inDays(3));
+  await addCadence(quiet, inDays(4));
+  // Both happened before the cadence was made, so neither moved it.
+  await addActivity(reader, "Lunch", "2026-06-10T12:00:00.000Z", [
+    reader.personId,
+  ]);
+  await sql`
+    insert into crm.calls (workspace_id, person_id, called_at)
+    values (${reader.workspaceId}, ${reader.personId}, '2026-06-12T09:30:00Z')
+  `;
+  await addNote(reader, quiet, "Likes jazz", "2026-06-13T12:00:00.000Z");
+  const actor = actorOf(reader);
+
+  const attention = await new PostgresTodayAttentionRepository(connection.db)
+    .getSnapshot({
+      ...actor,
+      now: NOW,
+      perAttentionGroupLimit: 20,
+      upcomingLimit: 30,
+    });
+  const reminders = await new PostgresTodayRemindersRepository(connection.db)
+    .get({ ...actor, now: NOW });
+  assert(
+    attention.status === "ready" && reminders.status === "ready",
+    "Today refused an active reader",
+  );
+  const said = [
+    attention.items.map((item) =>
+      item.kind === "cadence" ? [item.person.id, item.lastContactedAt] : item
+    ),
+    reminders.cadences.map((item) => [item.person.id, item.lastContactedAt]),
+  ].map((rows) => JSON.stringify(rows));
+  const expected = JSON.stringify([
+    [reader.personId, "2026-06-12T09:30:00.000000Z"],
+    [quiet, undefined],
+  ]);
+  assert(
+    said.every((rows) => rows === expected),
+    `Today disagrees about the last contact: ${said.join(" and ")}`,
+  );
+});
+
+Deno.test("[TODAY-001] attention says how often a cadence repeats, and what kind of date comes up for the how-manieth time", async () => {
+  const { reader } = await twoWorkspaces("today-details");
+  await addCadence(reader.personId, inDays(1));
+  const year = NOW.getUTCFullYear();
+  const date = async (
+    kind: string,
+    day: number,
+    storedYear: number | null = null,
+    more: { readonly approximate?: boolean; readonly label?: string } = {},
+  ) =>
+    await sql`
+      insert into crm.person_dates (person_id, workspace_id, kind, label, year,
+        month, day, precision, is_year_approximate)
+      values (${reader.personId}, ${reader.workspaceId}, ${kind},
+        ${more.label ?? null}, ${storedYear}, 6, ${day},
+        ${storedYear === null ? "month_day" : "full"},
+        ${more.approximate ?? false})
+    `;
+  await date("birthday", 17, year - 40);
+  await date("custom", 18, year - 40, { approximate: true, label: "Wedding" });
+  await date("first_met", 19);
+
+  const snapshot = await new PostgresTodayAttentionRepository(connection.db)
+    .getSnapshot({
+      ...actorOf(reader),
+      now: NOW,
+      perAttentionGroupLimit: 20,
+      upcomingLimit: 30,
+    });
+  assert(snapshot.status === "ready", `attention refused: ${snapshot.status}`);
+  assertEquals(
+    snapshot.items.map((item) =>
+      item.kind === "cadence"
+        ? [item.intervalCount, item.intervalUnit]
+        : item.kind === "important-date"
+        ? [item.title, item.dateKind, item.years]
+        : item
+    ),
+    [
+      [2, "week"],
+      ["Birthday", "birthday", 40],
+      ["Wedding", "custom", undefined],
+      ["First met", "first_met", undefined],
+    ],
+  );
+});
+
+Deno.test("[TODAY-001] recent activity lists calls and conversations by when they happened, and nothing the workspace hides", async () => {
+  const { foreign, reader } = await twoWorkspaces("today-recent-kinds");
+  const gone = await deletedPerson(reader, "Gone");
+  const at = (day: number) => `2026-06-${day}T12:00:00.000000Z`;
+  const added = "2026-06-20T08:00:00.000000Z";
+  const call = async (actor: SeededActor, personId: string, day: number) => {
+    const id = crypto.randomUUID();
+    await sql`
+      insert into crm.calls (id, workspace_id, person_id, called_at,
+        contact_was_caller, content, created_at, updated_at)
+      values (${id}, ${actor.workspaceId}, ${personId}, ${at(day)}, true,
+        'About the trip', ${added}, ${added})
+    `;
+    return id;
+  };
+  const conversation = async (
+    actor: SeededActor,
+    personId: string,
+    day: number,
+    channelTypeId: string | null = null,
+    contactMethodId: string | null = null,
+  ) => {
+    const id = crypto.randomUUID();
+    await sql`
+      insert into crm.conversation_threads (id, workspace_id, person_id,
+        channel_type_id, contact_method_id, happened_at, title, created_at,
+        updated_at)
+      values (${id}, ${actor.workspaceId}, ${personId}, ${channelTypeId},
+        ${contactMethodId}, ${at(day)}, 'Catching up', ${added}, ${added})
+    `;
+    return id;
+  };
+  const [emotionId, channelId, methodId, messageId] = [
+    crypto.randomUUID(),
+    crypto.randomUUID(),
+    crypto.randomUUID(),
+    crypto.randomUUID(),
+  ];
+  await sql`
+    insert into crm.emotion_options (id, name) values (${emotionId}, 'Happy')
+  `;
+  await sql`
+    insert into crm.contact_method_types (id, workspace_id, name)
+    values (${channelId}, ${reader.workspaceId}, 'Signal')
+  `;
+  await sql`
+    insert into crm.person_contact_methods (id, workspace_id, person_id,
+      type_id, value)
+    values (${methodId}, ${reader.workspaceId}, ${reader.personId},
+      ${channelId}, '+381 60 123')
+  `;
+  const newest = await call(reader, reader.personId, 14);
+  await sql`
+    insert into crm.call_emotions (call_id, emotion_id, workspace_id)
+    values (${newest}, ${emotionId}, ${reader.workspaceId})
+  `;
+  const activity = await addActivity(reader, "Lunch", at(13), [
+    reader.personId,
+  ]);
+  const thread = await conversation(
+    reader,
+    reader.personId,
+    12,
+    channelId,
+    methodId,
+  );
+  await sql`
+    insert into crm.messages (id, workspace_id, conversation_id, content,
+      direction, written_at)
+    values (${messageId}, ${reader.workspaceId}, ${thread}, 'See you there',
+      'outbound', ${at(12)})
+  `;
+  const bare = await conversation(reader, reader.personId, 11);
+  const note = await addNote(reader, reader.personId, "Likes jazz", at(10));
+  await call(reader, gone, 15);
+  await conversation(reader, gone, 15);
+  await call(foreign, foreign.personId, 15);
+  await conversation(foreign, foreign.personId, 15);
+
+  const recent = async (communications = true, recentLimit = 20) => {
+    const result = await new PostgresTodayInteractionsRepository(connection.db)
+      .getRecentActivity({ ...actorOf(reader), communications, recentLimit });
+    assert(result.status === "ready", "Today refused an active reader");
+    return result.items;
+  };
+  // Read without them, calls and conversations take no place on the page.
+  assertEquals((await recent(false, 2)).map((item) => item.id), [
+    activity,
+    note,
+  ]);
+  const items = await recent();
+  assertEquals(items.map((item) => item.id), [
+    newest,
+    activity,
+    thread,
+    bare,
+    note,
+  ]);
+  const person = { id: reader.personId, name: "Reader subject" };
+  assertEquals(
+    canonicalJson([items[0], items[2], items[3]]),
+    canonicalJson([
+      {
+        calledAt: at(14),
+        contactWasCaller: true,
+        content: "About the trip",
+        createdAt: added,
+        emotions: [{ id: emotionId, name: "Happy" }],
+        id: newest,
+        kind: "call",
+        person,
+        updatedAt: added,
+      },
+      {
+        channelType: { id: channelId, name: "Signal" },
+        contactMethod: { id: methodId, value: "+381 60 123" },
+        createdAt: added,
+        happenedAt: at(12),
+        id: thread,
+        kind: "conversation",
+        messages: [{
+          content: "See you there",
+          direction: "outbound",
+          id: messageId,
+          writtenAt: at(12),
+        }],
+        person,
+        title: "Catching up",
+        updatedAt: added,
+      },
+      {
+        createdAt: added,
+        happenedAt: at(11),
+        id: bare,
+        kind: "conversation",
+        messages: [],
+        person,
+        title: "Catching up",
+        updatedAt: added,
+      },
+    ]),
+  );
+
+  for (
+    const [key, left] of [
+      ["calls", ["activity", "conversation", "conversation", "note"]],
+      ["activities", ["conversation", "conversation", "note"]],
+      ["conversations", ["note"]],
+      ["notes", []],
+    ] as const
+  ) {
+    await sql`
+      insert into crm.workspace_profile_modules (workspace_id, key, is_active)
+      values (${reader.workspaceId}, ${key}, false)
+    `;
+    assertEquals((await recent()).map((item) => item.kind), [...left]);
+  }
+});
+
 Deno.test("[TODAY-001] GAP-037 PostgreSQL Today reminders never name a foreign person", async () => {
   const { foreign, reader } = await twoWorkspaces("today-reminder-link");
   // A reminder row whose person belongs to another workspace: the planning
@@ -385,7 +638,7 @@ Deno.test("[TODAY-001] GAP-037 PostgreSQL Today tasks and interactions never nam
   const tasks = await new PostgresTodayTasksRepository(connection.db)
     .getDueTasks({ ...actor, dueBefore: new Date(inDays(30)), limit: 20 });
   const recent = await new PostgresTodayInteractionsRepository(connection.db)
-    .getRecentActivity({ ...actor, recentLimit: 20 });
+    .getRecentActivity({ ...actor, communications: true, recentLimit: 20 });
   assert(
     tasks.status === "ready" && recent.status === "ready",
     "Today refused an active reader",
@@ -395,7 +648,7 @@ Deno.test("[TODAY-001] GAP-037 PostgreSQL Today tasks and interactions never nam
   assert(
     tasks.items.length === 1 && linkedTask?.id === task &&
       linkedTask.person === undefined &&
-      linkedActivity?.id === activity &&
+      linkedActivity?.id === activity && linkedActivity.kind === "activity" &&
       JSON.stringify(linkedActivity.participants.map((person) => person.id)) ===
         JSON.stringify([reader.personId]) &&
       !JSON.stringify({ recent, tasks }).includes("Foreign secret"),
@@ -600,6 +853,7 @@ Deno.test("[TODAY-001] AUD-Q1 an activity or note with no text is not shown on T
   const repository = new PostgresTodayInteractionsRepository(connection.db);
   const recent = await repository.getRecentActivity({
     ...actorOf(reader),
+    communications: true,
     recentLimit: 20,
   });
   const favourites = await repository.getFavoriteNotes({
@@ -695,15 +949,26 @@ Deno.test("[TODAY-001] AUD-Q1 each attention arm takes only what its buckets can
  * history that reading all of it is visibly different from reading the page,
  * and below ANALYZE's sample size so the plan is the same on every run.
  */
-const SCALED = { activities: 4000, notes: 8000, people: 2000 } as const;
+const SCALED = {
+  activities: 4000,
+  communications: 4000,
+  notes: 8000,
+  people: 2000,
+} as const;
 const RECENT_LIMIT = 20;
 /**
  * The tables whose recent rows the recent-activity statement must reach
  * through an index, reading about a page of them rather than the history:
- * `activities_workspace_time_idx` and, since v13 (AUD-V1),
+ * `activities_workspace_time_idx`, `calls_workspace_date_idx`,
+ * `conversation_threads_workspace_idx` and, since v13 (AUD-V1),
  * `notes_workspace_created_idx`.
  */
-const RECENT_ACTIVITY_INDEXED = ["activities", "notes"] as const;
+const RECENT_ACTIVITY_INDEXED = [
+  "activities",
+  "calls",
+  "conversation_threads",
+  "notes",
+] as const;
 
 Deno.test("[TODAY-001] AUD-Q1 Today's recent activity and recent people read their page, not the workspace's history", async () => {
   await withScratchCrm(sql, databaseUrl, async ({ sql: scratch, url }) => {
@@ -755,6 +1020,18 @@ Deno.test("[TODAY-001] AUD-Q1 Today's recent activity and recent people read the
       from generate_series(1, ${SCALED.notes}) i
       join plan_people person on person.n = 1 + i % ${SCALED.people}
     `;
+    await scratch`
+      insert into crm.calls (workspace_id, person_id, called_at)
+      select ${workspaceId}::uuid, person.id, now() - (i || ' minutes')::interval
+      from generate_series(1, ${SCALED.communications}) i
+      join plan_people person on person.n = 1 + i % ${SCALED.people}
+    `;
+    await scratch`
+      insert into crm.conversation_threads (workspace_id, person_id, happened_at)
+      select ${workspaceId}::uuid, person.id, now() - (i || ' minutes')::interval
+      from generate_series(1, ${SCALED.communications}) i
+      join plan_people person on person.n = 1 + i % ${SCALED.people}
+    `;
     const recentIds = (await scratch<{ readonly id: string }[]>`
       select id::text from plan_people order by n desc limit 8
     `).map((row) => row.id);
@@ -782,6 +1059,7 @@ Deno.test("[TODAY-001] AUD-Q1 Today's recent activity and recent people read the
         (database) =>
           new PostgresTodayInteractionsRepository(database).getRecentActivity({
             ...actor,
+            communications: true,
             recentLimit: RECENT_LIMIT,
           }),
       );

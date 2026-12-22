@@ -1,6 +1,7 @@
 import { assert, assertEquals } from "../../../testing/assert.ts";
 import {
   DEFAULT_RELATIONSHIP_TYPE_VOCABULARY,
+  findDefaultRelationshipType,
   RegistrationError,
   VERIFICATION_WINDOW_MS,
   VerificationDeliveryError,
@@ -18,28 +19,17 @@ Deno.test("[GAP-018] a verification link works for a day", () => {
 
 Deno.test("[GAP-018] every workspace starts with the same vocabulary, in order", () => {
   const { types, version } = DEFAULT_RELATIONSHIP_TYPE_VOCABULARY;
-  assertEquals(version, 1);
+  assertEquals(version, 3);
   assertEquals(
     WORKSPACE_LOCK_SEEDS_IN_USE.includes(version),
     false,
     "the version seeds the provisioning lock and must not share a seed",
   );
   assertEquals(types.length, 26);
-  assertEquals(types[0], {
-    forwardLabel: "partner",
-    reverseLabel: "partner",
-    sortOrder: 0,
-  });
-  assertEquals(types[7], {
-    forwardLabel: "parent",
-    reverseLabel: "child",
-    sortOrder: 7,
-  });
-  assertEquals(types[25], {
-    forwardLabel: "protege",
-    reverseLabel: "mentor",
-    sortOrder: 25,
-  });
+  const labels = types.map((type) => [type.forwardLabel, type.reverseLabel]);
+  assertEquals(labels[0], ["partner", "partner"]);
+  assertEquals(labels[7], ["parent", "child"]);
+  assertEquals(labels[25], ["protégé", "mentor"]);
   assertEquals(
     types.map((type, index) => type.sortOrder === index).every(Boolean),
     true,
@@ -64,6 +54,17 @@ Deno.test("[GAP-018] every workspace starts with the same vocabulary, in order",
       `${type.forwardLabel} and ${type.reverseLabel} invert each other`,
     );
   }
+});
+
+Deno.test("a default relationship type is found by its key or its label, in any case, and by nothing else", () => {
+  const found = (forward: string, reverse: string) =>
+    findDefaultRelationshipType(forward, reverse)?.sortOrder;
+  const boss = found("boss", "direct report");
+  assert(boss !== undefined, "a label pair names its default");
+  assertEquals(found("Boss", "Subordinate"), boss, "and so does the key pair");
+  assertEquals(found("subordinate", "boss"), boss + 1, "direction matters");
+  assertEquals(found("boss", "boss"), undefined);
+  assertEquals(found("neighbour", "neighbour"), undefined);
 });
 
 Deno.test("[AUD-A1] a failed registration has one code, and no duplicate-address variant", () => {

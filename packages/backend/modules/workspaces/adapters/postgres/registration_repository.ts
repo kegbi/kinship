@@ -11,13 +11,18 @@ import type {
 } from "../../ports/context.ts";
 import type { WorkspaceRegistrationWriter } from "../../ports/registration_repository.ts";
 import type { PendingRegistrationRetentionRepository } from "../../ports/registration_retention.ts";
+import {
+  STARTING_LISTS,
+  type StartingList,
+} from "../../domain/starting_lists.ts";
+import { fillStartingList } from "./starting_lists.ts";
 
 /**
  * Removes what never-verified registrations were provisioned with: the
  * workspaces each named user created that nobody else belongs to. Such a
  * workspace holds only the rows registration wrote — settings, the owner's
- * membership and preferences, the default vocabulary, and its creation audit
- * event — and they all cascade with it. Replacing a pending registration
+ * membership and preferences, the default vocabulary, the starting lists, and
+ * its creation audit event — and they all cascade with it. Replacing a pending registration
  * (SECA-01) and the retention job (AUD-A2) both delete through this one
  * statement.
  */
@@ -143,6 +148,18 @@ export class PostgresWorkspaceRegistration
             and reverse_label = ${type.reverseLabel}
         )
       `.execute(database);
+    }
+  }
+
+  async provisionStartingLists(command: {
+    readonly transaction: RegistrationTransaction;
+    readonly workspaceId: string;
+  }): Promise<void> {
+    const database = databaseFromSession(command.transaction);
+    for (const list of Object.keys(STARTING_LISTS) as StartingList[]) {
+      if (!await fillStartingList(database, command.workspaceId, list)) {
+        throw new Error("Starting-list postconditions failed.");
+      }
     }
   }
 

@@ -84,6 +84,13 @@ export const PEOPLE_FORBIDDEN: ProblemDefinition = {
   status: 403,
   title: "People unavailable",
 };
+export const PEOPLE_REACH_OUT_FORBIDDEN: ProblemDefinition = {
+  code: "people_forbidden",
+  detail:
+    "A personal token reads the directory alone and cannot ask who is due for contact.",
+  status: 403,
+  title: "People unavailable",
+};
 export const PEOPLE_CURSOR_STALE: ProblemDefinition = {
   code: "stale_cursor",
   detail: "Refresh the directory before continuing from this page.",
@@ -192,13 +199,23 @@ export function createDirectoryRoutes(
     }
     const actor = await directoryActor(context);
     if (actor instanceof Response) return actor;
+    // The grant covers who the people are and nothing else about them
+    // (authorization-matrix.yaml), so a token is answered no other field and may
+    // not filter by who is due. Its last-contacted order was released before.
+    const directoryOnly = actor.apiTokenId !== undefined;
+    const reachOut = parsed.data.reachOut === "true";
+    if (directoryOnly && reachOut) {
+      return definedProblem(context, PEOPLE_REACH_OUT_FORBIDDEN);
+    }
     const result = await services.directory.list(actor, {
       ...(parsed.data.cursor ? { cursor: parsed.data.cursor } : {}),
+      directoryOnly,
       ...(parsed.data.excludePersonId
         ? { excludePersonId: parsed.data.excludePersonId }
         : {}),
       lifecycle: parsed.data.lifecycle,
       limit: parsed.data.limit,
+      reachOut,
       ...(parsed.data.search
         ? {
           // Names match across scripts and keyboard layouts (`SEARCH-001`).
@@ -227,10 +244,14 @@ export function createDirectoryRoutes(
       lifecycle: parsed.data.lifecycle,
       ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
       people: result.people.map(withAvatarDescriptor),
+      ...(result.reachOutCount === undefined
+        ? {}
+        : { reachOutCount: result.reachOutCount }),
       ...(result.selected
         ? { selected: withAvatarDescriptor(result.selected) }
         : {}),
       status: "ready",
+      ...(result.total === undefined ? {} : { total: result.total }),
     });
   });
 

@@ -78,6 +78,7 @@ export const profileFacts = createProfileFactManagement({
 });
 export const directory = createPeopleDirectory({
   actors,
+  clock: { now: () => new Date() },
   repository: new PostgresPeopleDirectoryRepository(peopleConnection.db),
   transaction: new PostgresPeopleTransaction(peopleConnection.db),
 });

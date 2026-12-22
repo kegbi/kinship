@@ -4,7 +4,10 @@ import type {
   RelationshipWorkspaceBoundary,
   WorkspaceRelationshipType,
 } from "../../public.ts";
-import { DEFAULT_RELATIONSHIP_TYPE_VOCABULARY } from "../../domain/registration_rules.ts";
+import {
+  fillDefaultRelationshipTypes,
+  holdsDefaultRelationshipTypes,
+} from "./default_relationship_types.ts";
 
 function option(row: {
   readonly forward_label: string;
@@ -18,14 +21,6 @@ function option(row: {
     id: row.id,
     reverseLabel: row.reverse_label,
   };
-}
-
-/** The versioned defaults as a `values` list of label pairs and order. */
-function expectedDefaults() {
-  return DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.types.map((type) =>
-    sql`(${type.forwardLabel}::text, ${type.reverseLabel}::text,
-      ${type.sortOrder}::integer)`
-  );
 }
 
 export class PostgresRelationshipWorkspaceBoundary
@@ -51,70 +46,13 @@ export class PostgresRelationshipWorkspaceBoundary
     // Once a workspace holds every default, reading it must not serialize the
     // workspace behind the seeding lock, so the unlocked check answers first
     // and the lock is taken only to fill a gap (AUD-K2).
-    if (await this.#defaultsComplete(database, command.workspaceId)) {
-      return { status: "ready" };
-    }
-    const vocabulary = DEFAULT_RELATIONSHIP_TYPE_VOCABULARY;
-    await sql`
-      select pg_advisory_xact_lock(
-        hashtextextended(${command.workspaceId}, ${vocabulary.version})
-      )
-    `.execute(database);
-    await sql`
-      with expected (forward_label, reverse_label, sort_order) as (
-        values ${sql.join(expectedDefaults())}
-      )
-      insert into crm.relationship_types (
-        workspace_id, forward_label, reverse_label, is_system, can_delete,
-        is_archived, sort_order
-      )
-      select ${command.workspaceId}::uuid, expected.forward_label,
-        expected.reverse_label, true, false, false, expected.sort_order
-      from expected
-      where not exists (
-        select 1 from crm.relationship_types actual
-        where actual.workspace_id = ${command.workspaceId}::uuid
-          and actual.is_system = true
-          and actual.forward_label = expected.forward_label
-          and actual.reverse_label = expected.reverse_label
-      )
-    `.execute(database);
-    if (!await this.#defaultsComplete(database, command.workspaceId)) {
-      throw new Error("Default relationship-type postconditions failed.");
+    if (!await holdsDefaultRelationshipTypes(database, command.workspaceId)) {
+      await fillDefaultRelationshipTypes(database, command.workspaceId);
+      if (!await holdsDefaultRelationshipTypes(database, command.workspaceId)) {
+        throw new Error("Default relationship-type postconditions failed.");
+      }
     }
     return { status: "ready" };
-  }
-
-  /** Whether the workspace holds each default exactly once, as seeded. */
-  async #defaultsComplete(
-    database: ReturnType<typeof databaseFromSession>,
-    workspaceId: string,
-  ): Promise<boolean> {
-    const result = await sql<{ readonly valid: boolean }>`
-      with expected (forward_label, reverse_label, sort_order) as (
-        values ${sql.join(expectedDefaults())}
-      ), checked as (
-        select expected.forward_label, expected.reverse_label,
-          expected.sort_order, count(actual.id)::integer as matches,
-          coalesce(bool_and(
-            actual.is_system and not actual.can_delete
-            and actual.group_id is null
-            and actual.sort_order = expected.sort_order
-          ), false) as exact
-        from expected
-        left join crm.relationship_types actual
-          on actual.workspace_id = ${workspaceId}::uuid
-          and actual.is_system = true
-          and actual.forward_label = expected.forward_label
-          and actual.reverse_label = expected.reverse_label
-        group by expected.forward_label, expected.reverse_label,
-          expected.sort_order
-      )
-      select count(*) = ${DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.types.length}
-        and bool_and(matches = 1 and exact) as valid
-      from checked
-    `.execute(database);
-    return result.rows[0]?.valid === true;
   }
 
   async inspect(

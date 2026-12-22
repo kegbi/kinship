@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import { databaseFromSession } from "../../../../platform/postgres/session.ts";
 import type { WorkspaceBusinessImportBoundary } from "../../application/import_business_boundary.ts";
+import { findListedType } from "./imported_type_match.ts";
 
 export class PostgresWorkspaceBusinessImportBoundary
   implements WorkspaceBusinessImportBoundary {
@@ -104,6 +105,17 @@ export class PostgresWorkspaceBusinessImportBoundary
               "Imported life event category is outside the workspace.",
             );
           }
+        }
+        const listed = await findListedType(db, {
+          categoryId: r.categoryId,
+          key: d.seedKey,
+          kind: d.kind,
+          name: d.name,
+          workspaceId: workspace,
+        });
+        if (listed) {
+          identities[id] = listed;
+          continue;
         }
         await sql`insert into crm.life_event_types (id,workspace_id,category_id,name,seed_key,information_schema,is_system,created_at,updated_at) values (${id}::uuid,${workspace}::uuid,${
           r.categoryId ?? null

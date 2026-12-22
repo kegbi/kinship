@@ -8,12 +8,13 @@
  *   nobody, and the answer clears the cookie.
  * - Revoking a session id that belongs to somebody else answers exactly what
  *   an unknown id answers, and leaves that session alone.
+ * - The session names its own user, and nobody else in the workspace.
  */
 
 import { createConfiguredApiApp } from "../../apps/api/composition.ts";
 import { browserSecurityPolicy } from "../../apps/api/security_config.ts";
-import { assert } from "../../packages/backend/testing/assert.ts";
-import { resetDatabase } from "../support/database.ts";
+import { assert, assertEquals } from "../../packages/backend/testing/assert.ts";
+import { addMembership, resetDatabase } from "../support/database.ts";
 import { apiSupport, PASSWORD } from "../support/api.ts";
 import {
   closeResources,
@@ -120,6 +121,51 @@ Deno.test({
     assert(still && !still.revoked, "the victim's session is untouched");
     const victimRead = await api.request(victim, "/api/v1/session");
     assert(victimRead.status === 200, "and still resolves");
+  },
+});
+
+Deno.test({
+  name: "the session answers its own user's name, and never another member's",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    await resetDatabase(database);
+    const owner = await api.register("named-owner@example.test", "Named", {
+      firstName: "Oriel",
+      lastName: "Ownerson",
+    });
+    const member = await api.register("named-member@example.test", "Second", {
+      firstName: "Mika",
+      lastName: "",
+    });
+    await addMembership(database, member.userId, owner.workspaceId, "member");
+    const read = async (session: typeof owner): Promise<string> => {
+      const response = await api.request(
+        session,
+        "/api/v1/session",
+        "GET",
+        undefined,
+        owner.workspaceId,
+      );
+      assert(response.status === 200, `the session reads: ${response.status}`);
+      return await response.text();
+    };
+    const named = (body: string): unknown =>
+      (JSON.parse(body) as { readonly principal: Record<string, unknown> })
+        .principal.displayName;
+
+    const ownerBody = await read(owner);
+    const memberBody = await read(member);
+    assertEquals(named(ownerBody), "Oriel Ownerson");
+    assertEquals(named(memberBody), "Mika");
+    assert(!ownerBody.includes("Mika"), "the owner's session names the member");
+    assert(!memberBody.includes("Oriel"), "a member's session names the owner");
+
+    await database`
+      update crm.users set first_name = ' ', last_name = ''
+      where id = ${member.userId}::uuid
+    `;
+    assertEquals(named(await read(member)), undefined, "no name, no field");
   },
 });
 

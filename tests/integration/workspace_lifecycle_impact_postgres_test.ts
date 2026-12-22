@@ -57,6 +57,7 @@ import {
 } from "../../packages/backend/modules/relationships/adapters/postgres/workspace_lifecycle_impact.ts";
 import { assert } from "../../packages/backend/testing/assert.ts";
 import {
+  clearStartingLists,
   openSql,
   requireDatabaseUrl,
   resetDatabase,
@@ -131,6 +132,7 @@ async function freshWorkspace(
   // cascade destroys, so the trail is cleared to keep the empty counts exact.
   await sql`delete from crm.audit_events
     where workspace_id = ${owner.workspaceId}::uuid`;
+  await clearStartingLists(sql, owner.workspaceId);
   return owner;
 }
 

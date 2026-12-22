@@ -275,7 +275,7 @@
       "name": "get_today_attention",
       "area": "overview",
       "title": "Get what needs attention today",
-      "description": "Reads what needs attention, in the member's time zone: overdue, today, and next-seven-days groups and an upcoming list of open tasks, undelivered or failing reminders, important dates, life events, and stay-in-touch cadences that are due, each with its person. It is a read-only Today projection across people, readable with today:read alone.",
+      "description": "Reads what needs attention, in the member's time zone: overdue, today, and next-seven-days groups and an upcoming list of open tasks, undelivered or failing reminders, important dates (with their kind and, when the year is known exactly, how many years the day marks), life events, and stay-in-touch cadences that are due (with their interval and when the person was last in contact), each with its person. It is a read-only Today projection across people, readable with today:read alone.",
       "scope": "today:read",
       "annotations": {
         "readOnlyHint": true,
@@ -419,7 +419,7 @@
       "name": "list_people",
       "area": "people",
       "title": "List people",
-      "description": "Searches and pages through the people in the token's workspace and returns each one's id, names, star, lifecycle, and up to five tags. Call it first to find a person's id: search matches names; tag filters by a tag id from list_tags; starred and starredFirst use the workspace star; archived people need lifecycle \"archived\". Returns at most limit people (default 20, at most 50) and a nextCursor to pass back with the same filters for the next page. It reads the directory only, not profiles.",
+      "description": "Searches and pages through the people in the token's workspace and returns each one's id, names, star, lifecycle, and up to five tags. Call it first to find a person's id: search matches names; tag filters by a tag id from list_tags; starred and starredFirst use the workspace star; archived people need lifecycle \"archived\". Returns at most limit people (default 20, at most 50) and a nextCursor to pass back with the same filters for the next page; the first page also says total, how many people match. It reads the directory only, not profiles.",
       "scope": "people:read",
       "annotations": {
         "readOnlyHint": true,
@@ -3074,7 +3074,7 @@
       "name": "list_conversation_options",
       "area": "interactions",
       "title": "List conversation channels",
-      "description": "Lists the workspace's conversation channel types and emotions with their ids, and whether calls and conversations may be recorded. Read it before record_conversation, which needs a channelTypeId.",
+      "description": "Lists the workspace's conversation channel types and emotions with their ids, and whether calls and conversations may be recorded. record_conversation takes one as its channelTypeId.",
       "scope": "interactions:create",
       "annotations": {
         "readOnlyHint": true,
@@ -3146,7 +3146,7 @@
       "name": "record_activity",
       "area": "interactions",
       "title": "Record an activity",
-      "description": "Records something done together with one or more people (participantIds from list_people): when it happened (an ISO instant with offset), a short summary, and optionally a description, an activity type, and emotions from list_activity_options. It counts as being in touch: when it happened after a person's last contact, their stay-in-touch cadence's last contact moves to it and its next due date follows. Pass your own requestId (a UUID v4) and reuse it when you retry, so the retry returns the original record instead of adding a second one. Once that record is deleted, its requestId stays used: replaying the create is refused as a conflict (interaction_request_deleted) rather than recording it again.",
+      "description": "Records something done together with one or more people (participantIds from list_people): when it happened (an ISO instant with offset), a short summary, and optionally a description, an activity type, and emotions from list_activity_options. It counts as being in touch: when it happened after a person's last contact, their stay-in-touch cadence's last contact moves to it and its next due date follows. One still ahead is no contact yet: it counts from now for the due date and leaves the last contact alone. Pass your own requestId (a UUID v4) and reuse it when you retry, so the retry returns the original record instead of adding a second one. Once that record is deleted, its requestId stays used: replaying the create is refused as a conflict (interaction_request_deleted) rather than recording it again.",
       "scope": "interactions:create",
       "annotations": {
         "readOnlyHint": false,
@@ -3221,7 +3221,7 @@
       "name": "record_call",
       "area": "interactions",
       "title": "Record a call",
-      "description": "Records a phone call with one person: when it happened (calledAt), whether they called you (contactWasCaller), and optionally what was said and emotions from list_activity_options. It counts as being in touch: when it happened after a person's last contact, their stay-in-touch cadence's last contact moves to it and its next due date follows. Pass your own requestId (a UUID v4) and reuse it when you retry, so the retry returns the original record instead of adding a second one. Once that record is deleted, its requestId stays used: replaying the create is refused as a conflict (interaction_request_deleted) rather than recording it again.",
+      "description": "Records a phone call with one person: when it happened (calledAt), whether they called you (contactWasCaller), and optionally what was said and emotions from list_activity_options. It counts as being in touch: when it happened after a person's last contact, their stay-in-touch cadence's last contact moves to it and its next due date follows. One still ahead is no contact yet: it counts from now for the due date and leaves the last contact alone. Pass your own requestId (a UUID v4) and reuse it when you retry, so the retry returns the original record instead of adding a second one. Once that record is deleted, its requestId stays used: replaying the create is refused as a conflict (interaction_request_deleted) rather than recording it again.",
       "scope": "interactions:create",
       "annotations": {
         "readOnlyHint": false,
@@ -3284,7 +3284,7 @@
       "name": "record_conversation",
       "area": "interactions",
       "title": "Record a conversation",
-      "description": "Records a written conversation with one person on a channel (channelTypeId from list_conversation_options), optionally with a title, the contact method used (contactMethodId from list_profile_facts, section contact-methods, which requires people:profile:read), and its messages in order. It counts as being in touch: when it happened after a person's last contact, their stay-in-touch cadence's last contact moves to it and its next due date follows. Pass your own requestId (a UUID v4) and reuse it when you retry, so the retry returns the original record instead of adding a second one. Once that record is deleted, its requestId stays used: replaying the create is refused as a conflict (interaction_request_deleted) rather than recording it again.",
+      "description": "Records a written conversation with one person, optionally with its channel (channelTypeId from list_conversation_options), the contact method used on that channel (contactMethodId from list_profile_facts, section contact-methods, which requires people:profile:read), a title, and its messages in order. It counts as being in touch: when it happened after a person's last contact, their stay-in-touch cadence's last contact moves to it and its next due date follows. One still ahead is no contact yet: it counts from now for the due date and leaves the last contact alone. A conversation counts from its newest message. Pass your own requestId (a UUID v4) and reuse it when you retry, so the retry returns the original record instead of adding a second one. Once that record is deleted, its requestId stays used: replaying the create is refused as a conflict (interaction_request_deleted) rather than recording it again.",
       "scope": "interactions:create",
       "annotations": {
         "readOnlyHint": false,
@@ -3307,6 +3307,7 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "contactMethodId": {
+            "description": "One of the person's contact methods on the channel channelTypeId names; it needs one.",
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -3366,7 +3367,6 @@
           }
         },
         "required": [
-          "channelTypeId",
           "happenedAt",
           "personId"
         ],
@@ -3647,7 +3647,7 @@
       "name": "delete_activity",
       "area": "interactions",
       "title": "Delete an activity",
-      "description": "Permanently deletes one activity for every participant, not only the person you found it through, with its emotions and its journal entry: it leaves every participant's activities and timeline, search, the journal, and Today. Stay-in-touch cadences it advanced are not moved back. expectedUpdatedAt is the record's updatedAt from list_notes_and_activities, which requires interactions:read, or from get_today_recent_activity, which requires today:read, or from the last edit's answer; a token with neither grant cannot obtain one. A stale revision is refused as a conflict: read it again. There is no undo. Its requestId stays used: replaying the record call that made it is refused as a conflict (interaction_request_deleted) rather than recording it again. A record about an archived person is read-only.",
+      "description": "Permanently deletes one activity for every participant, not only the person you found it through, with its emotions and its journal entry: it leaves every participant's activities, last-contact date, and timeline, search, the journal, and Today. Stay-in-touch cadences it advanced are not moved back, and the date they keep stays the last contact of a participant with nothing else recorded. expectedUpdatedAt is the record's updatedAt from list_notes_and_activities, which requires interactions:read, or from get_today_recent_activity, which requires today:read, or from the last edit's answer; a token with neither grant cannot obtain one. A stale revision is refused as a conflict: read it again. There is no undo. Its requestId stays used: replaying the record call that made it is refused as a conflict (interaction_request_deleted) rather than recording it again. A record about an archived person is read-only.",
       "scope": "interactions:write",
       "annotations": {
         "readOnlyHint": false,
@@ -3756,7 +3756,7 @@
       "name": "delete_call",
       "area": "interactions",
       "title": "Delete a call",
-      "description": "Permanently deletes one call and its emotions: it leaves the person's calls, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back. expectedUpdatedAt is the record's updatedAt from list_calls_and_conversations or the last edit's answer; list_calls_and_conversations requires interactions:read, and a token without it cannot obtain one. A stale revision is refused as a conflict: read it again. There is no undo. Its requestId stays used: replaying the record call that made it is refused as a conflict (interaction_request_deleted) rather than recording it again. A record about an archived person is read-only.",
+      "description": "Permanently deletes one call and its emotions: it leaves the person's calls, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back, and the date it keeps stays the person's last contact when nothing else is recorded. expectedUpdatedAt is the record's updatedAt from list_calls_and_conversations or the last edit's answer; list_calls_and_conversations requires interactions:read, and a token without it cannot obtain one. A stale revision is refused as a conflict: read it again. There is no undo. Its requestId stays used: replaying the record call that made it is refused as a conflict (interaction_request_deleted) rather than recording it again. A record about an archived person is read-only.",
       "scope": "interactions:write",
       "annotations": {
         "readOnlyHint": false,
@@ -3796,7 +3796,7 @@
       "name": "update_conversation",
       "area": "interactions",
       "title": "Edit a conversation",
-      "description": "Edits one conversation — channelTypeId (from list_conversation_options), contactMethodId (one of the person's contact methods on that channel), happenedAt, title, or messages, which replace every message (an empty list removes them all) — and returns it at its new revision. Send only what changes: an omitted field stays as stored, null clears an optional field, a supplied list replaces the stored list whole, and at least one field besides expectedUpdatedAt is required. Moving it later advances the person's stay-in-touch cadence as recording it would. expectedUpdatedAt is the record's updatedAt from list_calls_and_conversations or the last edit's answer; list_calls_and_conversations requires interactions:read, and a token without it cannot obtain one. A stale revision is refused as a conflict: read it again. A record about an archived person is read-only.",
+      "description": "Edits one conversation — channelTypeId (from list_conversation_options), contactMethodId (one of the person's contact methods on that channel), happenedAt, title, or messages, which replace every message (an empty list removes them all) — and returns it at its new revision. Send only what changes: an omitted field stays as stored, null clears an optional field, a supplied list replaces the stored list whole, and at least one field besides expectedUpdatedAt is required. Moving it later, or adding a newer message, advances the person's stay-in-touch cadence as recording it would. expectedUpdatedAt is the record's updatedAt from list_calls_and_conversations or the last edit's answer; list_calls_and_conversations requires interactions:read, and a token without it cannot obtain one. A stale revision is refused as a conflict: read it again. A record about an archived person is read-only.",
       "scope": "interactions:write",
       "annotations": {
         "readOnlyHint": false,
@@ -3903,7 +3903,7 @@
       "name": "delete_conversation",
       "area": "interactions",
       "title": "Delete a conversation",
-      "description": "Permanently deletes one conversation and its messages: it leaves the person's conversations, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back. expectedUpdatedAt is the record's updatedAt from list_calls_and_conversations or the last edit's answer; list_calls_and_conversations requires interactions:read, and a token without it cannot obtain one. A stale revision is refused as a conflict: read it again. There is no undo. Its requestId stays used: replaying the record call that made it is refused as a conflict (interaction_request_deleted) rather than recording it again. A record about an archived person is read-only.",
+      "description": "Permanently deletes one conversation and its messages: it leaves the person's conversations, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back, and the date it keeps stays the person's last contact when nothing else is recorded. expectedUpdatedAt is the record's updatedAt from list_calls_and_conversations or the last edit's answer; list_calls_and_conversations requires interactions:read, and a token without it cannot obtain one. A stale revision is refused as a conflict: read it again. There is no undo. Its requestId stays used: replaying the record call that made it is refused as a conflict (interaction_request_deleted) rather than recording it again. A record about an archived person is read-only.",
       "scope": "interactions:write",
       "annotations": {
         "readOnlyHint": false,
@@ -4211,7 +4211,7 @@
       "name": "list_reminders",
       "area": "planning",
       "title": "List a person's reminders",
-      "description": "Lists one person's calendar reminders, each with its id, schedule, whether it is active, its next occurrence, and the updatedAt its changes need, and the person's stay-in-touch cadence if they have one (its id, interval, last contact, next due instant, and updatedAt). Pages reminders with limit and nextCursor.",
+      "description": "Lists one person's calendar reminders, each with its id, schedule, whether it is active, its next occurrence, and the updatedAt its changes need (follows names the important date, life event, or task a reminder was made from, which is where such a reminder is changed), and the person's stay-in-touch cadence if they have one (its id, interval, last contact, next due instant, and updatedAt). Pages reminders with limit and nextCursor.",
       "scope": "reminders:read",
       "annotations": {
         "readOnlyHint": true,
@@ -6703,7 +6703,7 @@
       "name": "delete_vocabulary_entry",
       "area": "vocabularies",
       "title": "Delete a vocabulary entry",
-      "description": "Permanently deletes one entry; id and expectedUpdatedAt are its id and updatedAt from list_vocabulary_entries, which requires vocabularies:read; a token without it cannot obtain one. While records still use the entry the call is refused as replacement required, and succeeds only with replacementId, another entry of the same section, to which those records move. Required and seeded entries, emotions, and pet categories cannot be deleted. Vocabularies are administrative: the token's member must currently be an owner or admin of the workspace, or the call is refused as forbidden.",
+      "description": "Permanently deletes one entry; id and expectedUpdatedAt are its id and updatedAt from list_vocabulary_entries, which requires vocabularies:read; a token without it cannot obtain one. While records still use the entry the call is refused as replacement required, and succeeds only with replacementId, another entry of the same section, to which those records move. Required and built-in entries, emotions, and pet categories cannot be deleted, nor can the last entry of contact-method-types, contact-labels, activity-types, life-event-types, gender-options, or reminder-rules: disable it (isActive false) instead. Vocabularies are administrative: the token's member must currently be an owner or admin of the workspace, or the call is refused as forbidden.",
       "scope": "vocabularies:write",
       "annotations": {
         "readOnlyHint": false,

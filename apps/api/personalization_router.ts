@@ -167,10 +167,14 @@ export class PersonalizationRouter implements PersonalizationRepository {
       return { status: "forbidden" };
     }
     const result = await this.routed(command.section).inspect(command) as
-      | { readonly entry: PersonalizationEntry; readonly status: "ready" }
+      | {
+        readonly entry: PersonalizationEntry;
+        readonly lastEntry?: true;
+        readonly status: "ready";
+      }
       | { readonly status: "forbidden" | "not-found" | "unavailable" };
     return result.status === "ready"
-      ? { entry: await this.withCount(command, result.entry), status: "ready" }
+      ? { ...result, entry: await this.withCount(command, result.entry) }
       : result;
   }
 

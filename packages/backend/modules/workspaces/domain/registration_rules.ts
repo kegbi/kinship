@@ -44,19 +44,48 @@ export const WORKSPACE_LOCK_SEEDS_IN_USE: readonly number[] = [
   23, // contact method types and personalization
   29, // tags
   31, // reminder rules
+  37, // starting lists
 ];
 
 /**
+ * How a default's key reads as a label, where the two differ. The first
+ * version of the vocabulary showed the keys themselves.
+ */
+const RELATIONSHIP_LABELS: Readonly<Record<string, string>> = {
+  bestfriend: "best friend",
+  date: "dating",
+  ex: "ex-partner",
+  godfather: "godparent",
+  godson: "godchild",
+  inlovewith: "in love with",
+  lovedby: "loved by",
+  nephew: "niece or nephew",
+  protege: "protégé",
+  subordinate: "direct report",
+  uncle: "aunt or uncle",
+};
+
+function relationshipLabel(key: string): string {
+  return RELATIONSHIP_LABELS[key] ?? key;
+}
+
+/**
  * The relationship vocabulary every workspace is provisioned with.
+ *
+ * A type is written here by its pair of keys, which never change: they are
+ * what an import calls it, and what a workspace seeded by the first version
+ * still shows until it is relabelled. Its labels are what a new workspace
+ * starts with and may rename.
  *
  * Provisioning serialises on an advisory lock keyed by the workspace id with
  * `version` as its seed. Other workspace locks use the same key with the
  * seeds in `WORKSPACE_LOCK_SEEDS_IN_USE`, so a new version must avoid them:
  * sharing a seed with member administration or the workspace lifecycle would
- * make provisioning wait on, or deadlock with, a reset.
+ * make provisioning wait on, or deadlock with, a reset. That is why version 1
+ * was followed by 3.
  */
 export const DEFAULT_RELATIONSHIP_TYPE_VOCABULARY = {
-  version: 1,
+  version: 3,
   types: [
     ["partner", "partner"],
     ["spouse", "spouse"],
@@ -84,15 +113,31 @@ export const DEFAULT_RELATIONSHIP_TYPE_VOCABULARY = {
     ["subordinate", "boss"],
     ["mentor", "protege"],
     ["protege", "mentor"],
-  ].map(([forwardLabel, reverseLabel], sortOrder) => ({
-    forwardLabel: forwardLabel!,
-    reverseLabel: reverseLabel!,
+  ].map(([forwardKey, reverseKey], sortOrder) => ({
+    forwardKey: forwardKey!,
+    forwardLabel: relationshipLabel(forwardKey!),
+    reverseKey: reverseKey!,
+    reverseLabel: relationshipLabel(reverseKey!),
     sortOrder,
   })),
 } as const;
 
 export type DefaultRelationshipType =
   (typeof DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.types)[number];
+
+/** The default a pair of names means, by its keys or its labels, in any case. */
+export function findDefaultRelationshipType(
+  forward: string,
+  reverse: string,
+): DefaultRelationshipType | undefined {
+  const pair = (first: string, second: string) =>
+    `${first.toLowerCase()}\n${second.toLowerCase()}`;
+  const named = pair(forward, reverse);
+  return DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.types.find((type) =>
+    pair(type.forwardKey, type.reverseKey) === named ||
+    pair(type.forwardLabel, type.reverseLabel) === named
+  );
+}
 
 /** What somebody sends to register themselves and their first workspace. */
 export interface FirstWorkspaceRegistrationCommand {

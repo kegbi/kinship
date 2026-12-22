@@ -127,7 +127,11 @@ expand in place without changing route.
   unavailable person's name remains plain text, and personless items do not gain
   a person link.
 - **People to reconnect** shows people whose cadence is due or overdue, with
-  last interaction context and direct log-interaction/open-person actions.
+  last interaction context and direct log-interaction/open-person actions. A
+  person was last in contact at their newest call, conversation, or activity so
+  far, never at a note. With none recorded, the last contact their cadence
+  holds, such as an imported one, stands in. The directory and their own page
+  say the same.
 - **Upcoming** previews the next 30 days. It does not initially render three
   full calendar months. A link or expansion can reveal later items.
 - **Recently viewed people** retains Monica's useful return path but uses actual
@@ -195,6 +199,10 @@ wide. Form content is normally capped around 760–880 px. On mobile,
 link/breadcrumb and current sibling selector instead of placing the complete
 navigation above its content.
 
+`/app/settings` reads the current values it shows in one request,
+`GET /api/v1/settings/overview`. A value whose own page the member's role may
+not open is absent from the answer.
+
 The settings search indexes route titles, section titles, and accepted aliases.
 It navigates to a route and optional `?section=` value; it does not mutate
 settings from search results.
@@ -234,6 +242,14 @@ The accepted personalization deep-link values are:
 - `pet-categories`;
 - `reminder-rules`;
 - `tags`.
+
+A workspace starts with its own ordinary entries — renamable, reorderable, and
+deletable — in contact method types, contact labels, activity types, life event
+types, gender options, and reminder rules, so a first phone number can be saved
+at once. A workspace whose list holds no entry gets them the first time that
+list is read for use, with every reminder rule off so that its deliveries do not
+change. The last entry of these six lists can be turned off but not deleted, so
+a list is never refilled against the workspace's wish.
 
 Only one personalization section is primary at a time. The section navigator
 updates the URL and browser history. Create, rename, replace, reorder, set

@@ -254,7 +254,9 @@ function harness(overrides: {
         `conversation:${command.person.id}:${command.messages.length}`,
       );
       communicationRequests.save({
-        channelTypeId: command.channelType.id,
+        ...(command.channelType
+          ? { channelTypeId: command.channelType.id }
+          : {}),
         ...(command.contactMethod
           ? { contactMethodId: command.contactMethod.id }
           : {}),
@@ -270,7 +272,7 @@ function harness(overrides: {
         ...(command.title ? { title: command.title } : {}),
       });
       return Promise.resolve({
-        channelType: command.channelType,
+        ...(command.channelType ? { channelType: command.channelType } : {}),
         ...(command.contactMethod
           ? { contactMethod: command.contactMethod }
           : {}),

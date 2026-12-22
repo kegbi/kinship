@@ -251,9 +251,11 @@ flows:
       - Keep data in disabled profile modules and refresh affected forms and projections.
       - List every switchable person-workspace section, visible until its first change writes its row; turn it off or on, never delete it. Reorder is stored for the settings list; the person workspace keeps its rail order.
       - Give each contact method type a kind (Email, Phone, Website, social, instant messaging, username, or custom, the default), which vCard and CSV imports file values by (GAP-050).
+      - Start a workspace with ordinary contact method types, contact labels, activity types, life event types, gender options, and reminder rules; the last entry of each of these lists can be turned off but not deleted.
     alternateOutcomes: [
       option-in-use-requires-replacement,
       required-default,
+      last-entry,
       duplicate-name,
       cross-workspace-option,
       member-forbidden,
@@ -839,7 +841,7 @@ flows:
     trigger: The member records communication with a person.
     preconditions: [person-in-active-workspace]
     steps:
-      - Select the channel, direction, participants, and occurrence time.
+      - Select the direction, participants, and occurrence time, and the channel when it is known.
       - Record optional messages, details, and emotions.
       - Persist the communication in the active workspace.
       - Update the person history and last-contact projection.

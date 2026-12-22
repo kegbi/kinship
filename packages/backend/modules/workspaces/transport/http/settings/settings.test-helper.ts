@@ -98,6 +98,25 @@ export function services(
   return {
     browserSecurity: { origin: "http://localhost", secureCookie: false },
     memberUiState: memberUiStateService,
+    overview: {
+      get: () =>
+        Promise.resolve({
+          status: "ready",
+          profile: { name: "Owner Person", email: "owner@example.test" },
+          preferences: {
+            locale: "en",
+            timezone: "Europe/Belgrade",
+            measurementSystem: "metric",
+          },
+          sessions: 1,
+          workspace: {
+            name: "Circle",
+            defaultReminderTime: "12:00",
+            timezone: "Europe/Belgrade",
+          },
+          lists: { contactMethodTypes: 10, relationshipTypes: 29, tags: 0 },
+        }),
+    },
     personalization: {
       isSection: (value): value is "tags" => value === "tags",
       list: () =>

@@ -58,7 +58,7 @@ export interface CommunicationRepository {
   ): Promise<CallRecord | undefined>;
   createConversation(
     command: InteractionActor & {
-      readonly channelType: InteractionOption;
+      readonly channelType?: InteractionOption;
       readonly contactMethod?: { readonly id: string; readonly value: string };
       readonly happenedAt: Date;
       readonly id: string;

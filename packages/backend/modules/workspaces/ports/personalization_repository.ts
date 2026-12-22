@@ -32,7 +32,12 @@ export interface PersonalizationRepository {
       readonly transaction: PersonalizationTransaction;
     },
   ): Promise<
-    | { readonly entry: PersonalizationEntry; readonly status: "ready" }
+    | {
+      readonly entry: PersonalizationEntry;
+      /** The only entry of a list that must keep one, archived or not. */
+      readonly lastEntry?: true;
+      readonly status: "ready";
+    }
     | Failure<"forbidden" | "not-found" | "unavailable">
   >;
   list(
@@ -67,7 +72,7 @@ export interface WorkspacePersonalizationRepository
     | { readonly entry: PersonalizationEntry; readonly status: "ready" }
     | Failure<
       "forbidden" | "not-found" | "unavailable",
-      "invalid" | "required-default" | "stale"
+      "invalid" | "last-entry" | "required-default" | "stale"
     >
   >;
   deletePrepared(

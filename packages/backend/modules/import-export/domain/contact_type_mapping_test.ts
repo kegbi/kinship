@@ -107,6 +107,27 @@ Deno.test("contact type plans support explicit mappings and skips without creati
   );
 });
 
+Deno.test("a source type of no particular kind is the workspace's type of that name", () => {
+  const named = (id: string, kind: string) => ({
+    archived: false,
+    id,
+    kind,
+    name: "CHAT",
+  });
+  assertEquals(
+    contactTypePlan(source, [named("messenger", "im")], []),
+    { status: "ready", mapping: { "1": "messenger" }, create: [] },
+  );
+  assertEquals(
+    contactTypePlan(
+      source.map((type) => ({ ...type, kind: "phone" as const })),
+      [named("messenger", "im")],
+      [],
+    ).status,
+    "decision-required",
+  );
+});
+
 Deno.test("named phone catalogs require choices and retain distinct labels", () => {
   const named = [{
     key: "work",

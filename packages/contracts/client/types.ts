@@ -91,6 +91,9 @@ export interface MemberSession {
   readonly userAgent?: string;
 }
 
+/** Each setting's current value, as far as the member's role may know it. */
+export type SettingsOverview = components["schemas"]["SettingsOverview"];
+
 /** The workspace configuration itself, which the document carries inside its answer. */
 export type WorkspaceSettings = components["schemas"]["WorkspaceSettingsInput"];
 
@@ -285,6 +288,16 @@ export type PersonTransitionInput =
 
 export type InteractionOption = components["schemas"]["InteractionOption"];
 
+/** What an edit of one contact may name, by the contact's kind. */
+export interface InteractionChangeInputByKind {
+  readonly activity: components["schemas"]["ActivityChangeInput"];
+  readonly call: components["schemas"]["CallChangeInput"];
+  readonly conversation: components["schemas"]["ConversationChangeInput"];
+  readonly note: components["schemas"]["NoteChangeInput"];
+}
+
+export type InteractionKind = keyof InteractionChangeInputByKind;
+
 export type InteractionParticipant =
   components["schemas"]["InteractionParticipant"];
 
@@ -294,6 +307,7 @@ export type InteractionInput = components["schemas"]["InteractionInput"];
 
 export type ActivityOrNoteInteraction =
   components["schemas"]["ActivityOrNoteInteraction"];
+export type NoteInteraction = components["schemas"]["NoteInteraction"];
 
 export type CommunicationOptions =
   components["schemas"]["CommunicationOptions"];
@@ -327,7 +341,8 @@ export interface AuditHistoryInput {
 
 export type TodayFavoriteNotes = components["schemas"]["TodayFavoriteNotes"];
 
-export type TodayRecentActivity = components["schemas"]["TodayRecentActivity"];
+export type TodayRecentActivity =
+  components["schemas"]["TodayRecentInteractions"];
 
 export type TaskPerson = components["schemas"]["TaskPerson"];
 
@@ -359,6 +374,8 @@ export type ReminderOccurrenceAcknowledged =
 export type StayInTouchCadence = components["schemas"]["StayInTouchCadence"];
 
 export type ReminderCreateInput = components["schemas"]["ReminderCreateInput"];
+
+export type ReminderEditInput = components["schemas"]["ReminderEditInput"];
 
 export type CadenceCreateInput = components["schemas"]["CadenceCreateInput"];
 
@@ -544,6 +561,8 @@ export interface PeopleDirectoryInput {
   readonly excludePersonId?: string;
   readonly lifecycle?: PeopleDirectoryLifecycle;
   readonly limit?: number;
+  /** Only active people due for contact before the member's day ends. */
+  readonly reachOut?: boolean;
   readonly search?: string;
   readonly selectedPersonId?: string;
   readonly sort?: PeopleDirectorySort;
@@ -789,6 +808,23 @@ export interface PersonRail {
   }>;
   readonly "important-dates": PersonRailSection<ImportantDateList>;
   readonly reminders: PersonRailSection<PersonReminders>;
+  /** The open tasks: earliest due first, undated ones last. */
+  readonly tasks: PersonRailHideableSection<TaskList>;
+  /** The favorite notes, newest first. */
+  readonly notes: PersonRailHideableSection<{
+    readonly items: readonly NoteInteraction[];
+    readonly status: "ready";
+  }>;
+}
+
+/** One person, as `getPerson` reads them. */
+export interface PersonReady {
+  readonly dueInformation: PersonDueInformation;
+  readonly genderOptions?: readonly PersonGenderOption[];
+  readonly person: PersonProfileIdentity;
+  readonly rail?: PersonRail;
+  readonly status: "ready" | "archived";
+  readonly summary?: PersonProfileSummary;
 }
 
 export type GiftStatus = "archived" | "given" | "idea" | "planned" | "received";
@@ -805,6 +841,10 @@ export type DebtStatusInput = components["schemas"]["DebtStatusInput"];
 export type GiftCreateInput = components["schemas"]["GiftCreateInput"];
 
 export type DebtCreateInput = components["schemas"]["DebtCreateInput"];
+
+export type GiftUpdateInput = components["schemas"]["GiftUpdateInput"];
+
+export type DebtUpdateInput = components["schemas"]["DebtUpdateInput"];
 
 export type GiftDebtList = components["schemas"]["GiftDebtList"];
 

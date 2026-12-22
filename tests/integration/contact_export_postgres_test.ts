@@ -101,17 +101,16 @@ async function seed(fixture: SignedInFixture) {
   const hostile = crypto.randomUUID();
   const archived = crypto.randomUUID();
   const deleted = crypto.randomUUID();
-  const email = crypto.randomUUID();
   await sql`insert into crm.people (id, workspace_id, created_by_member_id, given_name, family_name, archived_at, deleted_at)
     values
       (${ada}::uuid, ${fixture.workspaceId}::uuid, ${fixture.memberId}::uuid, 'Ada', 'Lovelace', null, null),
       (${hostile}::uuid, ${fixture.workspaceId}::uuid, ${fixture.memberId}::uuid, '=HYPERLINK("https://evil.test")', null, null, null),
       (${archived}::uuid, ${fixture.workspaceId}::uuid, ${fixture.memberId}::uuid, 'Archie', null, now(), null),
       (${deleted}::uuid, ${fixture.workspaceId}::uuid, ${fixture.memberId}::uuid, 'Deleted', null, null, now())`;
-  await sql`insert into crm.contact_method_types (id, workspace_id, name, kind)
-    values (${email}::uuid, ${fixture.workspaceId}::uuid, 'Email', 'email')`;
   await sql`insert into crm.person_contact_methods (person_id, type_id, value, is_primary, workspace_id)
-    values (${ada}::uuid, ${email}::uuid, 'ada@example.test', true, (select scope.workspace_id from crm.people scope where scope.id = ${ada}::uuid))`;
+    select ${ada}::uuid, type.id, 'ada@example.test', true, type.workspace_id
+    from crm.contact_method_types type
+    where type.workspace_id = ${fixture.workspaceId}::uuid and type.name = 'Email'`;
   await sql`insert into crm.person_dates (person_id, kind, month, day, precision, workspace_id)
     values (${ada}::uuid, 'birthday', 12, 10, 'month_day', (select scope.workspace_id from crm.people scope where scope.id = ${ada}::uuid))`;
   return { ada, archived, deleted, hostile };

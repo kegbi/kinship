@@ -1,6 +1,9 @@
 import type { TransactionScope } from "../../../shared-kernel/transaction.ts";
 import type { Failure } from "../../../shared-kernel/result.ts";
-import type { PeopleActor } from "../../../modules/people/public.ts";
+import type {
+  PeopleActor,
+  PersonAvatarDescriptor,
+} from "../../../modules/people/public.ts";
 import {
   actorMayRead,
   type ActorRevalidation,
@@ -9,6 +12,7 @@ import type { ReadModelTransaction } from "./get_today_interactions.ts";
 
 export interface TodayRecentPerson {
   readonly archived: boolean;
+  readonly avatar?: PersonAvatarDescriptor;
   readonly id: string;
   readonly name: string;
 }

@@ -268,22 +268,31 @@ GAP-053 (`PEOPLE-010`, `TODAY-002`) adds no table and no schema change.
   `people.person-unstarred`, and leaves the person's `updated_at` alone, so an
   open identity editor stays current.
 - The `people-directory` read model gains the starred filter, starred-first, the
-  `last-contacted` order (the person's newest call, or conversation by its
-  newest message, as the person profile's hero reads it, which adds
-  `interactions` to its sources), the `recently-updated` order, and a tag facet
-  of the view's thirty most carried tags. Every order keeps a keyset cursor, the
-  starred state is part of the cursor when starred people lead, and a cursor
-  from before these criteria is stale. The directory's last-contact rule is one
-  aggregate per person over the workspace's calls, threads, and messages,
-  hash-joined to the people on existing indexes, in the read model's own adapter
-  (`people-directory/adapters/postgres/last_contact.ts`), where the architecture
-  check measures its reads of the `interactions` tables. The person profile's
-  adapter keeps the same rule for its one person; the two are duplicated on
-  purpose, each names the other, and an integration test holds them in
-  agreement. A directory page is chosen on its sort keys first and only its rows
-  are drawn with their avatar and tag preview, which keeps every order inside
-  the capacity profile's read budget at the large boundary
+  `last-contacted` and `recently-updated` orders, and a tag facet of the view's
+  thirty most carried tags. Every order keeps a keyset cursor, the starred state
+  is part of the cursor when starred people lead, and a cursor from before the
+  current criteria is stale. A directory page is chosen on its sort keys first
+  and only its rows are drawn with their avatar and tag preview, which keeps
+  every order inside the capacity profile's read budget at the large boundary
   (`tests/integration/people_directory_capacity_postgres_test.ts`).
+- A person was last in contact at their newest call, conversation (by its newest
+  message), or activity they took part in; a note is no contact, and neither is
+  anything still ahead. With none recorded it is the last contact their
+  stay-in-touch cadence holds, which an import brings without the history. The
+  rule is stated once, in `packages/backend/platform/postgres/last_contact.ts`,
+  as one aggregate per person over the workspace's history, and the directory,
+  the person's page, and Today all read it there. The architecture check
+  measures the tables a read model's own adapters name and not that file, so its
+  header names the modules its users declare as sources. The avatar, time zone,
+  and important-date reads beside it work the same way.
+- A directory row also says what the person does, when they were last in
+  contact, their stay-in-touch cadence, and the one nearest thing coming up; a
+  first page counts everybody its filters match and everybody due for contact by
+  the end of the member's day, whom `reachOut=true` lists. All of it is read for
+  the page's own rows alone. `people:read` covers the directory alone, so a
+  personal token is answered none of these fields but the total, and its
+  `reachOut` is refused. The `last-contacted` order it always had stays, and
+  with its cursor still tells when people were last in contact.
 - The `notifications` read model answers `GET /api/v1/notifications` through the
   planning transport. Every arm of its feed is addressed to one member of one
   workspace: their own delivered in-app reminder occurrences, their own email
@@ -295,6 +304,12 @@ GAP-053 (`PEOPLE-010`, `TODAY-002`) adds no table and no schema change.
   reads it with the `workspaces` rule, and marking read is the `workspaces`
   interface-state use case, which validates it and only moves it forward.
   Workspace-admin-only items, such as a member leaving, are left out.
+- The `settings-overview` read model answers `GET /api/v1/settings/overview`
+  through the workspaces transport: each setting's current value, in one
+  read-only transaction of two statements, and a third for what only owners and
+  admins manage, which another member's request never runs. The member's name,
+  address, and live sessions come through identity's facade, so the read model
+  reads no identity table.
 
 ### Request tombstones (MCP-E3)
 
@@ -644,7 +659,9 @@ activities, calls, and conversations and reads their capture options, but reads,
 edits, and deletes no historic content; `interactions:write` edits and deletes
 them. Two read grants are composite and say so in the token form: `search:read`
 returns people and matching notes, activities, journal posts, and tasks, and
-`today:read` returns every Today region, whatever other grants the token holds.
+`today:read` returns every Today region, whatever other grants the token holds,
+except that its recent activity lists notes and activities only: the calls and
+conversations a session sees there need `interactions:read` on their own route.
 `people:delete` and `people:merge` are destructive grants of their own that
 `people:write` never implies, and neither the "Read-only agent" nor the "Full
 CRM agent" preset ticks them or the administrative `vocabularies:write`. Upload
@@ -686,14 +703,14 @@ current membership, secret — records the use, runs the legal guard, and never
 reads a session cookie. A calendar feed's secret is never accepted there, even
 under the personal prefix.
 
-Identity, sessions, security, the member's own profile and preferences, legal
-acceptance, members and invitations, workspace settings other than the
-personalization vocabularies, personal and workspace lifecycle, API token
-management, calendar feed settings, DAV, imports and exports, audit history,
-notifications, storage settings, the aggregate person reads (`getPerson`, the
-person timeline, and `recordPersonView`), `createRelatedPersonRelationship`
-(which would need two grants), avatar writes, and
-`acknowledgeReminderOccurrence` keep session admission;
+Identity, sessions, security, the member's own profile and preferences, the
+settings overview, legal acceptance, members and invitations, workspace settings
+other than the personalization vocabularies, personal and workspace lifecycle,
+API token management, calendar feed settings, DAV, imports and exports, audit
+history, notifications, storage settings, the aggregate person reads
+(`getPerson`, the person timeline, and `recordPersonView`),
+`createRelatedPersonRelationship` (which would need two grants), avatar writes,
+and `acknowledgeReminderOccurrence` keep session admission;
 [`authorization-matrix.yaml`](authorization-matrix.yaml) states the same rules
 as invariants.
 

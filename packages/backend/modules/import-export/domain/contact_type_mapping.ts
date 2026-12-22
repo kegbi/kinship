@@ -41,10 +41,12 @@ export function matchingContactType(
   types: readonly WorkspaceContactType[],
 ): WorkspaceContactType | undefined {
   const active = types.filter((type) => !type.archived);
-  return active.find((type) =>
-    normalized(type.name) === normalized(source.name) &&
-    type.kind === source.kind
-  ) ??
+  const named = active.filter((type) =>
+    normalized(type.name) === normalized(source.name)
+  );
+  return named.find((type) => type.kind === source.kind) ??
+    // A custom source type says nothing about its kind, so its name decides.
+    (source.kind === "custom" ? named[0] : undefined) ??
     ((source.kind === "url" ? ["website", "url"] : [source.kind]).includes(
         normalized(source.name),
       ) && ["email", "phone", "url"].includes(source.kind)

@@ -212,7 +212,7 @@ export const VOCABULARY_TOOLS: readonly AgentTool[] = [
     name: "delete_vocabulary_entry",
     title: "Delete a vocabulary entry",
     description:
-      `Permanently deletes one entry; id and expectedUpdatedAt are its id and updatedAt from list_vocabulary_entries, which requires vocabularies:read; a token without it cannot obtain one. While records still use the entry the call is refused as replacement required, and succeeds only with replacementId, another entry of the same section, to which those records move. Required and seeded entries, emotions, and pet categories cannot be deleted. ${ADMIN}`,
+      `Permanently deletes one entry; id and expectedUpdatedAt are its id and updatedAt from list_vocabulary_entries, which requires vocabularies:read; a token without it cannot obtain one. While records still use the entry the call is refused as replacement required, and succeeds only with replacementId, another entry of the same section, to which those records move. Required and built-in entries, emotions, and pet categories cannot be deleted, nor can the last entry of contact-method-types, contact-labels, activity-types, life-event-types, gender-options, or reminder-rules: disable it (isActive false) instead. ${ADMIN}`,
     route: deletePersonalizationEntry,
   }),
 ];

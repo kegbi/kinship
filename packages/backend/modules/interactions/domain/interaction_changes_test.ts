@@ -392,3 +392,44 @@ Deno.test("[MCP-D1] the changed fields, people, and occurrence follow what was s
   );
   assertEquals(participantsOf(conversation), [grace]);
 });
+
+Deno.test("a conversation counts as contact from its newest message, stored or edited", () => {
+  const message = (writtenAt: string) => ({
+    content: "Hello",
+    direction: "inbound" as const,
+    id,
+    writtenAt,
+  });
+  const stored: StoredCommunication = {
+    createdAt: revision,
+    happenedAt: "2026-08-14T18:15:00.000Z",
+    id,
+    kind: "conversation",
+    messages: [
+      message("2026-08-14T18:20:00.000Z"),
+      message("2026-08-16T09:00:00.000Z"),
+      message("2026-08-14T18:25:00.000Z"),
+    ],
+    personId: grace,
+  };
+  assertEquals(
+    [
+      occurrenceOf(stored, { kind: "conversation", title: null }),
+      occurrenceOf(stored, {
+        happenedAt: new Date("2026-08-20T10:00:00Z"),
+        kind: "conversation",
+      }),
+      occurrenceOf(stored, {
+        kind: "conversation",
+        messages: [message("2026-08-19T08:00:00.000Z")],
+      }),
+      occurrenceOf(stored, { kind: "conversation", messages: [] }),
+    ],
+    [
+      "2026-08-16T09:00:00.000Z",
+      "2026-08-20T10:00:00.000Z",
+      "2026-08-19T08:00:00.000Z",
+      stored.happenedAt,
+    ],
+  );
+});

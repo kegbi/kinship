@@ -527,6 +527,103 @@ Deno.test("[PEOPLE-007] removing the avatar removes a quarantined avatar and the
   );
 });
 
+Deno.test("[PEOPLE-007] tasks, relationships, and Today draw a person as the directory does", async () => {
+  const owner = await api.register(
+    `avatar-everywhere-${crypto.randomUUID()}@example.test`,
+    "Everywhere",
+  );
+  const ada = await createPerson(api, owner, "Ada");
+  const lin = await createPerson(api, owner, "Lin");
+  await storedAvatar(owner, ada);
+  const held = await storedAvatar(owner, lin);
+  await sql`
+    update crm.files set status = 'quarantined' where id = ${held}::uuid
+  `;
+  const answer = async <Body>(
+    path: string,
+    method: "GET" | "POST" = "GET",
+    body?: unknown,
+  ): Promise<Body> => {
+    const response = await api.request(owner, `/api/v1${path}`, method, body);
+    assert(response.ok, `${method} ${path} answered ${response.status}`);
+    return await response.json() as Body;
+  };
+  const types = await answer<{ readonly options: readonly { id: string }[] }>(
+    "/relationship-types",
+  );
+  await answer(`/people/${ada}/relationships`, "POST", {
+    relationshipTypeId: types.options[0]!.id,
+    targetPersonId: lin,
+  });
+  for (const personId of [ada, lin]) {
+    await answer("/tasks", "POST", {
+      dueAt: new Date().toISOString(),
+      personId,
+      requestId: crypto.randomUUID(),
+      title: "Send the photos",
+    });
+    await answer(`/people/${personId}/view`, "POST");
+  }
+
+  type Drawn = {
+    readonly avatar?: AvatarBody["avatar"];
+    readonly id: string;
+  };
+  type Tasks = { readonly items: readonly { readonly person: Drawn }[] };
+  // Each list has its own order, so the two are looked up by id.
+  const drawn = (people: readonly Drawn[]) =>
+    Object.fromEntries(
+      [ada, lin].map((
+        id,
+      ) => [id, people.find((person) => person.id === id)?.avatar]),
+    );
+  const other = async (personId: string) => {
+    const [found] = (await answer<{
+      readonly relationships: readonly {
+        readonly display: {
+          readonly avatar?: AvatarBody["avatar"];
+          readonly personId: string;
+        };
+      }[];
+    }>(`/people/${personId}/relationships`)).relationships;
+    return { avatar: found!.display.avatar, id: found!.display.personId };
+  };
+  const expected = {
+    [ada]: await directoryAvatar(owner, ada),
+    [lin]: await directoryAvatar(owner, lin),
+  };
+  assert(expected[ada]?.imageUrl, "an available image is drawn");
+  assertEquals(expected[lin]?.imageUrl, undefined, "a held one is not");
+  assertEquals(
+    {
+      attention: drawn(
+        (await answer<
+          { readonly attention: { readonly today: Tasks["items"] } }
+        >("/today/attention")).attention.today.map(({ person }) => person),
+      ),
+      recent: drawn(
+        (await answer<{ readonly people: readonly Drawn[] }>(
+          "/today/recent-people",
+        )).people,
+      ),
+      relationships: drawn([await other(ada), await other(lin)]),
+      tasks: drawn(
+        (await answer<Tasks>("/tasks")).items.map(({ person }) => person),
+      ),
+      todayTasks: drawn(
+        (await answer<Tasks>("/today/tasks")).items.map(({ person }) => person),
+      ),
+    },
+    {
+      attention: expected,
+      recent: expected,
+      relationships: expected,
+      tasks: expected,
+      todayTasks: expected,
+    },
+  );
+});
+
 Deno.test("[PEOPLE-007] a replacement that cannot be linked is discarded whatever happened meanwhile, within its own workspace", async () => {
   const owner = await api.register(
     `avatar-race-${crypto.randomUUID()}@example.test`,

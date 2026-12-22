@@ -59,6 +59,18 @@ interface Wording {
   >;
 }
 
+/** The answer also holds calls and conversations, which this list cannot draw. */
+async function getRecentNotesAndActivities(
+  workspaceId: string,
+): ReturnType<Wording["read"]> {
+  const answer = await getTodayRecentActivity(workspaceId);
+  if (!answer.ok) return answer;
+  const items = answer.value.items.filter((item) =>
+    item.kind === "activity" || item.kind === "note"
+  );
+  return { ...answer, value: { items } };
+}
+
 const WORDING: Readonly<Record<Projection, Wording>> = {
   favorites: {
     badge: "Reference",
@@ -89,7 +101,7 @@ const WORDING: Readonly<Record<Projection, Wording>> = {
     loading: "Loading recent activity…",
     noSession: "Recent activity is unavailable.",
     prefix: "today-recent-activity",
-    read: getTodayRecentActivity,
+    read: getRecentNotesAndActivities,
     retry: "Retry recent activity",
   },
 };

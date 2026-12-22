@@ -386,9 +386,9 @@ Deno.test("[MCP-C2] PostgreSQL an agent builds a person's record across every ar
     isPartial: false,
   })).person.id as string;
 
-  // A new workspace has no contact types yet; the agent makes one.
+  // The agent adds a contact type to the ones the workspace starts with.
   await use(s, "create_contact_method_type", {
-    name: "Email",
+    name: "School email",
     contactKind: "email",
   });
   const contactSection = await use(s, "list_profile_facts", {
@@ -397,7 +397,7 @@ Deno.test("[MCP-C2] PostgreSQL an agent builds a person's record across every ar
     includeOptions: "true",
   });
   const contactType = (contactSection.options as Json[]).find((option) =>
-    option.kind === "contact-type" && option.name === "Email"
+    option.kind === "contact-type" && option.name === "School email"
   );
   assert(
     contactType !== undefined,

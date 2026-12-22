@@ -393,7 +393,9 @@ export function createInteractionRoutes(
         requestId: input.data.requestId,
       }
       : {
-        channelTypeId: input.data.channelTypeId,
+        ...(input.data.channelTypeId
+          ? { channelTypeId: input.data.channelTypeId }
+          : {}),
         ...(input.data.contactMethodId
           ? { contactMethodId: input.data.contactMethodId }
           : {}),
@@ -579,9 +581,10 @@ export function createInteractionRoutes(
   mount(routes, getTodayRecentActivity, session, async (context) => {
     const actor = await recentActivityActor(context);
     if (actor instanceof Response) return actor;
-    const result = await services.today.getRecentActivity(actor).catch(() =>
-      undefined
-    );
+    const result = await services.today.getRecentActivity(actor, {
+      // A token is answered what the route's `forTokens` publishes.
+      communications: actor.apiTokenId === undefined,
+    }).catch(() => undefined);
     if (!result) return definedProblem(context, RECENT_ACTIVITY_UNAVAILABLE);
     if (result.status === "forbidden") return failure(context, result);
     context.header("Cache-Control", "private, no-store");

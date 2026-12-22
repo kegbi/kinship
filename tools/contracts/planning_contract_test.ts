@@ -5,6 +5,12 @@ import type {
   TaskCreateInput,
 } from "../../packages/contracts/generated/auth-client.ts";
 import * as generatedClient from "../../packages/contracts/generated/auth-client.ts";
+import { peopleDirectoryPerson } from "../../packages/contracts/schemas/people.ts";
+import {
+  cadenceCreateInput,
+  stayInTouchCadence,
+  todayCadenceAttentionItem,
+} from "../../packages/contracts/schemas/planning.ts";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -406,6 +412,7 @@ Deno.test("TODAY-001 contract is closed, bounded, and runtime validated", () => 
         person: { archived: false, id: crypto.randomUUID(), name: "Ada" },
         title: "Ada moved",
       }, {
+        dateKind: "birthday",
         dueAt: "2026-08-18T09:00:00.000Z",
         id: crypto.randomUUID(),
         kind: "important-date",
@@ -475,4 +482,49 @@ Deno.test("TODAY-001 contract is closed, bounded, and runtime validated", () => 
   }
   parse({ ...valid, timezone: "UTC" });
   parse({ ...valid, timezone: "America/New_York" });
+});
+
+Deno.test("PLANNING-002 every answer takes an imported cadence longer than a member can ask for", () => {
+  const id = crypto.randomUUID();
+  const at = "2026-12-22T10:00:00.000000Z";
+  const every = { intervalCount: 180, intervalUnit: "day" };
+  for (
+    const [name, answer, value] of [
+      ["the person's cadence", stayInTouchCadence, {
+        ...every,
+        id,
+        isActive: true,
+        nextDueAt: at,
+        personId: id,
+        updatedAt: at,
+      }],
+      ["Today", todayCadenceAttentionItem, {
+        ...every,
+        dueAt: at,
+        id,
+        kind: "cadence",
+        person: { archived: false, id, name: "Ada" },
+        title: "Reach out to Ada",
+      }],
+      ["the directory", peopleDirectoryPerson, {
+        cadence: { ...every, nextDueAt: at },
+        givenName: "Ada",
+        id,
+        isPartial: false,
+        isStarred: false,
+        lifecycle: "active",
+        tagCount: 0,
+        tags: [],
+      }],
+    ] as const
+  ) {
+    const { error } = answer.safeParse(value);
+    assert(!error, `${name} refuses the cadence: ${error}`);
+  }
+  const asked = { ...every, personId: id, requestId: id };
+  assert(
+    !cadenceCreateInput.safeParse(asked).success &&
+      cadenceCreateInput.safeParse({ ...asked, intervalCount: 100 }).success,
+    "a member asks for at most a hundred",
+  );
 });

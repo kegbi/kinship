@@ -14,7 +14,7 @@ const owner = {
   workspaceId: "workspace-a",
 };
 
-function fixture() {
+function fixture(options: { readonly lastEntry?: true } = {}) {
   const effects: string[] = [];
   const mutations: unknown[] = [];
   const transaction: PersonalizationTransaction = { opaque: {} };
@@ -52,6 +52,7 @@ function fixture() {
             sortOrder: 0,
             updatedAt: "2026-08-16T11:00:00.000000Z",
           },
+          ...options,
           status: "ready" as const,
         });
       },
@@ -140,6 +141,20 @@ Deno.test("WORKSPACE-003 previews references before destructive mutation", async
   });
   assert(result.status === "replacement-required", "in-use option is retained");
   assert(result.referenceCount === 2, "impact count is returned");
+  assert(
+    !effects.some((effect) => effect.startsWith("mutate:")),
+    "no write occurs",
+  );
+});
+
+Deno.test("the last entry of a list is refused before a replacement is asked for", async () => {
+  const { effects, service } = fixture({ lastEntry: true });
+  const result = await service.mutate(owner, "contact-labels", {
+    action: "delete",
+    expectedUpdatedAt: "2026-08-16T11:00:00.000000Z",
+    id: "option-a",
+  });
+  assert(result.status === "last-entry", "there is nothing to move them to");
   assert(
     !effects.some((effect) => effect.startsWith("mutate:")),
     "no write occurs",

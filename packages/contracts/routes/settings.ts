@@ -33,6 +33,7 @@ import {
   profileSettings,
   sessionRevoked,
   sessionSettings,
+  settingsOverview,
   workspaceSettings,
   workspaceSettingsInput,
 } from "../schemas/settings.ts";
@@ -79,6 +80,26 @@ export const saveMemberUiState = defineRoute({
       },
     },
     ...problemResponses(400, 401, 403, 409, 503),
+  },
+});
+
+export const getSettingsOverview = defineRoute({
+  method: "get",
+  path: "/api/v1/settings/overview",
+  operationId: "getSettingsOverview",
+  security: [{ kinship_session: [] }],
+  request: {
+    headers: workspaceHeaders,
+  },
+  responses: {
+    200: {
+      description:
+        "Each setting's current value; what the member's role may not open is absent",
+      content: {
+        "application/json": settingsOverview,
+      },
+    },
+    ...problemResponses(401, 403, 503),
   },
 });
 
@@ -202,7 +223,7 @@ export const deletePersonalizationEntry = defineRoute({
   path: "/api/v1/settings/personalization/{section}/{id}",
   operationId: "deletePersonalizationEntry",
   description:
-    "Personal tokens require vocabularies:write. Deletes one entry; send expectedUpdatedAt, and an optional replacementId, in the query string. While records still refer to the entry, the answer is replacement required with the count, and the delete succeeds only with a replacementId of another entry of the same section in the same workspace, to which those records move. Required or seeded entries cannot be deleted. These are administrative vocabularies: the token's issuer must currently be an owner or admin of the token's workspace, and is otherwise forbidden. Does not grant read access. Cookie-authenticated writes require the exact configured Origin; bearer writes require no Cookie or Origin.",
+    "Personal tokens require vocabularies:write. Deletes one entry; send expectedUpdatedAt, and an optional replacementId, in the query string. While records still refer to the entry, the answer is replacement required with the count, and the delete succeeds only with a replacementId of another entry of the same section in the same workspace, to which those records move. Required and built-in entries, such as the default relationship types, cannot be deleted. Neither can the last entry of contact-method-types, contact-labels, activity-types, life-event-types, gender-options, or reminder-rules: disable it instead. These are administrative vocabularies: the token's issuer must currently be an owner or admin of the token's workspace, and is otherwise forbidden. Does not grant read access. Cookie-authenticated writes require the exact configured Origin; bearer writes require no Cookie or Origin.",
   tokenScope: "vocabularies:write",
   security: [{ kinship_session: [] }, { kinship_api_token: [] }],
   request: {
@@ -433,6 +454,7 @@ export const updateWorkspaceSettings = defineRoute({
 export const SETTINGS_ROUTES: readonly RouteDescriptor[] = [
   getMemberUiState,
   saveMemberUiState,
+  getSettingsOverview,
   listManagedMembers,
   updateManagedMember,
   listPersonalizationEntries,

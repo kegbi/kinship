@@ -11,6 +11,7 @@ import { PostgresPeopleTransaction } from "../../packages/backend/modules/people
 import { PostgresProfileFactRepository } from "../../packages/backend/modules/people/adapters/postgres/profile_fact_repository.ts";
 import {
   assertCrossWorkspaceRefused,
+  clearStartingLists,
   revocableActor,
 } from "../support/database.ts";
 import {
@@ -160,6 +161,7 @@ Deno.test({
     const tagId = crypto.randomUUID();
     const foreignTagId = crypto.randomUUID();
     const foreignOrganizationId = crypto.randomUUID();
+    await clearStartingLists(sql, owner.workspaceId);
     await sql`
       insert into crm.contact_method_types (id, workspace_id, name, is_archived)
       values (${typeId}, ${owner.workspaceId}, 'Email', false),

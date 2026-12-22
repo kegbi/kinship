@@ -2,14 +2,26 @@ import { sql } from "kysely";
 import { pickDefined } from "../../../../platform/postgres/rows.ts";
 import { databaseFromSession } from "../../../../platform/postgres/session.ts";
 import type {
+  IdentityAccountOverview,
+  IdentityAccountOverviewFacade,
   IdentityAccountSettingsFacade,
   IdentityProfile,
   IdentitySessionSummary,
 } from "../../ports/account_settings.ts";
 import { SecureTokenService } from "../crypto/secure_tokens.ts";
 
+/** The account's sessions that are signed in now. */
+const liveSessions = (
+  command: { readonly now: Date; readonly userId: string },
+) =>
+  sql`
+    crm.user_sessions
+    where user_id = ${command.userId}::uuid and revoked_at is null
+      and purpose = 'authenticated' and expires_at > ${command.now}
+  `;
+
 export class PostgresIdentityAccountSettings
-  implements IdentityAccountSettingsFacade {
+  implements IdentityAccountOverviewFacade, IdentityAccountSettingsFacade {
   constructor(
     private readonly tokens: SecureTokenService,
   ) {}
@@ -38,6 +50,19 @@ export class PostgresIdentityAccountSettings
     return result.rows[0];
   }
 
+  async readOverview(
+    command: Parameters<IdentityAccountOverviewFacade["readOverview"]>[0],
+  ): Promise<IdentityAccountOverview | undefined> {
+    const result = await sql<IdentityAccountOverview>`
+      select email::text,
+        trim(concat_ws(' ', trim(first_name), trim(last_name))) as name,
+        (select count(*)::int from ${liveSessions(command)}) as sessions
+      from crm.users where id = ${command.userId}::uuid and status = 'active'
+        and deleted_at is null
+    `.execute(databaseFromSession(command.transaction));
+    return result.rows[0];
+  }
+
   async listSessions(
     command: Parameters<IdentityAccountSettingsFacade["listSessions"]>[0],
   ): Promise<readonly IdentitySessionSummary[]> {
@@ -52,11 +77,9 @@ export class PostgresIdentityAccountSettings
       readonly userAgent: string | null;
     }>`
       select id::text, created_at as "createdAt", last_seen_at as "lastSeenAt",
-        expires_at as "expiresAt", ip_address::text as "ipAddress",
+        expires_at as "expiresAt", host(ip_address) as "ipAddress",
         user_agent as "userAgent", session_hash = ${currentHash} as current
-      from crm.user_sessions
-      where user_id = ${command.userId}::uuid and revoked_at is null
-        and purpose = 'authenticated' and expires_at > ${command.now}
+      from ${liveSessions(command)}
       order by current desc, last_seen_at desc, id
     `.execute(databaseFromSession(command.transaction));
     return result.rows.map((row) => ({

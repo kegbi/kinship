@@ -182,7 +182,11 @@ export type PersonalizationMutationResult =
   | { readonly referenceCount: number; readonly status: "replacement-required" }
   | Failure<
     "conflict" | "forbidden" | "not-found" | "unavailable",
-    "invalid" | "replacement-conflict" | "required-default" | "stale"
+    | "invalid"
+    | "last-entry"
+    | "replacement-conflict"
+    | "required-default"
+    | "stale"
   >;
 
 /** True when the text names a section this module personalizes. */

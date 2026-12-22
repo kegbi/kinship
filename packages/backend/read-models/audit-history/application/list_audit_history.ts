@@ -40,7 +40,17 @@ export interface AuditHistoryRepositoryItem {
 export interface AuditHistoryItem
   extends Omit<AuditHistoryRepositoryItem, "payload"> {
   readonly details: Readonly<Record<string, AuditDetail>>;
+  /** The people the details identify, those who still exist, each once. */
+  readonly people?: readonly { readonly id: string; readonly name: string }[];
   readonly redacted: boolean;
+  /** The type's current label, from the first person's side, if they exist. */
+  readonly relationshipType?: string;
+}
+
+/** Current names of what a page's details identify, by identifier. */
+export interface AuditNames {
+  readonly people: ReadonlyMap<string, string>;
+  readonly relationshipTypes: ReadonlyMap<string, string>;
 }
 
 export interface AuditHistoryRepository {
@@ -57,6 +67,7 @@ export interface AuditHistoryRepository {
   ): Promise<
     | {
       readonly items: readonly AuditHistoryRepositoryItem[];
+      readonly names?: AuditNames;
       readonly next?: { readonly id: string; readonly timestamp: string };
       readonly person?: { readonly id: string; readonly name: string };
       readonly status: "archived" | "ready";
@@ -332,6 +343,58 @@ function redact(
   };
 }
 
+/** The payload keys that identify people, in the order a reader expects. */
+const PERSON_KEYS = [
+  "participantIds",
+  "personId",
+  "fromPersonId",
+  "toPersonId",
+] as const;
+
+/**
+ * What an event's accepted details identify. An identifier the action may not
+ * carry is redacted from the details, so it is never looked up either.
+ */
+export function auditReferences(
+  item: Pick<AuditHistoryRepositoryItem, "action" | "payload">,
+): {
+  readonly personIds: readonly string[];
+  readonly relationshipTypeIds: readonly string[];
+} {
+  const { details } = redact(item.action, item.payload);
+  const identifiers = (key: string): readonly string[] => {
+    const value = details[key];
+    if (typeof value === "string") return [value];
+    return Array.isArray(value) ? value : [];
+  };
+  return {
+    personIds: [...new Set(PERSON_KEYS.flatMap(identifiers))],
+    relationshipTypeIds: identifiers("relationshipTypeId"),
+  };
+}
+
+function namesOf(
+  item: AuditHistoryRepositoryItem,
+  names: AuditNames | undefined,
+): Pick<AuditHistoryItem, "people" | "relationshipType"> {
+  if (!names) return {};
+  const { personIds, relationshipTypeIds } = auditReferences(item);
+  const people = personIds.flatMap((id) => {
+    const name = names.people.get(id);
+    return name === undefined ? [] : [{ id, name }];
+  });
+  // Read from the first person's side, so beside the other person alone it
+  // would say the opposite.
+  const relationshipType =
+    people.some(({ id }) => id === item.payload.fromPersonId)
+      ? relationshipTypeIds.map((id) => names.relationshipTypes.get(id))[0]
+      : undefined;
+  return {
+    ...(people.length > 0 ? { people } : {}),
+    ...(relationshipType ? { relationshipType } : {}),
+  };
+}
+
 interface CursorBody {
   readonly action: string | null;
   readonly actorMemberId: string | null;
@@ -498,9 +561,10 @@ export function createAuditHistory(dependencies: {
       });
       if (!("items" in result)) return result;
       return {
-        items: result.items.map(({ payload, ...item }) => ({
+        items: result.items.map(({ payload, ...item }): AuditHistoryItem => ({
           ...item,
           ...redact(item.action, payload),
+          ...namesOf({ ...item, payload }, result.names),
         })),
         ...(result.next
           ? {

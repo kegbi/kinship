@@ -42,6 +42,7 @@ import {
 import {
   composeFiles,
   composeObjectStorage,
+  drawableAvatarImages,
   filePersonMergeParticipant,
 } from "../../packages/backend/modules/files/composition.ts";
 import type {
@@ -99,6 +100,7 @@ import type {
   CommunicationManagement,
   InteractionChanges,
   InteractionManagement,
+  InteractionRecordedPublisher,
 } from "../../packages/backend/modules/interactions/public.ts";
 import {
   composeJournal,
@@ -172,6 +174,7 @@ import { composeNotifications } from "../../packages/backend/read-models/notific
 import type { Notifications } from "../../packages/backend/read-models/notifications/public.ts";
 import { composeSearch } from "../../packages/backend/read-models/search/composition.ts";
 import type { WorkspaceSearch } from "../../packages/backend/read-models/search/public.ts";
+import { composeSettingsOverview } from "../../packages/backend/read-models/settings-overview/composition.ts";
 import { composeToday } from "../../packages/backend/read-models/today/composition.ts";
 import type {
   TodayAttention,
@@ -297,6 +300,7 @@ export interface ApiServices extends RegistrationHttpServices {
     WorkspaceLifecycleHttpServices["workspaceLifecycle"];
   readonly protectedSessions?: AuthenticationHttpServices["protectedSessions"];
   readonly settings?: SettingsHttpServices["settings"];
+  readonly settingsOverview?: SettingsHttpServices["overview"];
   readonly personalization?: SettingsHttpServices["personalization"];
   readonly people?: PeopleHttpServices["people"];
   readonly recentPeople?: PeopleHttpServices["recentPeople"];
@@ -505,7 +509,8 @@ export function createApiApp(services?: ApiServices): Hono<RequestIdEnv> {
         );
       }
       if (
-        services.settings && services.personalization && services.memberUiState
+        services.settings && services.settingsOverview &&
+        services.personalization && services.memberUiState
       ) {
         api.route(
           "/",
@@ -513,6 +518,7 @@ export function createApiApp(services?: ApiServices): Hono<RequestIdEnv> {
             ...(services.apiTokens ? { apiTokens: services.apiTokens } : {}),
             browserSecurity: services.browserSecurity,
             memberUiState: services.memberUiState,
+            overview: services.settingsOverview,
             protectedSessions: services.protectedSessions,
             personalization: services.personalization,
             settings: services.settings,
@@ -904,13 +910,17 @@ export function recentPersonScope(
  * participant that rewrites its own rows and the root registers them here,
  * the way the workspace-cascade impact map is assembled. Planning runs before
  * people's own tables so the reminders a dropped date drives are already the
- * primary's when planning retires them. `person_merge_postgres_test.ts`
- * compares what these name with every foreign key to `crm.people`.
+ * primary's when planning retires them, and after interactions, which tells
+ * both people's cadences of the newest contact while planning still holds two.
+ * `person_merge_postgres_test.ts` compares what these name with every foreign
+ * key to `crm.people`.
  */
-export function personMergeParticipants(): readonly PersonMergeParticipant[] {
+export function personMergeParticipants(
+  contact: InteractionRecordedPublisher,
+): readonly PersonMergeParticipant[] {
   return [
     relationshipPersonMergeParticipant(),
-    interactionPersonMergeParticipant(),
+    interactionPersonMergeParticipant(contact),
     journalPersonMergeParticipant(),
     planningPersonMergeParticipant(),
     giftPersonMergeParticipant(),
@@ -1080,7 +1090,7 @@ export function composeApiServices(
     subjectKeyset,
   });
   const configuration = composeWorkspaceBoundaries();
-  const persons = personBoundary();
+  const persons = personBoundary(drawableAvatarImages());
   const files = composeFiles(shared, {
     importPeople: persons,
     giftTarget: giftAttachmentTarget(),
@@ -1100,7 +1110,11 @@ export function composeApiServices(
       shared,
       configuration.reminderDelivery,
     ),
-    mergeParticipants: personMergeParticipants(),
+    // Planning is composed from people, so its hook is reached when it is used.
+    mergeParticipants: personMergeParticipants({
+      interactionRecorded: (event) =>
+        planning.reminders.interactionRecorded(event),
+    }),
     profileFactWorkspace: configuration.profileFacts,
     importContactTypes: configuration.contactMethodTypes,
     restorePublisher: personRestoreReminderPublisher(
@@ -1220,6 +1234,7 @@ export function composeApiServices(
     // Planning's hook: changing a timezone reschedules the reminders it owns.
     planningPublisher: planning.reminders,
     recentPeople: recentPersonScope(persons),
+    reminderRules: planning.startingRules,
     responseEqualizer: options.responseEqualizer ??
       createAuthenticationResponseEqualizer(
         DEFAULT_AUTHENTICATION_RESPONSE_FLOOR_MS,
@@ -1305,7 +1320,8 @@ export function composeApiServices(
       importantDates: people.importantDates,
       relationships: relationships.relationships,
       reminders: planning.reminders,
-    }),
+      tasks: planning.tasks,
+    }, configuration.startingLists),
     profileFacts: people.profileFacts,
     protectedSessions: workspaces.protectedSessions,
     readiness: () => databaseReadiness(database),
@@ -1316,6 +1332,9 @@ export function composeApiServices(
     retryVerificationDelivery: workspaces.retryVerificationDelivery,
     search: composeSearch(shared),
     settings: workspaces.settings,
+    settingsOverview: composeSettingsOverview(shared, {
+      accounts: identity.accountSettings,
+    }),
     stars: people.stars,
     storageSettings: files.storageSettings,
     tagFacet: directory.tagFacet,

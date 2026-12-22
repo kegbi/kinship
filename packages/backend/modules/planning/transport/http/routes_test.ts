@@ -555,6 +555,7 @@ Deno.test("TODAY-001 HTTP returns only a closed bounded attention projection", a
         title: task.title,
       }],
       today: [{
+        dateKind: "birthday",
         dueAt: task.dueAt,
         id: crypto.randomUUID(),
         kind: "important-date" as const,

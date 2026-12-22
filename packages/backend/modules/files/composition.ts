@@ -19,6 +19,7 @@ import {
   createS3CompatibleClient,
   S3CompatibleObjectStorage,
 } from "./adapters/object_storage/s3_compatible_object_storage.ts";
+import { PostgresDrawableAvatarImages } from "./adapters/postgres/drawable_avatar_images.ts";
 import { PostgresExportFileBoundary } from "./adapters/postgres/export_file_boundary.ts";
 import { PostgresFileMetadataRepository } from "./adapters/postgres/file_metadata_repository.ts";
 import { PostgresGiftAttachmentBoundary } from "./adapters/postgres/gift_attachment_boundary.ts";
@@ -106,6 +107,14 @@ export function composeFiles(shared: SharedComposition, ports: FilePorts) {
       transaction: shared.peopleTransaction,
     }),
   };
+}
+
+/**
+ * Which stored images people may draw as avatars. It depends on nothing the
+ * module composes, so the root hands it to the person boundary first.
+ */
+export function drawableAvatarImages(): PostgresDrawableAvatarImages {
+  return new PostgresDrawableAvatarImages();
 }
 
 /**

@@ -22,6 +22,8 @@ const relationshipPage = { relationships: [], status: "ready" as const };
 const typePage = { options: [], selected: [], status: "ready" as const };
 const datePage = { dates: [], status: "archived" as const };
 const reminderPage = { cadences: [], reminders: [], status: "ready" as const };
+const taskPage = { items: [], status: "ready" as const };
+const nothingHidden: ReadonlySet<string> = new Set();
 
 interface Recorded {
   readonly calls: string[];
@@ -76,6 +78,11 @@ function sources(
         list: (received: unknown, person: string) =>
           read("important-dates", datePage, received, person),
       },
+      notes: {
+        listFavoriteNotes: (
+          { limit, personId: person, ...received }: Record<string, unknown>,
+        ) => read("notes", [], received, person, { limit }),
+      },
       relationships: {
         list: (received: unknown, person: string, input: unknown) =>
           read("relationships", relationshipPage, received, person, input),
@@ -86,13 +93,21 @@ function sources(
         listPerson: (received: unknown, person: string, input: unknown) =>
           read("reminders", reminderPage, received, person, input),
       },
+      tasks: {
+        list: (received: unknown, input: unknown) =>
+          read("tasks", taskPage, received, input),
+      },
     } as unknown as PersonRailSources,
   };
 }
 
 Deno.test("AUD-Q3 the rail reads each section's first page from its owning module, one at a time", async () => {
   const { recorded, sources: railSources } = sources();
-  const rail = await createPersonRail(railSources)(actor, personId);
+  const rail = await createPersonRail(railSources)(
+    actor,
+    personId,
+    nothingHidden,
+  );
 
   const person = JSON.stringify(personId);
   assertEquals(recorded.calls, [
@@ -101,10 +116,13 @@ Deno.test("AUD-Q3 the rail reads each section's first page from its owning modul
     "relationship-types",
     `important-dates ${person}`,
     `reminders ${person} {"limit":20}`,
+    `tasks {"limit":50,"personId":${person},"status":"open"}`,
+    `notes ${person} {"limit":8}`,
   ], "every first page is asked as its own endpoint asks it");
-  assert(
-    recorded.actors.every((received) => received === actor),
-    "every module receives the request's own actor",
+  assertEquals(
+    recorded.actors,
+    recorded.actors.map(() => actor),
+    "every read receives the request's own actor",
   );
   assert(recorded.maxInFlight === 1, "the reads never overlap");
   for (const section of PERSON_RAIL_FACT_SECTIONS) {
@@ -127,6 +145,31 @@ Deno.test("AUD-Q3 the rail reads each section's first page from its owning modul
     { status: "ready", value: reminderPage },
     "reminders are ready",
   );
+  assertEquals(rail.tasks, { status: "ready", value: taskPage }, "tasks");
+  assertEquals(
+    rail.notes,
+    { status: "ready", value: { items: [], status: "ready" } },
+    "favorite notes",
+  );
+});
+
+Deno.test("AUD-Q3 the rail reads neither tasks nor notes the workspace turned off", async () => {
+  const { recorded, sources: railSources } = sources();
+  const rail = await createPersonRail(railSources)(
+    actor,
+    personId,
+    new Set(["notes", "tasks"]),
+  );
+  assertEquals(
+    [rail.notes, rail.tasks],
+    [{ status: "hidden" }, { status: "hidden" }],
+    "both are hidden",
+  );
+  assert(
+    !recorded.calls.some((call) => /^(notes|tasks) /.test(call)),
+    "neither is read",
+  );
+  assertEquals(rail.reminders.status, "ready", "the others still answer");
 });
 
 Deno.test("AUD-Q3 REL-127 a failing or refusing module affects only its own rail section", async () => {
@@ -135,13 +178,19 @@ Deno.test("AUD-Q3 REL-127 a failing or refusing module affects only its own rail
     "contact-methods": new Error("connection reset"),
     "first-meeting": { status: "stale-cursor" },
     "important-dates": { status: "forbidden" },
+    notes: new Error("connection reset"),
     pets: { ...factPage("pets"), records: [], status: "hidden" },
     relationships: { relationships: [], status: "hidden" },
     reminders: { status: "validation-error" },
     tags: { status: "forbidden" },
+    tasks: { status: "forbidden" },
     work: { ...factPage("work"), records: [], status: "hidden" },
   });
-  const rail = await createPersonRail(railSources)(actor, personId);
+  const rail = await createPersonRail(railSources)(
+    actor,
+    personId,
+    nothingHidden,
+  );
 
   assertEquals(rail["contact-methods"], { status: "unavailable" }, "thrown");
   assertEquals(rail.addresses, { status: "unavailable" }, "not found");
@@ -156,6 +205,8 @@ Deno.test("AUD-Q3 REL-127 a failing or refusing module affects only its own rail
   );
   assertEquals(rail["important-dates"], { status: "forbidden" }, "refused");
   assertEquals(rail.reminders, { status: "unavailable" }, "invalid");
+  assertEquals(rail.tasks, { status: "forbidden" }, "refused tasks");
+  assertEquals(rail.notes, { status: "unavailable" }, "failed notes");
   assertEquals(rail["food-preferences"], {
     status: "ready",
     value: factPage("food-preferences"),
@@ -166,7 +217,11 @@ Deno.test("REL-127 refused reminders are forbidden, never hidden", async () => {
   const { sources: railSources } = sources({
     reminders: { status: "forbidden" },
   });
-  const rail = await createPersonRail(railSources)(actor, personId);
+  const rail = await createPersonRail(railSources)(
+    actor,
+    personId,
+    nothingHidden,
+  );
   assertEquals(rail.reminders, { status: "forbidden" }, "refused reminders");
   assertEquals(rail.pets.status, "ready", "the sections beside them answer");
 });
@@ -189,7 +244,11 @@ Deno.test("AUD-Q3 relationships answer only when both their list and their types
       "relationship-types": types,
       relationships: list,
     });
-    const rail = await createPersonRail(railSources)(actor, personId);
+    const rail = await createPersonRail(railSources)(
+      actor,
+      personId,
+      nothingHidden,
+    );
     assertEquals(
       rail.relationships.status,
       expected,
@@ -223,6 +282,7 @@ const profileRepository = (
       status: "ready",
       summary: {
         primaryContactMethods: [],
+        recordCounts: { debts: 0, files: 0, gifts: 0 },
         relationshipCounts: [],
         sectionCounts: [],
       },
@@ -262,14 +322,14 @@ Deno.test("AUD-Q3 a person read with the rail carries the summary and composes t
   );
   assert(result.summary !== undefined, "the summary is answered");
   assert(result.rail?.tags.status === "ready", "the rail is answered");
-  assert(recorded.calls.length === 11, "each rail read ran once");
+  assert(recorded.calls.length === 13, "each rail read ran once");
 
   const plain = await profile.get(actor, personId, { includeSummary: true });
   assert(
     plain.status === "ready" && plain.rail === undefined,
     "a summary read composes no rail",
   );
-  assert(recorded.calls.length === 11, "a summary read reads no rail");
+  assert(recorded.calls.length === 13, "a summary read reads no rail");
 });
 
 Deno.test("AUD-Q3 the rail is composed only for a person the actor may read", async () => {
@@ -300,7 +360,7 @@ Deno.test("AUD-Q3 a composition without the module reads answers every rail sect
   assert(result.status === "ready" && result.rail, "the rail is answered");
   assertEquals(
     Object.values(result.rail).map((section) => section.status),
-    Array(10).fill("unavailable"),
+    Array(12).fill("unavailable"),
     "no section claims to be ready or hidden",
   );
 });

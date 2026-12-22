@@ -41,7 +41,7 @@ Deno.test("INTERACTION-002 PostgreSQL atomically persists tenant-safe calls and 
     await transaction`insert into crm.emotion_options (id, name) values (${emotionId}::uuid, 'Grateful')`;
     await transaction`insert into crm.emotion_options (id, name, is_active) values (${inactiveEmotionId}::uuid, 'Retired', false)`;
     await transaction`insert into crm.contact_method_types (id, workspace_id, name)
-      values (${channelTypeId}::uuid, ${primary.workspaceId}::uuid, 'Email')`;
+      values (${channelTypeId}::uuid, ${primary.workspaceId}::uuid, 'Letters')`;
     await transaction`insert into crm.contact_method_types (id, workspace_id, name)
       values (${foreignChannelTypeId}::uuid, ${foreign.workspaceId}::uuid, 'Foreign email')`;
     await transaction`insert into crm.person_contact_methods (id, person_id, type_id, value, workspace_id)
@@ -268,6 +268,46 @@ Deno.test("INTERACTION-002 PostgreSQL atomically persists tenant-safe calls and 
       after[0].conversations === before[0].conversations &&
       after[0].messages === 2 && after[0].audits === 2,
     `communication atomicity proof failed: ${JSON.stringify(after[0])}`,
+  );
+});
+
+Deno.test("INTERACTION-002 a conversation without a channel is recorded, listed, shown in the history, and edited", async () => {
+  const fixture = await register(
+    `communication-channelless-${crypto.randomUUID()}@example.test`,
+    "Conversation without a channel",
+  );
+  const personId = await createPerson(fixture, "Channelless person");
+  const created = await request(fixture, "/api/v1/interactions", "POST", {
+    happenedAt: "2026-08-16T18:00:00.000Z",
+    kind: "conversation",
+    personId,
+    requestId: crypto.randomUUID(),
+    title: "Catching up",
+  });
+  const { record } = await created.json() as {
+    readonly record: { readonly id: string; readonly updatedAt: string };
+  };
+  assert(created.status === 201, `recorded: ${JSON.stringify(record)}`);
+  const edited = await request(
+    fixture,
+    `/api/v1/interactions/conversation/${record.id}`,
+    "PATCH",
+    { expectedUpdatedAt: record.updatedAt, title: "Catching up again" },
+  );
+  assert(edited.status === 200, "edited");
+  const read = async (path: string) =>
+    (await (await request(fixture, `/api/v1/people/${personId}/${path}`))
+      .json() as { readonly items: readonly Record<string, unknown>[] }).items;
+  const shown = [
+    ...await read("communications"),
+    ...await read("timeline"),
+  ];
+  assert(
+    deepEqual(
+      shown.map((item) => [item.id, item.title, "channelType" in item]),
+      Array(2).fill([record.id, "Catching up again", false]),
+    ),
+    `every read shows it without a channel: ${JSON.stringify(shown)}`,
   );
 });
 

@@ -1,10 +1,10 @@
 /**
- * Member and workspace settings over HTTP: seven concerns, one surface.
+ * Member and workspace settings over HTTP: each concern, one surface.
  *
- * Six surfaces on one page — the member's profile, their preferences, their
+ * The settings pages — the member's profile, their preferences, their
  * sessions, the workspace's configuration, its members, and its
- * personalization — plus the UI state a script reads on every page load, and
- * eighteen routes over the seven. GAP-021 gave each concern its own file;
+ * personalization — plus the overview that leads to them, and the UI state a
+ * script reads on every page load. GAP-021 gave each concern its own file;
  * what more than one of them needs lives in `settings/shared.ts`.
  *
  * No two settings paths overlap: every route is rooted at a distinct literal
@@ -28,6 +28,11 @@ import {
   UI_STATE_ORIGIN_INVALID,
   UI_STATE_SESSION_INVALID,
 } from "./settings/ui_state.ts";
+import {
+  createOverviewRoutes,
+  OVERVIEW_FORBIDDEN,
+  OVERVIEW_NOT_LOADED,
+} from "./settings/overview.ts";
 import {
   createProfileRoutes,
   PROFILE_INVALID,
@@ -88,6 +93,8 @@ export const SETTINGS_PROBLEMS: readonly ProblemDefinition[] = [
   MEMBER_UPDATE_INVALID,
   MEMBERS_FORBIDDEN,
   MEMBERS_NOT_LOADED,
+  OVERVIEW_FORBIDDEN,
+  OVERVIEW_NOT_LOADED,
   PERSONALIZATION_CREATE_INVALID,
   PERSONALIZATION_DELETE_INVALID,
   PERSONALIZATION_UPDATE_INVALID,
@@ -119,6 +126,7 @@ export function createSettingsRoutes(
 ): Hono<ActorEnv> {
   const routes = new Hono<ActorEnv>();
   routes.route("/", createUiStateRoutes(services));
+  routes.route("/", createOverviewRoutes(services));
   routes.route("/", createProfileRoutes(services));
   routes.route("/", createPreferencesRoutes(services));
   routes.route("/", createSessionsRoutes(services));

@@ -436,6 +436,9 @@ export function createProtectedSessionCoordinator(
           admitResolved({
             ...active,
             accessibleWorkspaces,
+            ...(principal.displayName
+              ? { displayName: principal.displayName }
+              : {}),
             session: {
               createdAt: principal.createdAt,
               expiresAt: principal.expiresAt,

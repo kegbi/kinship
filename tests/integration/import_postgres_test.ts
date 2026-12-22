@@ -636,15 +636,10 @@ Deno.test("[IMPORT-001] SQL contacts and related details commit once through exi
   const primary = await register(
     `sql-import-${crypto.randomUUID()}@example.test`,
   );
-  for (const kind of ["email", "phone"]) {
-    const created = await request(
-      primary,
-      "/api/v1/settings/personalization/contact-method-types",
-      "POST",
-      { name: kind, contactKind: kind },
-    );
-    assertEquals(created.status, 200);
-  }
+  const contactTypes = async () =>
+    (await sql`select id from crm.contact_method_types
+      where workspace_id = ${primary.workspaceId}::uuid`).length;
+  const startingTypes = await contactTypes();
   const source = {
     format: "monica-sql",
     text: await Deno.readTextFile(
@@ -709,6 +704,11 @@ Deno.test("[IMPORT-001] SQL contacts and related details commit once through exi
       dates: 2,
       occupations: 1,
     });
+    assertEquals(
+      await contactTypes(),
+      startingTypes + 1,
+      "only the approved type joins the ones the workspace had",
+    );
     const [runRow] =
       await sql`select source_profile from crm.data_imports where id=${staged.importId}::uuid`;
     assertEquals(runRow?.source_profile, "sql_export");

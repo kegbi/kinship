@@ -31,6 +31,7 @@ import {
   noteChangeInput,
   todayFavoriteNotes,
   todayRecentActivity,
+  todayRecentInteractions,
 } from "../schemas/interactions.ts";
 import { uuid } from "../schemas/shared.ts";
 
@@ -202,7 +203,7 @@ export const getTodayRecentActivity = defineRoute({
   path: "/api/v1/today/recent-activity",
   operationId: "getTodayRecentActivity",
   description:
-    "Requires a browser session or a personal token with today:read. A dashboard projection across people: returns recent notes and activities, including their content and participants.",
+    "Requires a browser session or a personal token with today:read. A dashboard projection across people: returns the newest notes, activities, calls, and conversations by when they happened, including their content and people. A kind the workspace turned off is left out. A personal token is answered notes and activities only.",
   tokenScope: "today:read",
   security: [{ kinship_session: [] }, { kinship_api_token: [] }],
   request: {
@@ -212,10 +213,23 @@ export const getTodayRecentActivity = defineRoute({
     200: {
       description: "Read-only recent-activity Today region",
       content: {
-        "application/json": todayRecentActivity,
+        "application/json": todayRecentInteractions,
       },
     },
     ...problemResponses(401, 403, 503),
+  },
+  // A grant that was already given out does not start to read more.
+  forTokens: {
+    description:
+      "Requires a browser session or a personal token with today:read. A dashboard projection across people: returns recent notes and activities, including their content and participants.",
+    responses: {
+      200: {
+        description: "Read-only recent-activity Today region",
+        content: {
+          "application/json": todayRecentActivity,
+        },
+      },
+    },
   },
 });
 
@@ -317,7 +331,7 @@ export const deleteActivity = defineRoute({
   path: "/api/v1/interactions/activity/{interactionId}",
   operationId: "deleteActivity",
   description:
-    "Requires a browser session or a personal token with interactions:write. Permanently deletes one activity for every participant, not only the person it was found through, with its emotions and the journal entry that links it; it leaves every participant's activity report and timeline, search, the journal, and Today. Stay-in-touch cadences it advanced are not moved back. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
+    "Requires a browser session or a personal token with interactions:write. Permanently deletes one activity for every participant, not only the person it was found through, with its emotions and the journal entry that links it; it leaves every participant's activity report, last-contact date, and timeline, search, the journal, and Today. Stay-in-touch cadences it advanced are not moved back, and the date they keep stays the last contact of a participant with nothing else recorded. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
   tokenScope: "interactions:write",
   security: [{ kinship_session: [] }, { kinship_api_token: [] }],
   request: {
@@ -379,7 +393,7 @@ export const deleteCall = defineRoute({
   path: "/api/v1/interactions/call/{interactionId}",
   operationId: "deleteCall",
   description:
-    "Requires a browser session or a personal token with interactions:write. Permanently deletes one call and its emotions; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
+    "Requires a browser session or a personal token with interactions:write. Permanently deletes one call and its emotions; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back, and the date it keeps stays the person's last contact when nothing else is recorded. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
   tokenScope: "interactions:write",
   security: [{ kinship_session: [] }, { kinship_api_token: [] }],
   request: {
@@ -410,7 +424,7 @@ export const updateConversation = defineRoute({
   path: "/api/v1/interactions/conversation/{interactionId}",
   operationId: "updateConversation",
   description:
-    "Requires a browser session or a personal token with interactions:write. Edits one conversation: channelTypeId, contactMethodId (one of the person's contact methods on that channel), happenedAt, title, and messages (replaces every message). Moving it later advances the person's stay-in-touch cadence as recording it would. Send only the fields to change: an omitted field stays as stored, null clears an optional one, and at least one field is required. expectedUpdatedAt is the record's updatedAt from getActivityReport or listPersonCommunications (or from the create or a previous edit); a stale revision is refused with 409. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
+    "Requires a browser session or a personal token with interactions:write. Edits one conversation: channelTypeId, contactMethodId (one of the person's contact methods on that channel), happenedAt, title, and messages (replaces every message). Moving it later, or adding a newer message, advances the person's stay-in-touch cadence as recording it would. Send only the fields to change: an omitted field stays as stored, null clears an optional one, and at least one field is required. expectedUpdatedAt is the record's updatedAt from getActivityReport or listPersonCommunications (or from the create or a previous edit); a stale revision is refused with 409. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
   tokenScope: "interactions:write",
   security: [{ kinship_session: [] }, { kinship_api_token: [] }],
   request: {
@@ -441,7 +455,7 @@ export const deleteConversation = defineRoute({
   path: "/api/v1/interactions/conversation/{interactionId}",
   operationId: "deleteConversation",
   description:
-    "Requires a browser session or a personal token with interactions:write. Permanently deletes one conversation and its messages; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
+    "Requires a browser session or a personal token with interactions:write. Permanently deletes one conversation and its messages; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back, and the date it keeps stays the person's last contact when nothing else is recorded. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
   tokenScope: "interactions:write",
   security: [{ kinship_session: [] }, { kinship_api_token: [] }],
   request: {

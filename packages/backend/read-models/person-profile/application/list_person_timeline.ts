@@ -35,18 +35,25 @@ export interface PersonTimelineItem {
     readonly day?: number;
   };
   readonly activityType?: string;
+  readonly activityTypeId?: string;
   readonly channelType?: string;
+  readonly channelTypeId?: string;
   readonly contactMethod?: string;
+  readonly contactMethodId?: string;
   readonly contactWasCaller?: boolean;
   readonly datePrecision: PersonLifeEventPrecision;
   readonly emotions?: readonly InteractionOption[];
   readonly excerpt?: string;
   readonly id: string;
+  /** A note's own favourite mark; no other kind has one. */
+  readonly isFavorited?: boolean;
   readonly kind: PersonTimelineKind;
   readonly messages?: readonly PersonTimelineMessage[];
   readonly occurredAt: string;
   readonly participants?: readonly InteractionParticipant[];
   readonly title?: string;
+  /** The revision the record's own edit and delete endpoints compare. */
+  readonly updatedAt?: string;
 }
 
 export interface PersonTimelineRepository {

@@ -43,7 +43,7 @@ import {
   sql,
 } from "./people.test-helper.ts";
 import { closeResources } from "./people.test-helper.ts";
-import { truncate } from "../support/database.ts";
+import { clearStartingLists, truncate } from "../support/database.ts";
 
 Deno.test({
   name:
@@ -736,6 +736,7 @@ Deno.test({
         insert into crm.gender_options (workspace_id, name, sort_order)
         values (${workspaceId}, ${name}, ${order}) returning id::text
       `)[0]!.id;
+    await clearStartingLists(sql, owner.workspaceId);
     const woman = await option(owner.workspaceId, "Woman", 1);
     const other = await option(owner.workspaceId, "Another option", 2);
     const retired = await option(owner.workspaceId, "Retired option", 3);

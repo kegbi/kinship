@@ -32,10 +32,13 @@ export {
 export type { PendingRegistrationRetentionRepository } from "./ports/registration_retention.ts";
 export type {
   RegistrationAudit,
+  StartingReminderRules,
   VerificationMail,
   VerificationTokens,
   WorkspaceRegistrationWriter,
 } from "./ports/registration_repository.ts";
+export type { StartingList } from "./domain/starting_lists.ts";
+export type { StartingLists } from "./ports/starting_lists.ts";
 export type {
   RegistrationTransaction,
   RegistrationTransactionRunner,

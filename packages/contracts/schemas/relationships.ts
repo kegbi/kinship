@@ -14,7 +14,7 @@
  */
 
 import { z } from "zod";
-import { personIdentity, personInput } from "./people.ts";
+import { personAvatar, personIdentity, personInput } from "./people.ts";
 
 export const relationship = z.strictObject({
   createdAt: z.iso.datetime({ offset: true }),
@@ -30,6 +30,7 @@ export const relationship = z.strictObject({
 }).meta({ id: "Relationship" });
 
 export const relationshipDisplay = z.strictObject({
+  avatar: personAvatar.optional(),
   label: z.string(),
   name: z.string().optional(),
   personId: z.uuid(),

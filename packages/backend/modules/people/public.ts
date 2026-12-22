@@ -87,6 +87,7 @@ export type { PeopleActor, PeopleTransaction } from "./ports/context.ts";
 export type { PersonGenderOptions } from "./ports/gender_options.ts";
 export type {
   AvatarImageInput,
+  DrawableAvatarImages,
   PersonAvatarImages,
   PersonAvatarRepository,
   PersonAvatarState,
@@ -117,6 +118,10 @@ export { createPeopleManagement } from "./application/create_person.ts";
 export { createImportantDateManagement } from "./application/important_dates.ts";
 export { createPersonLifecycle } from "./application/lifecycle_person.ts";
 export { createPersonAvatarManagement } from "./application/person_avatar.ts";
+export {
+  avatarDescriptor,
+  type PersonAvatarDescriptor,
+} from "./application/avatar_descriptor.ts";
 export { createPersonStarManagement } from "./application/person_star.ts";
 export type {
   PersonStarDependencies,

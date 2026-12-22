@@ -3,6 +3,7 @@ import type { Clock } from "../../../../shared-kernel/clock.ts";
 import type { IdGenerator } from "../../../../shared-kernel/ids.ts";
 import { isUuid } from "../../../../shared-kernel/validation.ts";
 import type { ApplicationDatabase } from "../../../../platform/postgres/database.ts";
+import { pickDefined } from "../../../../platform/postgres/rows.ts";
 import { databaseFromSession } from "../../../../platform/postgres/session.ts";
 import type {
   AuthenticatedSession,
@@ -511,11 +512,14 @@ export class PostgresIdentityAuthentication
     const presenceStaleBefore = new Date(now.getTime() - 60_000);
     const result = await sql<{
       readonly createdAt: Date;
+      readonly displayName: string | null;
       readonly expiresAt: Date;
       readonly presenceStale: boolean;
       readonly userId: string;
     }>`
       select u.id::text as "userId",
+        nullif(trim(concat_ws(' ', trim(u.first_name), trim(u.last_name))), '')
+          as "displayName",
         s.created_at as "createdAt", s.expires_at as "expiresAt",
         s.last_seen_at < ${presenceStaleBefore} as "presenceStale"
       from crm.user_sessions s join crm.users u on u.id = s.user_id
@@ -534,6 +538,10 @@ export class PostgresIdentityAuthentication
       createdAt: new Date(principal.createdAt),
       expiresAt: new Date(principal.expiresAt),
     };
+    const user = {
+      ...pickDefined({ displayName: principal.displayName }),
+      userId: principal.userId,
+    };
     const remembered = isRememberedSession(session);
     // A read only records presence, so it neither locks the session nor
     // writes it more than once a minute; revocation is decided by the
@@ -542,9 +550,9 @@ export class PostgresIdentityAuthentication
     if (!principal.presenceStale) {
       return {
         ...session,
+        ...user,
         remembered,
         renewed: false,
-        userId: principal.userId,
       };
     }
     // A remembered session's expiry slides in the same write, and only when it
@@ -560,9 +568,9 @@ export class PostgresIdentityAuthentication
       `.execute(database);
       return {
         ...session,
+        ...user,
         remembered,
         renewed: false,
-        userId: principal.userId,
       };
     }
     const renewed = await sql<{ readonly id: string }>`
@@ -574,11 +582,11 @@ export class PostgresIdentityAuthentication
     `.execute(database);
     const moved = renewed.rows.length === 1;
     return {
+      ...user,
       createdAt: session.createdAt,
       expiresAt: moved ? slid : session.expiresAt,
       remembered,
       renewed: moved,
-      userId: principal.userId,
     };
   }
 

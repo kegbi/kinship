@@ -50,6 +50,12 @@ import { storedRecentPersonIds } from "../../../../modules/workspaces/public.ts"
 import type { ApplicationDatabase } from "../../../../platform/postgres/database.ts";
 import { postgresErrorCode } from "../../../../platform/postgres/errors.ts";
 import { nameMatchSql } from "../../../../platform/postgres/name_match.ts";
+import {
+  type PersonAvatarColumns,
+  personAvatarColumns,
+  personAvatarJoin,
+  personAvatarRecord,
+} from "../../../../platform/postgres/person_avatar.ts";
 import { personDisplayNameSql } from "../../../../platform/postgres/person_display.ts";
 import { pickDefined } from "../../../../platform/postgres/rows.ts";
 import { readOnlyWithin } from "../../../../platform/postgres/transactions.ts";
@@ -74,10 +80,8 @@ const SNIPPET_SOURCE_LIMIT = 2000;
 /** How much of that window sits before the first match. */
 const SNIPPET_SOURCE_LEAD = 500;
 
-interface PersonRow {
+interface PersonRow extends PersonAvatarColumns {
   readonly archived?: boolean;
-  readonly avatar_background_color: string | null;
-  readonly avatar_file_id: string | null;
   readonly family_name: string | null;
   readonly given_name: string;
   readonly id: string;
@@ -131,27 +135,10 @@ function clipped(
   )`;
 }
 
-/**
- * A person's stored avatar colour, and its image file only while that file
- * can be drawn, as the directory offers it.
- */
-const avatarColumns = sql`avatar.background_color as avatar_background_color,
-  case when avatar.source = 'file' then avatar_file.id::text end
-    as avatar_file_id`;
-const avatarJoins = sql`left join crm.person_avatars avatar
-    on avatar.person_id = person.id
-  left join crm.files avatar_file on avatar_file.id = avatar.file_id
-    and avatar_file.workspace_id = person.workspace_id
-    and avatar_file.status = 'available'
-    and avatar_file.deleted_at is null`;
-
 /** A person row as the people group answers it. */
 function personRecord(found: PersonRow): SearchPersonRecord {
   return {
-    avatar: pickDefined({
-      backgroundColor: found.avatar_background_color,
-      fileId: found.avatar_file_id,
-    }),
+    avatar: personAvatarRecord(found),
     ...pickDefined({ familyName: found.family_name }),
     givenName: found.given_name,
     id: found.id,
@@ -236,13 +223,13 @@ export class PostgresSearchRepository implements SearchRepository {
         select person.id::text as id, person.given_name, person.middle_name,
           person.family_name, person.nickname,
           person.archived_at is not null as archived,
-          ${avatarColumns}
+          ${personAvatarColumns}
         from unnest(array[${
         sql.join(ids.map((id) => sql`${id}`))
       }]::uuid[]) with ordinality as recent(person_id, position)
         join crm.people person on person.id = recent.person_id
           and person.workspace_id = ${command.workspaceId}::uuid
-        ${avatarJoins}
+        ${personAvatarJoin}
         where person.deleted_at is null
         order by recent.position
         limit ${command.limit}
@@ -273,9 +260,9 @@ export class PostgresSearchRepository implements SearchRepository {
     return this.bounded(command.workspaceId, async (transaction) => {
       const result = await sql<PersonRow>`
         select person.id::text as id, person.given_name, person.middle_name,
-          person.family_name, person.nickname, ${avatarColumns}
+          person.family_name, person.nickname, ${personAvatarColumns}
         from crm.people person
-        ${avatarJoins}
+        ${personAvatarJoin}
         where person.workspace_id = ${command.workspaceId}::uuid
           and person.deleted_at is null
           and person.archived_at is null

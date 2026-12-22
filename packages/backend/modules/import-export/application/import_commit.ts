@@ -72,7 +72,10 @@ export function createImportCommit(dependencies: ImportManagementDependencies) {
           prepared.contacts,
           prepared.contactTypeCatalog,
         );
-        const workspaceTypes = sourceTypes.length
+        // The lock covers all of the workspace's lists, so an import that
+        // brings any vocabulary holds it from here to its end. A read that
+        // fills an empty list would otherwise write the same entries.
+        const workspaceTypes = sourceTypes.length || prepared.businessEntities
           ? await dependencies.contactTypes.forImport({
             transaction,
             workspaceId: actor.workspaceId,

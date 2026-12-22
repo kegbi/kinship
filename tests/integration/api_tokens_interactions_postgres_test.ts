@@ -238,9 +238,21 @@ Deno.test("[MCP-B4] PostgreSQL interaction history and Today reads admit only th
     200,
     "recent activity with today:read",
   );
+  const kinds = (page: Page) =>
+    [...new Set(page.items.map((item) => item.kind))].sort().join();
   assert(
-    latest.items.some((item) => item.id === activityId),
-    "recent activity returns the activity",
+    latest.items.some((item) => item.id === activityId) &&
+      kinds(latest) === "activity,note",
+    `a token reads notes and activities only: ${kinds(latest)}`,
+  );
+  const shown = await expect(
+    await api.request(own, recent),
+    200,
+    "recent activity with a session",
+  );
+  assert(
+    kinds(shown) === "activity,call,conversation,note",
+    `a session reads every kind: ${kinds(shown)}`,
   );
 
   // Grants are independent.

@@ -51,6 +51,11 @@ export type ReminderAuditAction =
 export interface ReminderDefinitionRecord {
   readonly anchorOn: string;
   readonly createdAt: string;
+  /**
+   * What the reminder was made from, and is changed or removed by changing.
+   * Absent for one a member set on a person.
+   */
+  readonly follows?: "important-date" | "life-event" | "task";
   readonly id: string;
   readonly isActive: boolean;
   readonly nextOccurrence?: ReminderOccurrenceRecord;

@@ -1,5 +1,6 @@
 import { sql } from "kysely";
 import { databaseFromSession } from "../../../../platform/postgres/session.ts";
+import { fillStartingList } from "./starting_lists.ts";
 
 type Section =
   | "addresses"
@@ -78,6 +79,18 @@ export class PostgresProfileFactConfiguration {
       !command.selectedOptionIds?.length
     ) {
       return { options: [], status: "ready" };
+    }
+    if (!selectedOnly) {
+      if (command.section === "contact-methods") {
+        await fillStartingList(
+          database,
+          command.workspaceId,
+          "contact-method-types",
+        );
+      }
+      if (
+        command.section === "contact-methods" || command.section === "addresses"
+      ) await fillStartingList(database, command.workspaceId, "contact-labels");
     }
     if (command.section === "contact-methods") {
       const value = command.value as {

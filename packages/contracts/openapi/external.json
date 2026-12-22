@@ -466,7 +466,7 @@
       },
       "delete": {
         "operationId": "deleteActivity",
-        "description": "Requires a browser session or a personal token with interactions:write. Permanently deletes one activity for every participant, not only the person it was found through, with its emotions and the journal entry that links it; it leaves every participant's activity report and timeline, search, the journal, and Today. Stay-in-touch cadences it advanced are not moved back. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
+        "description": "Requires a browser session or a personal token with interactions:write. Permanently deletes one activity for every participant, not only the person it was found through, with its emotions and the journal entry that links it; it leaves every participant's activity report, last-contact date, and timeline, search, the journal, and Today. Stay-in-touch cadences it advanced are not moved back, and the date they keep stays the last contact of a participant with nothing else recorded. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
         "security": [
           {
             "kinship_api_token": []
@@ -714,7 +714,7 @@
       },
       "delete": {
         "operationId": "deleteCall",
-        "description": "Requires a browser session or a personal token with interactions:write. Permanently deletes one call and its emotions; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
+        "description": "Requires a browser session or a personal token with interactions:write. Permanently deletes one call and its emotions; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back, and the date it keeps stays the person's last contact when nothing else is recorded. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
         "security": [
           {
             "kinship_api_token": []
@@ -839,7 +839,7 @@
     "/api/v1/interactions/conversation/{interactionId}": {
       "patch": {
         "operationId": "updateConversation",
-        "description": "Requires a browser session or a personal token with interactions:write. Edits one conversation: channelTypeId, contactMethodId (one of the person's contact methods on that channel), happenedAt, title, and messages (replaces every message). Moving it later advances the person's stay-in-touch cadence as recording it would. Send only the fields to change: an omitted field stays as stored, null clears an optional one, and at least one field is required. expectedUpdatedAt is the record's updatedAt from getActivityReport or listPersonCommunications (or from the create or a previous edit); a stale revision is refused with 409. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
+        "description": "Requires a browser session or a personal token with interactions:write. Edits one conversation: channelTypeId, contactMethodId (one of the person's contact methods on that channel), happenedAt, title, and messages (replaces every message). Moving it later, or adding a newer message, advances the person's stay-in-touch cadence as recording it would. Send only the fields to change: an omitted field stays as stored, null clears an optional one, and at least one field is required. expectedUpdatedAt is the record's updatedAt from getActivityReport or listPersonCommunications (or from the create or a previous edit); a stale revision is refused with 409. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
         "security": [
           {
             "kinship_api_token": []
@@ -962,7 +962,7 @@
       },
       "delete": {
         "operationId": "deleteConversation",
-        "description": "Requires a browser session or a personal token with interactions:write. Permanently deletes one conversation and its messages; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
+        "description": "Requires a browser session or a personal token with interactions:write. Permanently deletes one conversation and its messages; it leaves the person's communications, last-contact date, and timeline. A stay-in-touch cadence it advanced is not moved back, and the date it keeps stays the person's last contact when nothing else is recorded. expectedUpdatedAt is the record's updatedAt as last read; a stale revision is refused with 409. There is no undo. The record's id derives from its create's requestId, and the delete keeps that id as a tombstone, so re-sending the original create afterwards answers 409 interaction_request_deleted instead of recording it again. A record of an archived person is read-only. Grants no read or capture access. Bearer requests need no Cookie or Origin; cookie writes require the exact configured public Origin.",
         "security": [
           {
             "kinship_api_token": []
@@ -2230,7 +2230,7 @@
     "/api/v1/people": {
       "get": {
         "operationId": "listPeople",
-        "description": "Directory only. Personal tokens require the people:read grant; it does not permit person identity, profile facts, dates, relationships, or profile aggregates.",
+        "description": "Directory only. Personal tokens require the people:read grant; it does not permit person identity, profile facts, dates, relationships, or profile aggregates, so a token's answer leaves out each person's description, occupation, last contact, cadence, and what comes up next, and how many people are due for contact. The last-contacted order still follows from when each person was last in contact, and nextCursor carries the sort key of the last person listed.",
         "security": [
           {
             "kinship_api_token": []
@@ -2336,6 +2336,19 @@
               ]
             },
             "description": "Starred people before everybody else, each group in the sort order.",
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "reachOut",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "Only active people whose stay-in-touch cadence falls due before the member's day ends. For a browser session; a personal token is refused (403).",
             "required": false
           },
           {
@@ -9724,7 +9737,7 @@
     "/api/v1/settings/personalization/{section}/{id}": {
       "delete": {
         "operationId": "deletePersonalizationEntry",
-        "description": "Personal tokens require vocabularies:write. Deletes one entry; send expectedUpdatedAt, and an optional replacementId, in the query string. While records still refer to the entry, the answer is replacement required with the count, and the delete succeeds only with a replacementId of another entry of the same section in the same workspace, to which those records move. Required or seeded entries cannot be deleted. These are administrative vocabularies: the token's issuer must currently be an owner or admin of the token's workspace, and is otherwise forbidden. Does not grant read access. Cookie-authenticated writes require the exact configured Origin; bearer writes require no Cookie or Origin.",
+        "description": "Personal tokens require vocabularies:write. Deletes one entry; send expectedUpdatedAt, and an optional replacementId, in the query string. While records still refer to the entry, the answer is replacement required with the count, and the delete succeeds only with a replacementId of another entry of the same section in the same workspace, to which those records move. Required and built-in entries, such as the default relationship types, cannot be deleted. Neither can the last entry of contact-method-types, contact-labels, activity-types, life-event-types, gender-options, or reminder-rules: disable it instead. These are administrative vocabularies: the token's issuer must currently be an owner or admin of the token's workspace, and is otherwise forbidden. Does not grant read access. Cookie-authenticated writes require the exact configured Origin; bearer writes require no Cookie or Origin.",
         "security": [
           {
             "kinship_api_token": []
@@ -12656,6 +12669,7 @@
             "format": "uuid"
           },
           "contactMethodId": {
+            "description": "One of the person's contact methods on the channel channelTypeId names; it needs one.",
             "type": "string",
             "format": "uuid"
           },
@@ -12713,7 +12727,6 @@
           }
         },
         "required": [
-          "channelTypeId",
           "happenedAt",
           "kind",
           "personId",
@@ -15024,6 +15037,84 @@
         ],
         "additionalProperties": false
       },
+      "PeopleDirectoryComingUp": {
+        "description": "The nearest of the person's open tasks with a due date, overdue ones included, their important dates, and their own reminders, the last two within 90 days. The earliest day in the member's time zone wins; on one day a task comes before a date, and a date before a reminder.",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "dueAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "kind": {
+                "const": "task"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "dueAt",
+              "kind",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "dateKind": {
+                "type": "string",
+                "description": "The stored kind of the date: birthday, custom, deceased, first_met, or another word an import kept."
+              },
+              "kind": {
+                "const": "important-date"
+              },
+              "occursOn": {
+                "type": "string",
+                "format": "date"
+              },
+              "title": {
+                "type": "string"
+              },
+              "years": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Years between the stored year and this occurrence; absent when the year is unknown or approximate."
+              }
+            },
+            "required": [
+              "dateKind",
+              "kind",
+              "occursOn",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "reminder"
+              },
+              "occursOn": {
+                "type": "string",
+                "format": "date"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "occursOn",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
       "PeopleDirectoryPage": {
         "type": "object",
         "properties": {
@@ -15046,8 +15137,18 @@
           "nextCursor": {
             "type": "string"
           },
+          "reachOutCount": {
+            "description": "Active people whose stay-in-touch cadence falls due before the member's day ends, whatever the filters. Answered to a browser session's request without a cursor.",
+            "type": "integer",
+            "minimum": 0
+          },
           "selected": {
             "$ref": "#/components/schemas/PeopleDirectoryPerson"
+          },
+          "total": {
+            "description": "Everybody the filters match. Answered to a request without a cursor.",
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": [
@@ -15062,6 +15163,41 @@
         "properties": {
           "avatar": {
             "$ref": "#/components/schemas/PersonAvatar"
+          },
+          "cadence": {
+            "description": "The person's active stay-in-touch cadence.",
+            "type": "object",
+            "properties": {
+              "intervalCount": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "intervalUnit": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "week",
+                  "month",
+                  "year"
+                ]
+              },
+              "nextDueAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "intervalCount",
+              "intervalUnit",
+              "nextDueAt"
+            ],
+            "additionalProperties": false
+          },
+          "comingUp": {
+            "$ref": "#/components/schemas/PeopleDirectoryComingUp"
+          },
+          "description": {
+            "type": "string"
           },
           "familyName": {
             "type": "string"
@@ -15079,6 +15215,11 @@
           "isStarred": {
             "type": "boolean"
           },
+          "lastContactAt": {
+            "description": "The person's newest call, conversation, or activity so far; with none recorded, the last contact their stay-in-touch cadence holds.",
+            "type": "string",
+            "format": "date-time"
+          },
           "lifecycle": {
             "type": "string",
             "enum": [
@@ -15091,6 +15232,22 @@
           },
           "nickname": {
             "type": "string"
+          },
+          "occupation": {
+            "description": "The person's current occupation, the newest when they hold several.",
+            "type": "object",
+            "properties": {
+              "organizationName": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
           },
           "tagCount": {
             "type": "integer",
@@ -17713,6 +17870,9 @@
       "RelationshipDisplay": {
         "type": "object",
         "properties": {
+          "avatar": {
+            "$ref": "#/components/schemas/PersonAvatar"
+          },
           "label": {
             "type": "string"
           },
@@ -17913,6 +18073,15 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "follows": {
+            "description": "What the reminder was made from. Such a reminder is changed or removed by changing what it follows, so editing or deleting it is refused (reminder_managed_by_source). Absent for a reminder a member set on a person.",
+            "type": "string",
+            "enum": [
+              "important-date",
+              "life-event",
+              "task"
+            ]
           },
           "id": {
             "type": "string",
@@ -18377,8 +18546,7 @@
           },
           "intervalCount": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 100
+            "minimum": 1
           },
           "intervalUnit": {
             "type": "string",
@@ -18750,6 +18918,9 @@
           "archived": {
             "type": "boolean"
           },
+          "avatar": {
+            "$ref": "#/components/schemas/PersonAvatar"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -18875,6 +19046,9 @@
           "archived": {
             "type": "boolean"
           },
+          "avatar": {
+            "$ref": "#/components/schemas/PersonAvatar"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -18910,6 +19084,19 @@
           "person": {
             "$ref": "#/components/schemas/TodayAttentionPerson"
           },
+          "intervalCount": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "intervalUnit": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year"
+            ]
+          },
           "lastContactedAt": {
             "type": "string",
             "format": "date-time"
@@ -18923,6 +19110,8 @@
           "id",
           "kind",
           "person",
+          "intervalCount",
+          "intervalUnit",
           "title"
         ],
         "additionalProperties": false
@@ -18990,18 +19179,28 @@
           "person": {
             "$ref": "#/components/schemas/TodayAttentionPerson"
           },
+          "dateKind": {
+            "type": "string",
+            "description": "The stored kind of the date: birthday, custom, deceased, first_met, or another word an import kept."
+          },
           "occursOn": {
             "type": "string",
             "format": "date"
           },
           "title": {
             "type": "string"
+          },
+          "years": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Years between the stored year and this occurrence; absent when the year is unknown or approximate."
           }
         },
         "required": [
           "dueAt",
           "id",
           "kind",
+          "dateKind",
           "occursOn",
           "title"
         ],
@@ -19086,6 +19285,9 @@
         "properties": {
           "archived": {
             "type": "boolean"
+          },
+          "avatar": {
+            "$ref": "#/components/schemas/PersonAvatar"
           },
           "id": {
             "type": "string",

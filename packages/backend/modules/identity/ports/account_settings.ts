@@ -27,6 +27,23 @@ export interface IdentitySessionSummary {
   readonly userAgent?: string;
 }
 
+/** What the settings overview says about an account. */
+export interface IdentityAccountOverview {
+  readonly email: string;
+  /** First and last name, whichever exist; empty when neither does. */
+  readonly name: string;
+  /** How many sessions `listSessions` would list. */
+  readonly sessions: number;
+}
+
+export interface IdentityAccountOverviewFacade {
+  readOverview(command: {
+    readonly now: Date;
+    readonly transaction: IdentityTransaction;
+    readonly userId: string;
+  }): Promise<IdentityAccountOverview | undefined>;
+}
+
 export interface IdentityAccountSettingsFacade {
   getProfile(command: {
     readonly transaction: IdentityTransaction;

@@ -215,7 +215,10 @@ function fakeWorkspaceWriter(
       return Promise.resolve();
     },
     provisionDefaultRelationshipTypes(command) {
-      assert(command.version === 1, "default vocabulary is versioned");
+      assert(
+        command.version === DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.version,
+        "default vocabulary is versioned",
+      );
       assert(
         command.types === DEFAULT_RELATIONSHIP_TYPE_VOCABULARY.types,
         "verification uses the one deterministic public vocabulary",
@@ -225,6 +228,10 @@ function fakeWorkspaceWriter(
         "exact default vocabulary is provisioned",
       );
       effect("relationship-types");
+      return Promise.resolve();
+    },
+    provisionStartingLists() {
+      effect("starting-lists");
       return Promise.resolve();
     },
     assertFirstWorkspacePostconditions() {
@@ -262,6 +269,12 @@ function fakeVerificationDependencies(
       },
       clock: fixedClock("2026-08-14T12:00:00.000Z"),
       ids: { create: () => crypto.randomUUID() },
+      reminderRules: {
+        provision() {
+          effect("reminder-rules");
+          return Promise.resolve();
+        },
+      },
       transaction: {
         async run(work) {
           effects.push("transaction.begin");
@@ -298,6 +311,8 @@ const PROVISIONING = [
   "preferences",
   "settings",
   "relationship-types",
+  "starting-lists",
+  "reminder-rules",
   "audit",
   "workspace.postconditions",
   "audit.postconditions",

@@ -46,6 +46,7 @@ import {
 } from "./adapters/postgres/registration_repository.ts";
 import { PostgresRelationshipWorkspaceBoundary } from "./adapters/postgres/relationship_workspace_boundary.ts";
 import { PostgresSelfPersonMergeParticipant } from "./adapters/postgres/self_person_merge.ts";
+import { PostgresStartingLists } from "./adapters/postgres/starting_lists.ts";
 import { PostgresReminderDeliveryPreferences } from "./adapters/postgres/reminder_delivery_preferences.ts";
 import { PostgresWorkspaceSettings } from "./adapters/postgres/settings_management.ts";
 import {
@@ -80,6 +81,7 @@ import {
   settingsAuditFrom,
   type SettingsPlanningPublisher,
   type SignInDeviceIssuer,
+  type StartingReminderRules,
   type VerificationMail,
   type VerificationTokens,
   type WorkspaceLifecycleCascadeParticipants,
@@ -191,6 +193,7 @@ export function composeWorkspaceBoundaries() {
     profileFacts: new PostgresProfileFactConfiguration(),
     relationships: new PostgresRelationshipWorkspaceBoundary(),
     reminderDelivery: reminderDeliveryPreferences(),
+    startingLists: new PostgresStartingLists(),
   };
 }
 
@@ -241,6 +244,8 @@ export interface WorkspacePorts {
   readonly planningPublisher: SettingsPlanningPublisher;
   /** People's word on whether a recent person is in the actor's workspace. */
   readonly recentPeople: RecentPersonScope;
+  /** Planning's share of what a new workspace starts with. */
+  readonly reminderRules: StartingReminderRules;
   readonly responseEqualizer: AuthenticationResponseEqualizer;
   readonly signInDevices: SignInDeviceIssuer;
   readonly storage: {
@@ -356,6 +361,7 @@ export function composeWorkspaces(
         audit: registrationAuditFrom(shared.audit),
         clock: shared.clock,
         ids: shared.ids,
+        reminderRules: ports.reminderRules,
         transaction: shared.transaction,
         verification: ports.identity.verification,
         workspace: registrationDependencies.workspace,

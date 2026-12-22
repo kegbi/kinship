@@ -560,7 +560,8 @@ Deno.test({
     );
     assert(secondOwnerSignIn.status === 200, "second owned session created");
     await sql`
-      update crm.user_sessions set expires_at = now() + interval '30 minutes'
+      update crm.user_sessions set expires_at = now() + interval '30 minutes',
+        ip_address = '203.0.113.7'
       where user_id = ${owner.userId} and purpose = 'authenticated'
         and revoked_at is null
     `;
@@ -579,11 +580,16 @@ Deno.test({
       readonly sessions: readonly {
         readonly current: boolean;
         readonly id: string;
+        readonly ipAddress?: string;
       }[];
     };
     assert(
       sessionsBody.sessions.length >= 2,
       "short authenticated sessions remain visible",
+    );
+    assert(
+      sessionsBody.sessions.every((item) => item.ipAddress === "203.0.113.7"),
+      `a session's address carries no mask: ${JSON.stringify(sessionsBody)}`,
     );
     assert(
       !sessionsBody.sessions.some((item) => item.id === liveHandoff.id),

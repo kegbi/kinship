@@ -544,7 +544,10 @@ export function createAuthenticationRoutes(
     context.header("Cache-Control", "private, no-store");
     return context.json({
       status: "authenticated",
-      principal: { userId: resolved.userId },
+      principal: {
+        userId: resolved.userId,
+        ...(resolved.displayName ? { displayName: resolved.displayName } : {}),
+      },
       member: { id: resolved.memberId, role: resolved.role },
       requiredLegalDocuments: requirements.documents,
       session: {

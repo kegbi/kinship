@@ -516,6 +516,7 @@ describe("GAP-033 Today attention presentation", () => {
           ] as const
         ) {
           const item: TodayAttentionItem = {
+            dateKind: "birthday",
             dueAt,
             id: "birthday",
             kind: "important-date",
@@ -588,6 +589,8 @@ describe("GAP-033 Today attention presentation", () => {
     const cadence = {
       dueAt: "2026-08-20T09:00:00.000Z",
       id: "c",
+      intervalCount: 1,
+      intervalUnit: "month",
       kind: "cadence",
       person,
       title: "Reconnect",

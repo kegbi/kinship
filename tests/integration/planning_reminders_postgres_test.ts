@@ -19,7 +19,7 @@ import {
   refreshLeadNotices,
 } from "../../packages/backend/modules/planning/adapters/postgres/reminder_repository.ts";
 import { TOP_UP_CHUNK_ROWS } from "../../packages/backend/modules/planning/domain/delivery_rules.ts";
-import { assert } from "../../packages/backend/testing/assert.ts";
+import { assert, assertEquals } from "../../packages/backend/testing/assert.ts";
 import {
   type CreatedReminder,
   createPerson,
@@ -39,6 +39,7 @@ import {
 import { closeResources } from "./planning.test-helper.ts";
 import {
   addMembership,
+  clearStartingLists,
   holdRows,
   openSql,
   waitingBehind,
@@ -124,8 +125,11 @@ Deno.test("PLANNING-002 PostgreSQL keeps reminder delivery, tenancy, cadence, an
     )).status === 409,
     "cross-person cadence request reuse was accepted",
   );
+  // It hears only of contact later than its creation, so that is set back.
   await sql`
-    update crm.stay_in_touch_cadences set next_due_at = now() - interval '1 day'
+    update crm.stay_in_touch_cadences set
+      created_at = now() - interval '2 hours',
+      next_due_at = now() - interval '1 day'
     where person_id = ${personId}::uuid
   `;
   const attention = await request(fixture, "/api/v1/today/attention");
@@ -183,7 +187,7 @@ Deno.test("PLANNING-002 PostgreSQL keeps reminder delivery, tenancy, cadence, an
       afterOld?.updated_at === cadenceBefore.updated_at,
     "older interaction regressed cadence",
   );
-  const newerHappenedAt = new Date(Date.now() + 3_600_000).toISOString();
+  const newerHappenedAt = new Date(Date.now() - 3_600_000).toISOString();
   const newerActivity = {
     happenedAt: newerHappenedAt,
     kind: "activity",
@@ -988,15 +992,65 @@ Deno.test("PLANNING-002 PostgreSQL person reminder projection is member-scoped",
   );
 });
 
+Deno.test("PLANNING-002 a person's reminder names the date, life event, or task it follows", async () => {
+  const fixture = await register(
+    `follows-${crypto.randomUUID()}@example.test`,
+    "Following reminders",
+  );
+  const { workspaceId } = fixture;
+  const personId = await createPerson(fixture, "Followed person");
+  await createReminder(fixture, personId, "Own");
+  await sql`
+    with date as (
+      insert into crm.person_dates (workspace_id, person_id, kind, month, day,
+        precision)
+      values (${workspaceId}, ${personId}, 'birthday', 5, 4, 'month_day')
+      returning id
+    ), event as (
+      insert into crm.life_events (workspace_id, person_id, name, precision)
+      values (${workspaceId}, ${personId}, 'Moved', 'unknown') returning id
+    ), task as (
+      insert into crm.tasks (workspace_id, person_id, title)
+      values (${workspaceId}, ${personId}, 'Call back') returning id
+    )
+    insert into crm.reminders (workspace_id, person_id, anchor_on, title,
+      target_kind, person_date_id, life_event_id, task_id)
+    select ${workspaceId}::uuid, ${personId}::uuid, current_date, made.*
+    from (
+      select 'Birthday', 'person_date', date.id, null::uuid, null::uuid
+      from date
+      union all select 'Moved', 'life_event', null, event.id, null from event
+      union all select 'Call back', 'task', null, null, task.id from task
+    ) made
+  `;
+  const listed = await request(fixture, `/api/v1/people/${personId}/reminders`);
+  const { reminders } = await listed.json() as {
+    readonly reminders: readonly {
+      readonly follows?: string;
+      readonly title: string;
+    }[];
+  };
+  assertEquals(
+    reminders.map(({ follows, title }) => `${title}: ${follows}`).sort(),
+    [
+      "Birthday: important-date",
+      "Call back: task",
+      "Moved: life-event",
+      "Own: undefined",
+    ],
+  );
+});
+
 Deno.test("PLANNING-002 PostgreSQL preserves every important-date lead rule through rolling delivery", async () => {
   const fixture = await register(
     `important-date-leads-${crypto.randomUUID()}@example.test`,
     "Important-date lead rules",
   );
   const personId = await createPerson(fixture, "Multiple lead person");
+  // Beside the seven-day rule the workspace starts with.
   await sql`
     insert into crm.reminder_rules (workspace_id, days_before)
-    values (${fixture.workspaceId}::uuid, 0), (${fixture.workspaceId}::uuid, 7)
+    values (${fixture.workspaceId}::uuid, 0)
   `;
   const event = new Date(Date.now() + 30 * 86_400_000);
   const created = await request(
@@ -1105,12 +1159,8 @@ Deno.test("PLANNING-002 PostgreSQL always notifies an important date on the day 
   const personId = await createPerson(fixture, "Day-of person");
   const nearPersonId = await createPerson(fixture, "Near day-of person");
   const foreignPersonId = await createPerson(foreign, "Foreign day-of person");
-  // Monica's default advance notice; it must add to the day itself.
-  const [weekRule] = await sql<{ readonly id: string }[]>`
-    insert into crm.reminder_rules (workspace_id, days_before)
-    values (${fixture.workspaceId}::uuid, 7), (${foreign.workspaceId}::uuid, 7)
-    returning id::text
-  `;
+  // Both workspaces start with a seven-day notice; it must add to the day
+  // itself.
   const createBirthday = async (
     caller: typeof fixture,
     subject: string,
@@ -1164,13 +1214,8 @@ Deno.test("PLANNING-002 PostgreSQL always notifies an important date on the day 
       and occurrence.lead_time_days = 0
   `;
   await sql`
-    update crm.reminder_rules set is_active = false
+    update crm.reminder_rules set is_active = days_before = 30
     where workspace_id = ${fixture.workspaceId}::uuid
-      and id = ${weekRule!.id}::uuid
-  `;
-  await sql`
-    insert into crm.reminder_rules (workspace_id, days_before)
-    values (${fixture.workspaceId}::uuid, 30)
   `;
   await deliveryRepository.replenish({ now: new Date() });
   const refreshed = await pendingLeads();
@@ -1295,6 +1340,7 @@ Deno.test("[AUD-W1] a lead rule saved in settings reaches every scheduled date a
     `lead-rule-inline-${crypto.randomUUID()}@example.test`,
     "Lead rule inline",
   );
+  await clearStartingLists(sql, fixture.workspaceId);
   const personId = await createPerson(fixture, "Lead rule person");
   const event = new Date(Date.now() + 60 * 86_400_000);
   const created = await request(
@@ -1375,6 +1421,7 @@ Deno.test("[AUD-W1] a lead rule's notices are inserted in bounded chunks", async
     `lead-rule-chunks-${crypto.randomUUID()}@example.test`,
     "Lead rule chunks",
   );
+  await clearStartingLists(sql, fixture.workspaceId);
   const personId = await createPerson(fixture, "Chunk person");
   const event = new Date(Date.now() + 60 * 86_400_000);
   const created = await request(

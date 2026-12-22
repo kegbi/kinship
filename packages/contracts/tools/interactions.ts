@@ -65,10 +65,11 @@ const NO_TOMBSTONE =
 const MOVES_CADENCE =
   "Moving it later advances the person's stay-in-touch cadence as recording it would.";
 
-const KEEPS_CADENCE = "A stay-in-touch cadence it advanced is not moved back.";
+const KEEPS_CADENCE =
+  "A stay-in-touch cadence it advanced is not moved back, and the date it keeps stays the person's last contact when nothing else is recorded.";
 
 const CADENCE =
-  "It counts as being in touch: when it happened after a person's last contact, their stay-in-touch cadence's last contact moves to it and its next due date follows.";
+  "It counts as being in touch: when it happened after a person's last contact, their stay-in-touch cadence's last contact moves to it and its next due date follows. One still ahead is no contact yet: it counts from now for the due date and leaves the last contact alone.";
 
 export const INTERACTION_TOOLS: readonly AgentTool[] = [
   defineTool({
@@ -82,7 +83,7 @@ export const INTERACTION_TOOLS: readonly AgentTool[] = [
     name: "list_conversation_options",
     title: "List conversation channels",
     description:
-      "Lists the workspace's conversation channel types and emotions with their ids, and whether calls and conversations may be recorded. Read it before record_conversation, which needs a channelTypeId.",
+      "Lists the workspace's conversation channel types and emotions with their ids, and whether calls and conversations may be recorded. record_conversation takes one as its channelTypeId.",
     route: listCommunicationOptions,
   }),
   defineTool({
@@ -119,7 +120,7 @@ export const INTERACTION_TOOLS: readonly AgentTool[] = [
     name: "record_conversation",
     title: "Record a conversation",
     description:
-      `Records a written conversation with one person on a channel (channelTypeId from list_conversation_options), optionally with a title, the contact method used (contactMethodId from list_profile_facts, section contact-methods, which requires people:profile:read), and its messages in order. ${CADENCE} ${RETRY}`,
+      `Records a written conversation with one person, optionally with its channel (channelTypeId from list_conversation_options), the contact method used on that channel (contactMethodId from list_profile_facts, section contact-methods, which requires people:profile:read), a title, and its messages in order. ${CADENCE} A conversation counts from its newest message. ${RETRY}`,
     route: recordInteraction,
     body: conversationInteractionInput,
     fixed: { kind: "conversation" },
@@ -164,7 +165,7 @@ export const INTERACTION_TOOLS: readonly AgentTool[] = [
     name: "delete_activity",
     title: "Delete an activity",
     description:
-      `Permanently deletes one activity for every participant, not only the person you found it through, with its emotions and its journal entry: it leaves every participant's activities and timeline, search, the journal, and Today. Stay-in-touch cadences it advanced are not moved back. ${ACTIVITY_REVISION} ${NO_TOMBSTONE} ${ARCHIVED}`,
+      `Permanently deletes one activity for every participant, not only the person you found it through, with its emotions and its journal entry: it leaves every participant's activities, last-contact date, and timeline, search, the journal, and Today. Stay-in-touch cadences it advanced are not moved back, and the date they keep stays the last contact of a participant with nothing else recorded. ${ACTIVITY_REVISION} ${NO_TOMBSTONE} ${ARCHIVED}`,
     route: deleteActivity,
   }),
   defineTool({
@@ -185,7 +186,7 @@ export const INTERACTION_TOOLS: readonly AgentTool[] = [
     name: "update_conversation",
     title: "Edit a conversation",
     description:
-      `Edits one conversation — channelTypeId (from list_conversation_options), contactMethodId (one of the person's contact methods on that channel), happenedAt, title, or messages, which replace every message (an empty list removes them all) — and returns it at its new revision. ${EDIT} ${MOVES_CADENCE} ${COMMUNICATION_REVISION} ${ARCHIVED}`,
+      `Edits one conversation — channelTypeId (from list_conversation_options), contactMethodId (one of the person's contact methods on that channel), happenedAt, title, or messages, which replace every message (an empty list removes them all) — and returns it at its new revision. ${EDIT} Moving it later, or adding a newer message, advances the person's stay-in-touch cadence as recording it would. ${COMMUNICATION_REVISION} ${ARCHIVED}`,
     route: updateConversation,
   }),
   defineTool({

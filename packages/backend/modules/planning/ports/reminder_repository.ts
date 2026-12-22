@@ -266,10 +266,16 @@ export interface ReminderRepository {
       readonly transaction: PlanningTransaction;
     },
   ): Promise<boolean>;
+  /**
+   * Makes each person due one interval after `happenedAt`, where that is later
+   * than their last contact, which it becomes unless it stands in for something
+   * still `planned`.
+   */
   updateCadenceFromInteraction(command: {
     readonly happenedAt: string;
     readonly memberId: string;
     readonly personIds: readonly string[];
+    readonly planned: boolean;
     readonly transaction: PlanningTransaction;
     readonly workspaceId: string;
   }): Promise<void>;

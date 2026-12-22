@@ -16,7 +16,11 @@ import {
   sql,
 } from "./people.test-helper.ts";
 import { closeResources } from "./people.test-helper.ts";
-import { assertCrossWorkspaceRefused, truncate } from "../support/database.ts";
+import {
+  assertCrossWorkspaceRefused,
+  clearStartingLists,
+  truncate,
+} from "../support/database.ts";
 
 Deno.test({
   name:
@@ -44,6 +48,7 @@ Deno.test({
       set timezone = 'America/New_York'
       where member_id = ${owner.memberId}
     `;
+    await clearStartingLists(sql, owner.workspaceId);
     await sql`
       insert into crm.reminder_rules (
         workspace_id, days_before, is_active, created_at, updated_at

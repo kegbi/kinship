@@ -70,6 +70,8 @@ export interface AuthenticatedSession {
  */
 export interface SessionPrincipal {
   readonly createdAt: Date;
+  /** The user's own first and last name; absent when both are empty. */
+  readonly displayName?: string;
   readonly expiresAt: Date;
   readonly remembered: boolean;
   readonly renewed: boolean;

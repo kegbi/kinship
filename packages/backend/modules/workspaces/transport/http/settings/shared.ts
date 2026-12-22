@@ -23,6 +23,7 @@ import type {
 } from "../../../public.ts";
 import type { BrowserSecurityPolicy } from "../../../../../../http-kit/security_policy.ts";
 import type { PersonalTokenAuthority } from "../../../../../../http-kit/scoped_actor.ts";
+import type { SettingsOverview } from "../../../../../read-models/settings-overview/public.ts";
 
 type ProtectedSessions = ReturnType<typeof createProtectedSessionCoordinator>;
 
@@ -35,6 +36,7 @@ export interface SettingsHttpServices {
   readonly apiTokens?: PersonalTokenAuthority;
   readonly browserSecurity: BrowserSecurityPolicy;
   readonly memberUiState: MemberUiStateManagement;
+  readonly overview: SettingsOverview;
   readonly personalization: PersonalizationManagement;
   readonly protectedSessions: ProtectedSessions;
   readonly settings: SettingsManagement;

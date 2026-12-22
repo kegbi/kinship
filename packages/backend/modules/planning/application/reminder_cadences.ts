@@ -11,7 +11,10 @@
  * of work. It is deliberately tolerant — an event naming nobody, or carrying a
  * time nobody can parse, is ignored rather than failing the interaction that
  * caused it — and the person identifiers are deduplicated and sorted so two
- * concurrent interactions take the same rows in the same order.
+ * concurrent interactions take the same rows in the same order. An interaction
+ * may be entered before it happens. It is no contact until then, so it leaves
+ * the last contact alone and counts from now: a dinner two weeks ahead must not
+ * silence the cadence for longer than a call today would.
  *
  * Deleting a cadence (MCP-D2) removes its row, with the request receipts that
  * only replayed its creation. A cadence mints no occurrences — Today and the
@@ -179,10 +182,14 @@ export function createReminderCadences(
         event.personIds.length === 0 ||
         !Number.isFinite(Date.parse(event.happenedAt))
       ) return;
+      const now = dependencies.clock.now();
+      const planned = Date.parse(event.happenedAt) > now.getTime();
       await dependencies.repository.updateCadenceFromInteraction({
         ...event,
+        happenedAt: planned ? now.toISOString() : event.happenedAt,
         personIds: [...new Set(event.personIds.map((id) => id.toLowerCase()))]
           .sort(),
+        planned,
       });
     },
   };

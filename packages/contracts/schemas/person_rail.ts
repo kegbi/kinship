@@ -4,13 +4,15 @@
  * `GET /api/v1/people/{personId}?include=rail` answers the person, the
  * summary, and the first page of every rail section: the seven profile
  * facts, the relationships with the first page of their types, the
- * important dates, and the reminders with the stay-in-touch cadence. Each
- * section's `value` is exactly what that section's own endpoint answers for
- * its first page, so the island that renders it needs no second shape, and
- * every later page, refresh, and write still goes to that endpoint.
+ * important dates, the reminders with the stay-in-touch cadence, the open
+ * tasks, and the favorite notes. Each section's `value` is exactly what that
+ * section's own endpoint answers for its first page, so the island that
+ * renders it needs no second shape, and every later page, refresh, and write
+ * still goes to that endpoint. The favorite notes have no list of their own;
+ * they are answered as Today answers them.
  *
  * Each section answers on its own: `hidden` when the workspace turned its
- * module off (only the profile facts and the relationships can be),
+ * module off (the important dates and the reminders have none to turn off),
  * `forbidden` when its module refused the member — the refusal its own
  * endpoint would answer with 403, so the section shows that state (REL-127)
  * — and `unavailable` when its module could not answer, so one failed
@@ -27,7 +29,8 @@ import {
   personReadyFields,
   profileFactSection,
 } from "./people.ts";
-import { personReminders } from "./planning.ts";
+import { noteInteraction } from "./interactions.ts";
+import { personReminders, taskList } from "./planning.ts";
 import { relationshipList, relationshipTypeList } from "./relationships.ts";
 import { oneOf } from "./shared.ts";
 
@@ -81,6 +84,18 @@ export const personRailReminders = railSection(
   personReminders,
 );
 
+/** The person's open tasks: earliest due first, undated ones last. */
+export const personRailTasks = hideableRailSection("PersonRailTasks", taskList);
+
+/** The person's favorite notes, newest first. */
+export const personRailNotes = hideableRailSection(
+  "PersonRailNotes",
+  z.strictObject({
+    items: z.array(noteInteraction).max(8),
+    status: z.literal("ready"),
+  }),
+);
+
 export const personRail = z.strictObject({
   "contact-methods": personRailFacts,
   addresses: personRailFacts,
@@ -92,6 +107,8 @@ export const personRail = z.strictObject({
   relationships: personRailRelationships,
   "important-dates": personRailImportantDates,
   reminders: personRailReminders,
+  tasks: personRailTasks,
+  notes: personRailNotes,
 }).meta({ id: "PersonRail" });
 
 export const personReady = personReadyFields.extend({

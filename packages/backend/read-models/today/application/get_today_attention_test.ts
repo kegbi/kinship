@@ -13,6 +13,7 @@ const actor = fixtures.actor();
 Deno.test("TODAY-001 groups actual event dates instead of advance notification dates", async () => {
   const items: TodayAttentionItem[] = [
     {
+      dateKind: "birthday",
       id: "november",
       kind: "important-date",
       title: "November birthday",
@@ -20,6 +21,7 @@ Deno.test("TODAY-001 groups actual event dates instead of advance notification d
       dueAt: "2026-10-23T09:00:00Z",
     },
     {
+      dateKind: "birthday",
       id: "october",
       kind: "important-date",
       title: "October birthday",
@@ -87,6 +89,7 @@ Deno.test("TODAY-001 groups and bounds attention in the member timezone", async 
             reminderStatus: "pending",
             title: "Today reminder",
           }, {
+            dateKind: "birthday",
             dueAt: "2026-03-29T21:58:00.000Z",
             id: "00000000-0000-4000-8000-000000000904",
             kind: "important-date",
@@ -101,6 +104,8 @@ Deno.test("TODAY-001 groups and bounds attention in the member timezone", async 
           }, {
             dueAt: "2026-04-07T22:00:00.000Z",
             id: "00000000-0000-4000-8000-000000000903",
+            intervalCount: 1,
+            intervalUnit: "month",
             kind: "cadence",
             person: {
               archived: false,

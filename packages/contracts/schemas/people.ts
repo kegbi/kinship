@@ -512,16 +512,76 @@ export const peopleDuplicateDismissed = z.strictObject({
   status: z.literal("dismissed"),
 }).meta({ id: "PeopleDuplicateDismissed" });
 
+/**
+ * The kind an important date is stored as. The product writes `birthday`,
+ * `custom`, `deceased`, and `first_met`; the column takes any word, so a
+ * reader keeps a default for one it does not know.
+ */
+export const dateKind = z.string().describe(
+  "The stored kind of the date: birthday, custom, deceased, first_met, or another word an import kept.",
+);
+
+/** How many years an occurrence marks, when the stored year is exact. */
+export const dateYears = z.number().int().min(0).describe(
+  "Years between the stored year and this occurrence; absent when the year is unknown or approximate.",
+);
+
+/** The one nearest thing ahead for a listed person. */
+export const peopleDirectoryComingUp = oneOf([
+  z.strictObject({
+    dueAt: z.iso.datetime({ offset: true }),
+    kind: z.literal("task"),
+    title: z.string(),
+  }),
+  z.strictObject({
+    dateKind,
+    kind: z.literal("important-date"),
+    occursOn: z.iso.date(),
+    title: z.string(),
+    years: dateYears.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("reminder"),
+    occursOn: z.iso.date(),
+    title: z.string(),
+  }),
+]).meta({
+  description:
+    "The nearest of the person's open tasks with a due date, overdue ones included, their important dates, and their own reminders, the last two within 90 days. The earliest day in the member's time zone wins; on one day a task comes before a date, and a date before a reminder.",
+  id: "PeopleDirectoryComingUp",
+});
+
+/**
+ * One person of a directory page. A personal token's people:read grant leaves
+ * out `cadence`, `comingUp`, `description`, `lastContactAt`, and `occupation`.
+ * The `last-contacted` order and its cursor still follow from the last contact.
+ */
 export const peopleDirectoryPerson = z.strictObject({
   avatar: personAvatar.optional(),
+  cadence: z.strictObject({
+    intervalCount: z.number().int().min(1),
+    intervalUnit: z.enum(["day", "week", "month", "year"]),
+    nextDueAt: z.iso.datetime({ offset: true }),
+  }).optional().describe("The person's active stay-in-touch cadence."),
+  comingUp: peopleDirectoryComingUp.optional(),
+  description: z.string().optional(),
   familyName: z.string().optional(),
   givenName: z.string(),
   id: z.uuid(),
   isPartial: z.boolean(),
   isStarred: z.boolean(),
+  lastContactAt: z.iso.datetime({ offset: true }).optional().describe(
+    "The person's newest call, conversation, or activity so far; with none recorded, the last contact their stay-in-touch cadence holds.",
+  ),
   lifecycle: z.enum(["active", "archived"]),
   middleName: z.string().optional(),
   nickname: z.string().optional(),
+  occupation: z.strictObject({
+    organizationName: z.string().optional(),
+    title: z.string(),
+  }).optional().describe(
+    "The person's current occupation, the newest when they hold several.",
+  ),
   tagCount: z.number().int().min(0),
   tags: z.array(peopleDirectoryTag).max(5),
 }).meta({ id: "PeopleDirectoryPerson" });
@@ -531,7 +591,13 @@ export const peopleDirectoryPage = z.strictObject({
   lifecycle: z.enum(["active", "archived"]),
   people: z.array(peopleDirectoryPerson),
   nextCursor: z.string().optional(),
+  reachOutCount: z.number().int().min(0).optional().describe(
+    "Active people whose stay-in-touch cadence falls due before the member's day ends, whatever the filters. Answered to a browser session's request without a cursor.",
+  ),
   selected: peopleDirectoryPerson.optional(),
+  total: z.number().int().min(0).optional().describe(
+    "Everybody the filters match. Answered to a request without a cursor.",
+  ),
 }).meta({ id: "PeopleDirectoryPage" });
 
 export const peopleTagOptionsPage = z.strictObject({
@@ -855,9 +921,19 @@ export const personRelationshipCount = z.strictObject({
   relationshipTypeId: z.uuid(),
 }).meta({ id: "PersonRelationshipCount" });
 
+/** How many records the gifts and files endpoints list for the person. */
+export const personRecordCounts = z.strictObject({
+  debts: z.number().int().min(0).meta({
+    description: "Debts together with the recurring rules that charge them.",
+  }),
+  files: z.number().int().min(0),
+  gifts: z.number().int().min(0),
+}).meta({ id: "PersonRecordCounts" });
+
 export const personProfileSummary = z.strictObject({
   nextReminderAt: z.iso.datetime({ offset: true }).optional(),
   primaryContactMethods: z.array(personPrimaryContactMethod).max(3),
+  recordCounts: personRecordCounts,
   relationshipCounts: z.array(personRelationshipCount),
   sectionCounts: z.array(personProfileSectionCount).min(14).max(14),
   stayInTouchAt: z.iso.datetime({ offset: true }).optional(),
@@ -912,17 +988,27 @@ export const personTimelineItem = z.strictObject({
     "year_month",
   ]),
   activityType: z.string().optional(),
+  activityTypeId: z.uuid().optional(),
   channelType: z.string().optional(),
+  channelTypeId: z.uuid().optional(),
   contactMethod: z.string().optional(),
+  contactMethodId: z.uuid().optional(),
   contactWasCaller: z.boolean().optional(),
   emotions: z.array(interactionOption).max(20).optional(),
   excerpt: z.string().optional(),
   id: z.uuid(),
+  isFavorited: z.boolean().optional().meta({
+    description: "Whether a note is a favorite; no other kind has it.",
+  }),
   kind: z.enum(["activity", "call", "conversation", "life-event", "note"]),
   messages: z.array(personTimelineMessage).optional(),
   occurredAt: z.iso.datetime({ offset: true }),
   participants: z.array(interactionParticipant).max(50).optional(),
   title: z.string().optional(),
+  updatedAt: z.iso.datetime({ offset: true }).optional().meta({
+    description:
+      "The record's revision; send it back as expectedUpdatedAt to edit or delete it.",
+  }),
 }).meta({ id: "PersonTimelineItem" });
 
 export const personTimelinePage = z.strictObject({
@@ -1136,6 +1222,7 @@ export const profileFactUpdateInput = oneOf([
 
 export const todayRecentPerson = z.strictObject({
   archived: z.boolean(),
+  avatar: personAvatar.optional(),
   id: z.uuid(),
   name: z.string(),
 }).meta({ id: "TodayRecentPerson" });

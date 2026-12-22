@@ -491,6 +491,7 @@ Deno.test({
       queryCount = 0;
       const observedDirectory = createPeopleDirectory({
         actors,
+        clock: { now: () => new Date() },
         repository: new PostgresPeopleDirectoryRepository(observedDatabase),
         transaction: new PostgresPeopleTransaction(observedDatabase),
       });
@@ -514,13 +515,13 @@ Deno.test({
       });
       assert(
         budgetFirst.status === "ready" && budgetFirst.nextCursor &&
-          queryCount === 6,
+          queryCount === 9,
         // The actor revalidation runs in its own transaction: begin with the
         // workspace's `set local` in one message, one select, commit. Schema
         // v14 reads the page inside its workspace too (ADR 0008), so it is
-        // the same bracket around one statement: 6, measured 2026-11-08
-        // (4 before v14).
-        "first directory page stays within the actor revalidation and one statement",
+        // the same bracket around four statements: the member's time zone,
+        // the page, what its rows say, and what the first page counts.
+        "first directory page stays within the actor revalidation and four statements",
       );
       const beforeContinuation = queryCount;
       await observedDirectory.list(budgetActor, {
@@ -529,8 +530,8 @@ Deno.test({
         sort: "given-name",
       });
       assert(
-        queryCount - beforeContinuation === 7,
-        "cursor anchor validation keeps continuation within the actor revalidation and two statements without tag lookup",
+        queryCount - beforeContinuation === 9,
+        "a continuation checks its cursor's anchor and counts nothing: the actor revalidation and four statements without tag lookup",
       );
       const beforeTags = queryCount;
       const tagBudgetFirst = await observedTags.list(budgetActor, {
@@ -1110,7 +1111,7 @@ Deno.test({
 
 Deno.test({
   name:
-    "AUD-K3 a directory page costs at most 8 statements, and a stalled one answers 503 within the timeout",
+    "AUD-K3 a directory page costs at most 11 statements, and a stalled one answers 503 within the timeout",
   sanitizeOps: false,
   sanitizeResources: false,
   async fn() {
@@ -1167,8 +1168,11 @@ Deno.test({
         listed.status === 200 && body.people.length === 3,
         "the counted read answers the directory",
       );
+      // The session, two legal reads and what brackets them, then the page's
+      // own six: begin, the member's time zone, the page, what its rows say,
+      // the first page's counts, commit.
       assert(
-        statements.length <= 8,
+        statements.length <= 11,
         `GET /api/v1/people?limit=20 sent ${statements.length} statements:\n${
           statements.map((text) => text.replace(/\s+/g, " ").slice(0, 90))
             .join("\n")
@@ -1414,10 +1418,13 @@ Deno.test({
         );
         const criteria = {
           ...actor,
+          directoryOnly: false,
           lifecycle: "active" as const,
           limit: 20,
           nameFold: [],
           nameForms: [],
+          now: new Date(),
+          reachOut: false,
           search: "",
           sort: "given-name" as const,
           starred: false,

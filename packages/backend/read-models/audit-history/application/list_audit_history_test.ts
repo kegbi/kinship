@@ -1,5 +1,5 @@
 import { type AuditHistoryRepository, createAuditHistory } from "../public.ts";
-import { assert } from "../../../testing/assert.ts";
+import { assert, assertEquals } from "../../../testing/assert.ts";
 
 const actor = (role: "admin" | "member" | "owner") => ({
   memberId: crypto.randomUUID(),
@@ -279,6 +279,69 @@ Deno.test("GOVERNANCE-002 preserves only action-positioned current writer detail
     ) &&
       !JSON.stringify(rejected).includes("secret-token"),
     "safe field names escaped their writer action positions",
+  );
+});
+
+Deno.test("GOVERNANCE-002 an event names whom its details identify, in order, each once, if they still exist, and a relationship only beside its first person", async () => {
+  const [ada, ben, gone, typeId] = [1, 2, 3, 4].map((suffix) =>
+    `00000000-0000-4000-8000-${String(suffix).padStart(12, "0")}`
+  ) as [string, string, string, string];
+  const event = (action: string, payload: Record<string, unknown>) => ({
+    action,
+    actor: { name: "Workspace member" },
+    id: crypto.randomUUID(),
+    occurredAt: "2026-08-17T12:30:00.000Z",
+    payload,
+    subject: {},
+  });
+  const repository: AuditHistoryRepository = {
+    list: () =>
+      Promise.resolve({
+        items: [
+          // PostgreSQL hands a stored payload back with its shorter keys first.
+          event("relationships.relationship-changed", {
+            action: "create",
+            toPersonId: ada,
+            fromPersonId: ben,
+            relationshipTypeId: typeId,
+          }),
+          event("interactions.interaction-or-note-created", {
+            kind: "activity",
+            participantIds: [ben, gone, ada, ben],
+          }),
+          // Not a detail this action may carry, so it names nobody either.
+          event("people.person-created", { isPartial: false, personId: ada }),
+          // "parent" beside Ada alone would read as if Ada were the parent.
+          event("relationships.relationship-changed", {
+            action: "create",
+            toPersonId: ada,
+            fromPersonId: gone,
+            relationshipTypeId: typeId,
+          }),
+        ],
+        names: {
+          people: new Map([[ada, "Ada"], [ben, "Ben"]]),
+          relationshipTypes: new Map([[typeId, "parent"]]),
+        },
+        status: "ready" as const,
+      }),
+  };
+  const result = await createAuditHistory({ cursorKeyset, repository }).list(
+    actor("owner"),
+  );
+  assert(result.status === "ready", "the audit history reads");
+  const [first, second] = [{ id: ben, name: "Ben" }, { id: ada, name: "Ada" }];
+  assertEquals(
+    result.items.map(({ people, relationshipType }) => ({
+      people,
+      relationshipType,
+    })),
+    [
+      { people: [first, second], relationshipType: "parent" },
+      { people: [first, second] },
+      {},
+      { people: [second] },
+    ],
   );
 });
 

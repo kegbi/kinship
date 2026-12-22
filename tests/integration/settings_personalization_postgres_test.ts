@@ -6,7 +6,8 @@
  * `settings.test-helper.ts`.
  */
 
-import { assert } from "../../packages/backend/testing/assert.ts";
+import { assert, assertEquals } from "../../packages/backend/testing/assert.ts";
+import { clearStartingLists } from "../support/database.ts";
 import {
   addMembership,
   configured,
@@ -26,6 +27,7 @@ Deno.test({
       "personalization-owner@example.test",
       "Personalization circle",
     );
+    await clearStartingLists(sql, owner.workspaceId);
     const memberIdentity = await register(
       "personalization-member@example.test",
       "Member personalization home",
@@ -1635,6 +1637,59 @@ Deno.test({
           "ready",
       "turning the section back on shows it again",
     );
+  },
+});
+
+Deno.test({
+  name:
+    "WORKSPACE-003 a relationship type that reads like another can be moved, turned off, and renamed, but not to words that are taken",
+  sanitizeOps: false,
+  sanitizeResources: false,
+  async fn() {
+    const owner = await register(
+      `relationship-twin-${crypto.randomUUID()}@example.test`,
+      "Twin relationship types",
+    );
+    const path = "/api/v1/settings/personalization/relationship-types";
+    // Beside the default "friend", as an import could store it.
+    const [twin] = await sql<{ readonly id: string }[]>`
+      insert into crm.relationship_types (
+        workspace_id, forward_label, reverse_label
+      ) values (${owner.workspaceId}, 'Friend', 'friend') returning id::text
+    `;
+    const change = async (body: Readonly<Record<string, unknown>>) => {
+      const { entries } = await (await settingsRequest(owner.cookie, path))
+        .json() as {
+          readonly entries: readonly {
+            readonly id: string;
+            readonly updatedAt: string;
+          }[];
+        };
+      const expectedUpdatedAt = entries.find((entry) => entry.id === twin!.id)
+        ?.updatedAt;
+      const response = await settingsRequest(
+        owner.cookie,
+        `${path}/${twin!.id}`,
+        { body: { ...body, expectedUpdatedAt }, method: "PATCH" },
+      );
+      return response.status;
+    };
+    const named = (label: string) => ({
+      forwardLabel: label,
+      reverseLabel: label,
+    });
+    assertEquals(await change({ sortOrder: 3 }), 200, "moved");
+    assertEquals(
+      await change({
+        forwardLabel: "Friend",
+        isActive: false,
+        reverseLabel: "friend",
+      }),
+      200,
+      "turned off, with its own words sent along",
+    );
+    assertEquals(await change(named("pen friend")), 200, "renamed");
+    assertEquals(await change(named("Friend")), 409, "renamed to taken words");
   },
 });
 
