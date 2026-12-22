@@ -804,7 +804,7 @@ a.tag:hover {
 }
 
 /* The list it is about can still be there, as it was. */
-.failed + .rows {
+.failed + :is(.people-table, .rows) {
   margin-top: .75rem;
 }
 
