@@ -111,6 +111,40 @@ async function addPersonReminder(
   return occurrenceId;
 }
 
+/** The occurrence reached its member in the application, when it was due. */
+async function showOccurrence(id: string): Promise<void> {
+  await sql`
+    update crm.reminder_occurrences set status = 'sent', sent_at = deliver_at,
+      provider_result_state = 'confirmed', provider_receipt = 'in_app:shown',
+      provider_effect_at = deliver_at, visible_at = deliver_at
+    where id = ${id}
+  `;
+}
+
+async function addTaskReminder(
+  actor: SeededActor,
+  taskId: string,
+  title: string,
+  deliverAt: string,
+): Promise<string> {
+  const reminderId = crypto.randomUUID();
+  const occurrenceId = crypto.randomUUID();
+  await sql`
+    insert into crm.reminders (id, workspace_id, task_id, target_kind, title,
+      anchor_on, recurrence_unit, created_by_member_id)
+    values (${reminderId}, ${actor.workspaceId}, ${taskId}, 'task', ${title},
+      ${deliverAt.slice(0, 10)}::date, 'none', ${actor.memberId})
+  `;
+  await sql`
+    insert into crm.reminder_occurrences (id, reminder_id, member_id,
+      occurs_on, deliver_at, channel, status, title_snapshot, workspace_id)
+    values (${occurrenceId}, ${reminderId}, ${actor.memberId},
+      ${deliverAt.slice(0, 10)}::date, ${deliverAt}, 'in_app', 'pending',
+      ${title}, ${actor.workspaceId})
+  `;
+  return occurrenceId;
+}
+
 async function addCadence(personId: string, dueAt: string): Promise<string> {
   const id = crypto.randomUUID();
   await sql`
@@ -777,12 +811,7 @@ Deno.test("[TODAY-001] [PLANNING-003] REL-059 PostgreSQL Today attention lists t
     inDays(-3),
   );
   const bothFailed = await addDelivery(reader, shown, "email", "failed");
-  await sql`
-    update crm.reminder_occurrences set status = 'sent', sent_at = deliver_at,
-      provider_result_state = 'confirmed', provider_receipt = 'in_app:shown',
-      provider_effect_at = deliver_at, visible_at = deliver_at
-    where id = ${shown}
-  `;
+  await showOccurrence(shown);
   // `both`: the in-app copy is still pending and the email copy is unclear.
   const pending = await addPersonReminder(
     reader,
@@ -838,6 +867,121 @@ Deno.test("[TODAY-001] [PLANNING-003] REL-059 PostgreSQL Today attention lists t
   );
 });
 
+Deno.test("[TODAY-001] a reminder that was shown today stays in the day's list, and only for its own day", async () => {
+  const { reader } = await twoWorkspaces("today-attention-shown");
+  const earlierToday = inDays(-0.1);
+  const today = await addPersonReminder(
+    reader,
+    reader.personId,
+    "Shown today",
+    earlierToday,
+  );
+  // Written differently, or moved to another day, after it was shown.
+  await sql`
+    update crm.reminders set title = 'Shown today, renamed since'
+    where id = (select reminder_id from crm.reminder_occurrences
+      where id = ${today})
+  `;
+  const moved = await addPersonReminder(
+    reader,
+    reader.personId,
+    "Moved since",
+    earlierToday,
+  );
+  await sql`
+    update crm.reminders set anchor_on = ${inDays(1).slice(0, 10)}::date
+    where id = (select reminder_id from crm.reminder_occurrences
+      where id = ${moved})
+  `;
+  // Its email copy did not arrive, and the member dismissed it.
+  const dismissed = await addPersonReminder(
+    reader,
+    reader.personId,
+    "Dismissed",
+    earlierToday,
+  );
+  await sql`
+    update crm.reminder_occurrences set status = 'skipped'
+    where id = ${await addDelivery(reader, dismissed, "email", "failed")}
+  `;
+  const yesterday = await addPersonReminder(
+    reader,
+    reader.personId,
+    "Shown yesterday",
+    inDays(-1),
+  );
+  // Shown today for a day that is still to come, which lists it itself.
+  const advance = await addPersonReminder(
+    reader,
+    reader.personId,
+    "Shown a week ahead",
+    earlierToday,
+  );
+  await sql`
+    update crm.reminder_occurrences set lead_time_days = 7,
+      occurs_on = ${inDays(7).slice(0, 10)}::date
+    where id = ${advance}
+  `;
+  // The task was brought forward by its reminder until it was shown.
+  const task = await addTask(reader, "Send the photos", inDays(3));
+  const ofTask = await addTaskReminder(
+    reader,
+    task,
+    "Send the photos",
+    earlierToday,
+  );
+  for (
+    const occurrence of [today, moved, dismissed, yesterday, advance, ofTask]
+  ) {
+    await showOccurrence(occurrence);
+  }
+
+  const answer = await createTodayAttention({
+    actors,
+    clock,
+    repository: new PostgresTodayAttentionRepository(connection.db),
+    transaction,
+  }).get(actorOf(reader));
+  assert(answer.status === "ready", `attention refused: ${answer.status}`);
+  const words = (items: typeof answer.attention.today) =>
+    items.map((item) =>
+      `${item.title}:${item.kind === "reminder" ? item.reminderStatus : ""}`
+    );
+  assertEquals({
+    nextSevenDays: words(answer.attention.nextSevenDays),
+    overdue: words(answer.attention.overdue),
+    today: words(answer.attention.today),
+  }, {
+    nextSevenDays: ["Send the photos:"],
+    overdue: [],
+    today: ["Shown today, renamed since:sent"],
+  });
+});
+
+Deno.test("[TODAY-001] what was shown already gives its place in a full day to what still waits", async () => {
+  const { reader } = await twoWorkspaces("today-attention-full");
+  for (const title of ["First shown", "Second shown"]) {
+    await showOccurrence(
+      await addPersonReminder(reader, reader.personId, title, inDays(-0.1)),
+    );
+  }
+  await addPersonReminder(reader, reader.personId, "Waits", inDays(0.1));
+  await addTask(reader, "Due", inDays(0.1));
+
+  const snapshot = await new PostgresTodayAttentionRepository(connection.db)
+    .getSnapshot({
+      ...actorOf(reader),
+      now: NOW,
+      perAttentionGroupLimit: 2,
+      upcomingLimit: 2,
+    });
+  assert(snapshot.status === "ready", `attention refused: ${snapshot.status}`);
+  assertEquals(snapshot.items.map(({ title }) => title).sort(), [
+    "Due",
+    "Waits",
+  ]);
+});
+
 Deno.test("[TODAY-001] AUD-Q1 an activity or note with no text is not shown on Today", async () => {
   const { reader } = await twoWorkspaces("today-empty");
   const shown = await addNote(
@@ -889,22 +1033,7 @@ Deno.test("[TODAY-001] AUD-Q1 each attention arm takes only what its buckets can
   // A task its own reminder brings forward is listed once, at the earlier
   // time, however many rows each arm keeps.
   const task = await addTask(reader, "Send the photos", inDays(20));
-  const reminderId = crypto.randomUUID();
-  await sql`
-    insert into crm.reminders (id, workspace_id, task_id, target_kind, title,
-      anchor_on, recurrence_unit, created_by_member_id)
-    values (${reminderId}, ${reader.workspaceId}, ${task}, 'task',
-      'Send the photos', ${inDays(1).slice(0, 10)}::date, 'none',
-      ${reader.memberId})
-  `;
-  await sql`
-    insert into crm.reminder_occurrences (reminder_id, member_id, occurs_on,
-      deliver_at, channel, status, title_snapshot, workspace_id)
-    values (${reminderId}, ${reader.memberId}, ${inDays(1).slice(0, 10)}::date,
-      ${
-    inDays(1)
-  }, 'in_app', 'pending', 'Send the photos', (select scope.workspace_id from crm.reminders scope where scope.id = ${reminderId}::uuid))
-  `;
+  await addTaskReminder(reader, task, "Send the photos", inDays(1));
   const command = {
     ...actorOf(reader),
     now: NOW,

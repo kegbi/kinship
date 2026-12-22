@@ -35,7 +35,7 @@ export const OVERVIEW_TOOLS: readonly AgentTool[] = [
     name: "get_today_attention",
     title: "Get what needs attention today",
     description:
-      `Reads what needs attention, in the member's time zone: overdue, today, and next-seven-days groups and an upcoming list of open tasks, undelivered or failing reminders, important dates (with their kind and, when the year is known exactly, how many years the day marks), life events, and stay-in-touch cadences that are due (with their interval and when the person was last in contact), each with its person. ${TODAY}`,
+      `Reads what needs attention, in the member's time zone: overdue, today, and next-seven-days groups and an upcoming list of open tasks, reminders (waiting, failing, or, as sent, shown today and kept until the day is over), important dates (with their kind and, when the year is known exactly, how many years the day marks), life events, and stay-in-touch cadences that are due (with their interval and when the person was last in contact), each with its person. ${TODAY}`,
     route: getTodayAttention,
   }),
   defineTool({

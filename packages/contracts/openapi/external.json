@@ -10957,7 +10957,7 @@
     "/api/v1/today/attention": {
       "get": {
         "operationId": "getTodayAttention",
-        "description": "Personal tokens require today:read. A read-only dashboard projection in the member's time zone: overdue, today, and next-seven-days groups plus an upcoming list of open tasks, undelivered or failing reminders, important dates, life events, and stay-in-touch cadences, each with its person. today:read is a deliberate Today grant: it reads these items here without tasks:read, reminders:read, or people grants, and grants no other route.",
+        "description": "Personal tokens require today:read. A read-only dashboard projection in the member's time zone: overdue, today, and next-seven-days groups plus an upcoming list of open tasks, reminders (waiting, failing, or shown today and kept until the day is over), important dates, life events, and stay-in-touch cadences, each with its person. today:read is a deliberate Today grant: it reads these items here without tasks:read, reminders:read, or people grants, and grants no other route.",
         "security": [
           {
             "kinship_api_token": []
@@ -19338,7 +19338,8 @@
               "failed",
               "manual_attention",
               "pending",
-              "retry"
+              "retry",
+              "sent"
             ]
           },
           "title": {

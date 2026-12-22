@@ -463,7 +463,7 @@ export const getTodayAttention = defineRoute({
   path: "/api/v1/today/attention",
   operationId: "getTodayAttention",
   description:
-    "Personal tokens require today:read. A read-only dashboard projection in the member's time zone: overdue, today, and next-seven-days groups plus an upcoming list of open tasks, undelivered or failing reminders, important dates, life events, and stay-in-touch cadences, each with its person. today:read is a deliberate Today grant: it reads these items here without tasks:read, reminders:read, or people grants, and grants no other route.",
+    "Personal tokens require today:read. A read-only dashboard projection in the member's time zone: overdue, today, and next-seven-days groups plus an upcoming list of open tasks, reminders (waiting, failing, or shown today and kept until the day is over), important dates, life events, and stay-in-touch cadences, each with its person. today:read is a deliberate Today grant: it reads these items here without tasks:read, reminders:read, or people grants, and grants no other route.",
   tokenScope: "today:read",
   security: [{ kinship_session: [] }, { kinship_api_token: [] }],
   request: {

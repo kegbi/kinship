@@ -222,7 +222,7 @@ function validTodayAttentionItem(value: unknown): value is TodayAttentionItem {
       "reminderStatus",
     ], ["person"]) && validTodayDate(value.occursOn) &&
       ["email", "in_app"].includes(String(value.channel)) &&
-      ["failed", "manual_attention", "pending", "retry"].includes(
+      ["failed", "manual_attention", "pending", "retry", "sent"].includes(
         String(value.reminderStatus),
       );
   }

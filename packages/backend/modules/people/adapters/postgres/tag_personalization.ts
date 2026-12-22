@@ -9,6 +9,7 @@ import type {
   TagPersonalizationEntry,
   TagPersonalizationFacade,
 } from "../../application/tag_personalization.ts";
+import { tagKey } from "../../domain/tag_key.ts";
 
 interface TagRow {
   readonly id: string;
@@ -95,8 +96,7 @@ export class PostgresTagPersonalization implements TagPersonalizationFacade {
     await sql`select pg_advisory_xact_lock(hashtextextended(${command.workspaceId}, 29))`
       .execute(database);
     if (command.action === "create" && command.name !== undefined) {
-      const slug = command.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
+      const slug = tagKey(command.name);
       const duplicate = await sql<{ readonly duplicate: boolean }>`
         select exists(select 1 from crm.tags where workspace_id = ${command.workspaceId}::uuid
           and (lower(name) = lower(${command.name}) or slug = ${slug})) as duplicate
@@ -143,8 +143,7 @@ export class PostgresTagPersonalization implements TagPersonalizationFacade {
         return { status: "invalid" };
       }
       const name = command.name ?? row.name;
-      const slug = name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
+      const slug = tagKey(name);
       const conflict = await sql<{ readonly duplicate: boolean }>`
         select exists(select 1 from crm.tags where workspace_id = ${command.workspaceId}::uuid
           and id <> ${command.id}::uuid and (lower(name) = lower(${name}) or slug = ${slug}))

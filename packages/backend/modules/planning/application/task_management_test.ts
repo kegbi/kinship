@@ -105,7 +105,7 @@ function dependencies(
   const auditActions: string[] = [];
   const postconditions: string[] = [];
   const seenTransactions: unknown[] = [];
-  const people = { status: personStatus };
+  const people = { gone: new Set<string>(), status: personStatus };
   return {
     auditActions,
     people,
@@ -131,13 +131,20 @@ function dependencies(
       clock: fixedClock("2026-08-18T10:00:00.000Z"),
       cursorKeyset,
       people: {
-        inspect: () => Promise.resolve({ status: people.status }),
+        inspect: ({ personIds }) =>
+          Promise.resolve({
+            status: personIds.some((id) => people.gone.has(id))
+              ? "not-found" as const
+              : people.status,
+          }),
         summarize: () =>
-          Promise.resolve([{
-            archived: people.status === "archived",
-            id: personId,
-            name: "Ada Lovelace",
-          }]),
+          Promise.resolve(
+            people.gone.has(personId) ? [] : [{
+              archived: people.status === "archived",
+              id: personId,
+              name: "Ada Lovelace",
+            }],
+          ),
       },
       repository: {
         assertPostcondition: ({ deleted, task }) => {
@@ -654,71 +661,45 @@ Deno.test("PLANNING-001 concurrent person swaps use one canonical lock set", asy
   );
 });
 
-Deno.test("PLANNING-001 preserves unavailable linked-person history as read-only", async () => {
-  const linkedId = "00000000-0000-4000-8000-000000000777";
-  const stored = {
-    createdAt: "2026-08-18T10:00:00.000Z",
-    createdByMemberId: actor.memberId,
-    id: taskId,
-    personId: linkedId,
-    status: "open" as const,
-    title: "Historical task",
-    updatedAt: "2026-08-18T10:00:00.000Z",
-  };
-  const management = createTaskManagement({
-    actors: { revalidate: () => Promise.resolve("active") },
-    audit: {
-      assertPostcondition: () => Promise.resolve(),
-      record: () => Promise.resolve(crypto.randomUUID()),
-    },
-    clock: fixedClock("2026-08-18T10:00:00.000Z"),
-    cursorKeyset,
-    people: {
-      inspect: () => Promise.resolve({ status: "not-found" }),
-      summarize: () => Promise.resolve([]),
-    },
-    repository: {
-      assertPostcondition: () => Promise.resolve(),
-      create: () => Promise.resolve(undefined),
-      delete: () => Promise.resolve(undefined),
-      isDeleted: () => Promise.resolve(false),
-      find: () => Promise.resolve({ status: "found", task: stored }),
-      list: () => Promise.resolve({ items: [stored], status: "ready" }),
-      lockRequest: () => Promise.resolve(),
-      save: () => Promise.resolve(undefined),
-    },
-    transaction: {
-      run: <T>(work: (tx: { opaque: string }) => Promise<T>) =>
-        work({ opaque: "tx" }),
-    },
+Deno.test("PLANNING-001 a task outlives the person it was for", async () => {
+  const { management, people } = dependencies();
+  const other = "00000000-0000-4000-8000-000000000777";
+  const made = await management.create(actor, {
+    personId,
+    requestId: taskId,
+    title: "Call Ada",
   });
+  assert(made.status === "created", "the task was made");
+  people.gone.add(personId);
   const listed = await management.list(actor);
-  assert(listed.status === "ready", "historical task list failed");
-  const person = listed.items[0]?.person as
-    | {
-      readonly archived?: boolean;
-      readonly id?: string;
-      readonly name?: string;
-      readonly unavailable?: boolean;
-    }
-    | undefined;
+  const gone = listed.status === "ready" ? listed.items[0]?.person : undefined;
   assert(
-    person?.id === linkedId && person.unavailable === true &&
-      person.archived === true && person.name === "Deleted/Unavailable person",
-    "unavailable linked person became a mutable workspace task",
+    gone?.unavailable === true && gone.name === "Deleted/Unavailable person",
+    `it names nobody any more: ${JSON.stringify(gone)}`,
   );
-  const detached = await management.change(actor, taskId, {
-    expectedUpdatedAt: stored.updatedAt,
-    personId: null,
+
+  const done = await management.setCompletion(actor, made.task.id, true);
+  assert(done.status === "saved", `finished: ${done.status}`);
+  const renamed = await management.change(actor, made.task.id, {
+    expectedUpdatedAt: done.task.updatedAt,
+    title: "Write to the family",
   });
-  const reassigned = await management.change(actor, taskId, {
-    expectedUpdatedAt: stored.updatedAt,
+  assert(renamed.status === "saved", `changed: ${renamed.status}`);
+  const moved = await management.change(actor, made.task.id, {
+    expectedUpdatedAt: renamed.task.updatedAt,
+    personId: other,
+  });
+  assert(moved.status === "saved", `given to another: ${moved.status}`);
+  const back = await management.change(actor, made.task.id, {
+    expectedUpdatedAt: moved.task.updatedAt,
     personId,
   });
-  assert(
-    detached.status === "not-found" && reassigned.status === "not-found",
-    "unavailable current link escaped read-only through detach/reassignment",
-  );
+  assert(back.status === "not-found", `given to nobody: ${back.status}`);
+  people.gone.add(other);
+  const deleted = await management.delete(actor, made.task.id, {
+    expectedUpdatedAt: moved.task.updatedAt,
+  });
+  assert(deleted.status === "deleted", `deleted: ${deleted.status}`);
 });
 
 Deno.test("PLANNING-001 returns a bound continuation that reaches task 101", async () => {

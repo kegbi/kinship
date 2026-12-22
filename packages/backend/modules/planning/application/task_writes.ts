@@ -118,7 +118,7 @@ export function createTaskWrites(dependencies: TaskManagementDependencies) {
           dependencies,
           actor,
           transaction,
-          [checked.personId],
+          { next: checked.personId },
         );
         if (personStatus !== "ready") return { status: personStatus };
         const occurredAt = dependencies.clock.now();
@@ -182,9 +182,10 @@ export function createTaskWrites(dependencies: TaskManagementDependencies) {
           dependencies,
           actor,
           transaction,
-          target === current.task.personId
-            ? [current.task.personId]
-            : [current.task.personId, target],
+          {
+            current: current.task.personId,
+            next: target === current.task.personId ? undefined : target,
+          },
         );
         if (personStatus !== "ready") return { status: personStatus };
         if (taskChangeIsUnchanged(current.task, checked, input, target)) {
@@ -256,7 +257,7 @@ export function createTaskWrites(dependencies: TaskManagementDependencies) {
           dependencies,
           actor,
           transaction,
-          [current.task.personId],
+          { current: current.task.personId },
         );
         if (personStatus !== "ready") return { status: personStatus };
         const target = completionTarget(completed);
@@ -323,7 +324,7 @@ export function createTaskWrites(dependencies: TaskManagementDependencies) {
           dependencies,
           actor,
           transaction,
-          [current.task.personId],
+          { current: current.task.personId },
         );
         if (personStatus !== "ready") return { status: personStatus };
         const occurredAt = dependencies.clock.now();

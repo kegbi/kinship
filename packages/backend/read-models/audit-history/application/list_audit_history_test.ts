@@ -1,4 +1,5 @@
 import { type AuditHistoryRepository, createAuditHistory } from "../public.ts";
+import { auditEvent } from "../../../../contracts/schemas/governance.ts";
 import { assert, assertEquals } from "../../../testing/assert.ts";
 
 const actor = (role: "admin" | "member" | "owner") => ({
@@ -280,6 +281,47 @@ Deno.test("GOVERNANCE-002 preserves only action-positioned current writer detail
       !JSON.stringify(rejected).includes("secret-token"),
     "safe field names escaped their writer action positions",
   );
+});
+
+Deno.test("GOVERNANCE-002 a gift or a debt says what was done to it, and never its state or whose it is", async () => {
+  const kinds = ["gift", "debt", "recurring-debt"];
+  const event = (kind: string, payload: Record<string, unknown>) => ({
+    action: `gifts.${kind}-created-or-state-changed`,
+    actor: { name: "Workspace member" },
+    id: crypto.randomUUID(),
+    occurredAt: "2026-08-17T12:30:00.000Z",
+    payload: { ...payload, personId: crypto.randomUUID(), status: "open" },
+    subject: {},
+  });
+  const done = ["changed", "charged", "created", "deleted"];
+  const repository: AuditHistoryRepository = {
+    list: () =>
+      Promise.resolve({
+        items: kinds.flatMap((kind) => [
+          ...done.map((action) => event(kind, { action })),
+          event(kind, { action: "50 EUR for the tickets" }),
+        ]),
+        status: "ready" as const,
+      }),
+  };
+  const result = await createAuditHistory({ cursorKeyset, repository }).list(
+    actor("owner"),
+    { limit: 50 },
+  );
+  assert(result.status === "ready", "gift events were unavailable");
+  if (result.status !== "ready") return;
+  const told = result.items.map(({ details }) => details);
+  const expected = kinds.flatMap(() => [
+    ...done.map((action) => ({ action })),
+    {},
+  ]);
+  assert(
+    JSON.stringify(told) === JSON.stringify(expected) &&
+      result.items.every(({ redacted }) => redacted),
+    `gift events told ${JSON.stringify(told)}`,
+  );
+  // What the published contract lets the answer say.
+  auditEvent.array().parse(result.items);
 });
 
 Deno.test("GOVERNANCE-002 an event names whom its details identify, in order, each once, if they still exist, and a relationship only beside its first person", async () => {

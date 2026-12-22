@@ -34,6 +34,8 @@ interface DateDetail {
   readonly years?: number;
 }
 
+type ReminderItem = Extract<TodayAttentionItem, { readonly kind: "reminder" }>;
+
 interface ItemRow {
   readonly archived: boolean | null;
   readonly channel: "email" | "in_app" | null;
@@ -44,7 +46,7 @@ interface ItemRow {
   readonly occurs_on: string | null;
   readonly person_id: string | null;
   readonly person_name: string | null;
-  readonly reminder_status: string | null;
+  readonly reminder_status: ReminderItem["reminderStatus"] | null;
   readonly title: string | null;
   readonly unavailable: boolean | null;
 }
@@ -55,6 +57,9 @@ const ARM_COLUMNS = sql.raw(
     "person_id, source_order, source_id, archived, unavailable, person_name, " +
     "detail",
 );
+
+/** How far back among a member's shown reminders today's are looked for. */
+const SHOWN_LIMIT = 200;
 
 export class PostgresTodayAttentionRepository
   implements TodayAttentionRepository {
@@ -78,8 +83,10 @@ export class PostgresTodayAttentionRepository
           sql`case when ${bucket(dueAt)} = 'upcoming'
             then ${command.upcomingLimit}::bigint
             else ${command.perAttentionGroupLimit}::bigint end`;
+        // What was shown already gives way to what still waits.
         const attentionOrder = (row: RawBuilder<unknown>) =>
-          sql`${row}.due_at, lower(coalesce(${row}.person_name, ${row}.title)),
+          sql`coalesce(${row}.reminder_status, '') = 'sent', ${row}.due_at,
+            lower(coalesce(${row}.person_name, ${row}.title)),
             ${row}.kind, ${row}.id`;
         // One arm's items, cut to as many of each bucket as Today shows,
         // ranked as the merged list is. An arm's ids are its own, so the
@@ -106,8 +113,9 @@ export class PostgresTodayAttentionRepository
         select case when reminder.target_kind = 'task' then target_task.id
             else occurrence.id end,
           case reminder.target_kind when 'task' then 'task' else 'reminder' end,
-          coalesce(occurrence.title_snapshot, reminder.title,
-            target_task.title, target_event.name, target_date.label, 'Reminder'),
+          coalesce(case when occurrence.status = 'sent' then reminder.title end,
+            occurrence.title_snapshot, reminder.title, target_task.title,
+            target_event.name, target_date.label, 'Reminder'),
           effective.due_at,
           occurrence.occurs_on, occurrence.status, occurrence.channel,
           target_person.id as person_id,
@@ -132,14 +140,42 @@ export class PostgresTodayAttentionRepository
           -- the bound never trades a listed winner for a hidden one.
           select distinct on (delivery.reminder_id, delivery.occurs_on,
               coalesce(delivery.lead_time_days, -1)) delivery.*
-          from crm.reminder_occurrences delivery
-          where delivery.member_id = ${command.memberId}::uuid
-            and (delivery.channel = 'in_app' or (delivery.channel = 'email'
-              and delivery.status in ('failed','manual_attention')))
-            and delivery.status in ('pending','retry','failed','manual_attention')
-            and (delivery.status <> 'retry' or delivery.next_attempt_at is not null)
-            and case when delivery.status = 'retry' then delivery.next_attempt_at
-              else delivery.deliver_at end < ${window.thirtyDaysEnd}
+          from (
+            select waiting.* from crm.reminder_occurrences waiting
+            where waiting.member_id = ${command.memberId}::uuid
+              and (waiting.channel = 'in_app' or (waiting.channel = 'email'
+                and waiting.status in ('failed','manual_attention')))
+              and waiting.status in ('pending','retry','failed','manual_attention')
+              and (waiting.status <> 'retry' or waiting.next_attempt_at is not null)
+              and case when waiting.status = 'retry' then waiting.next_attempt_at
+                else waiting.deliver_at end < ${window.thirtyDaysEnd}
+            union all
+            -- Being shown does not take a reminder off its own day: it stays
+            -- until the day is over, or until its member dismisses a copy of
+            -- it that did not arrive. An advance notice has said its thing,
+            -- since the day it is for lists the reminder again. The newest
+            -- ones come from the member's feed index, in its own order: under
+            -- row-level security a bound on the time would read them all.
+            select shown.* from (
+              select newest.* from crm.reminder_occurrences newest
+              where newest.member_id = ${command.memberId}::uuid
+                and newest.channel = 'in_app' and newest.status = 'sent'
+                and newest.visible_at is not null
+              order by date_trunc('milliseconds',
+                  newest.visible_at at time zone 'UTC') desc, newest.id desc
+              limit ${SHOWN_LIMIT}
+            ) shown
+            where shown.deliver_at >= ${window.todayStart}
+              and shown.occurs_on = ${window.date}::date
+              and coalesce(shown.lead_time_days, 0) = 0
+              and not exists (select 1 from crm.reminder_occurrences dismissed
+                where dismissed.reminder_id = shown.reminder_id
+                  and dismissed.member_id = shown.member_id
+                  and dismissed.occurs_on = shown.occurs_on
+                  and coalesce(dismissed.lead_time_days, -1)
+                    = coalesce(shown.lead_time_days, -1)
+                  and dismissed.status = 'skipped')
+          ) delivery
           order by delivery.reminder_id, delivery.occurs_on,
             coalesce(delivery.lead_time_days, -1),
             case delivery.status when 'manual_attention' then 0
@@ -168,6 +204,11 @@ export class PostgresTodayAttentionRepository
           and (reminder.target_kind not in ('person_date', 'life_event') or
             (occurrence.status in ('failed', 'manual_attention')
               and effective.due_at < ${window.tomorrowStart}))
+          -- A task that its reminder was shown for is listed when it is due,
+          -- and a reminder that was moved since, on its new day.
+          and (occurrence.status <> 'sent' or (reminder.target_kind <> 'task'
+            and (reminder.recurrence_unit <> 'none'
+              or reminder.anchor_on = occurrence.occurs_on)))
           and case reminder.target_kind
             when 'task' then target_task.id is not null and target_task.status = 'open'
               and target_task.deleted_at is null
@@ -359,10 +400,7 @@ export class PostgresTodayAttentionRepository
             ];
           }
           return row.kind === "reminder" &&
-              row.occurs_on && row.channel &&
-              ["failed", "manual_attention", "pending", "retry"].includes(
-                row.reminder_status ?? "",
-              )
+              row.occurs_on && row.channel && row.reminder_status
             ? [{
               channel: row.channel,
               dueAt: row.due_at,
@@ -370,11 +408,7 @@ export class PostgresTodayAttentionRepository
               kind: row.kind,
               occursOn: row.occurs_on,
               ...(person ? { person } : {}),
-              reminderStatus: row.reminder_status as
-                | "failed"
-                | "manual_attention"
-                | "pending"
-                | "retry",
+              reminderStatus: row.reminder_status,
               title: row.title,
             }]
             : [];

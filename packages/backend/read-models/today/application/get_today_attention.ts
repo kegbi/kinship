@@ -52,11 +52,13 @@ export type TodayAttentionItem =
      */
     readonly channel: "email" | "in_app";
     readonly occursOn: string;
+    /** `sent` is one that was shown today, which stays until the day is over. */
     readonly reminderStatus:
       | "failed"
       | "manual_attention"
       | "pending"
-      | "retry";
+      | "retry"
+      | "sent";
   })
   | (TodayAttentionBase & {
     readonly intervalCount: number;

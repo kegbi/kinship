@@ -64,10 +64,12 @@ export const auditEvent = z.strictObject({
   details: z.strictObject({
     action: z.enum([
       "changed",
+      "charged",
       "completed",
       "create",
       "created",
       "delete",
+      "deleted",
       "reopened",
       "save",
       "update",

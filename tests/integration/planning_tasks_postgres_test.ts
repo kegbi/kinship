@@ -686,7 +686,7 @@ Deno.test("PLANNING-001 PostgreSQL advances each successful optimistic token", a
   );
 });
 
-Deno.test("PLANNING-001 PostgreSQL keeps soft-deleted person links unavailable and read-only", async () => {
+Deno.test("PLANNING-001 PostgreSQL shows a deleted person's tasks as theirs, lets them be settled, and gives that person no new one", async () => {
   const suffix = crypto.randomUUID();
   const fixture = await register(
     `planning-deleted-${suffix}@example.test`,
@@ -708,6 +708,7 @@ Deno.test("PLANNING-001 PostgreSQL keeps soft-deleted person links unavailable a
     "Deleted reassign",
     personId,
   );
+  const ownTask = await createTask(fixture, "Nobody's yet");
   const activeTarget = await createPerson(fixture, "Still active");
   await sql`
     update crm.people set deleted_at = now(), updated_at = now()
@@ -726,24 +727,6 @@ Deno.test("PLANNING-001 PostgreSQL keeps soft-deleted person links unavailable a
     }[];
   };
   const historical = listedBody.items.find((item) => item.id === task.id);
-  const mutation = await request(
-    fixture,
-    `/api/v1/tasks/${task.id}/completion`,
-    "PUT",
-    { completed: true },
-  );
-  const detach = await request(
-    fixture,
-    `/api/v1/tasks/${detachTask.id}`,
-    "PATCH",
-    { expectedUpdatedAt: detachTask.updatedAt, personId: null },
-  );
-  const reassign = await request(
-    fixture,
-    `/api/v1/tasks/${reassignTask.id}`,
-    "PATCH",
-    { expectedUpdatedAt: reassignTask.updatedAt, personId: activeTarget },
-  );
   const today = await request(fixture, "/api/v1/today/tasks");
   const todayBody = await today.json() as {
     readonly items: readonly {
@@ -789,9 +772,36 @@ Deno.test("PLANNING-001 PostgreSQL keeps soft-deleted person links unavailable a
       attentionHistorical?.person?.unavailable === true,
     "unified Today lost the soft-deleted task link",
   );
+  const finished = await request(
+    fixture,
+    `/api/v1/tasks/${task.id}/completion`,
+    "PUT",
+    { completed: true },
+  );
+  const detach = await request(
+    fixture,
+    `/api/v1/tasks/${detachTask.id}`,
+    "PATCH",
+    { expectedUpdatedAt: detachTask.updatedAt, personId: null },
+  );
+  const reassign = await request(
+    fixture,
+    `/api/v1/tasks/${reassignTask.id}`,
+    "PATCH",
+    { expectedUpdatedAt: reassignTask.updatedAt, personId: activeTarget },
+  );
+  const given = await request(
+    fixture,
+    `/api/v1/tasks/${ownTask.id}`,
+    "PATCH",
+    { expectedUpdatedAt: ownTask.updatedAt, personId },
+  );
   assert(
-    mutation.status === 404 && detach.status === 404 && reassign.status === 404,
-    "soft-deleted current person link escaped task read-only",
+    finished.status === 200 && detach.status === 200 &&
+      reassign.status === 200 && given.status === 404,
+    `a deleted person's tasks could not be settled, or took a new one: ${
+      [finished, detach, reassign, given].map(({ status }) => status)
+    }`,
   );
 });
 

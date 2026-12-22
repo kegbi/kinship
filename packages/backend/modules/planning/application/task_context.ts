@@ -119,26 +119,37 @@ export async function hydrate(
   }));
 }
 
-/** Whether the people a write touches may be written to at all. */
+/**
+ * Whether the people a write touches let it through: who the task is with
+ * now, and who it is to be with when that changes. An archived person is
+ * read-only. Nobody is left to protect once they are deleted, so their task
+ * can still be finished, changed, moved, or deleted, but not given to them.
+ */
 export async function inspectWritablePeople(
   dependencies: Pick<TaskManagementDependencies, "people">,
   actor: PlanningActor,
   transaction: PlanningTransaction,
-  personIds: readonly (string | undefined)[],
+  { current, next }: {
+    readonly current?: string | undefined;
+    readonly next?: string | undefined;
+  },
 ): Promise<"archived-write-rejected" | "not-found" | "ready"> {
-  const selectedIds = personIds.filter((personId): personId is string =>
-    personId !== undefined
-  );
-  if (selectedIds.length === 0) return "ready";
-  const result = await dependencies.people.inspect({
-    ...actor,
-    lock: true,
-    personIds: selectedIds,
-    transaction,
-  });
-  return result.status === "archived"
-    ? "archived-write-rejected"
-    : result.status;
+  const inspect = async (...ids: readonly (string | undefined)[]) => {
+    const personIds = ids.filter((id) => id !== undefined);
+    if (personIds.length === 0) return "ready";
+    const { status } = await dependencies.people.inspect({
+      ...actor,
+      lock: true,
+      personIds,
+      transaction,
+    });
+    return status === "archived" ? "archived-write-rejected" : status;
+  };
+  // Both at once, so that two moves lock the same people in the same order.
+  const status = await inspect(current, next);
+  return status === "not-found" && current !== undefined
+    ? await inspect(next)
+    : status;
 }
 
 /**

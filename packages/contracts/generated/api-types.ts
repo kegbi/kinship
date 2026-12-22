@@ -1978,7 +1978,7 @@ export interface paths {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** @description Personal tokens require today:read. A read-only dashboard projection in the member's time zone: overdue, today, and next-seven-days groups plus an upcoming list of open tasks, undelivered or failing reminders, important dates, life events, and stay-in-touch cadences, each with its person. today:read is a deliberate Today grant: it reads these items here without tasks:read, reminders:read, or people grants, and grants no other route. */
+        /** @description Personal tokens require today:read. A read-only dashboard projection in the member's time zone: overdue, today, and next-seven-days groups plus an upcoming list of open tasks, reminders (waiting, failing, or shown today and kept until the day is over), important dates, life events, and stay-in-touch cadences, each with its person. today:read is a deliberate Today grant: it reads these items here without tasks:read, reminders:read, or people grants, and grants no other route. */
         readonly get: operations["getTodayAttention"];
         readonly put?: never;
         readonly post?: never;
@@ -2464,7 +2464,7 @@ export interface components {
             };
             readonly details: {
                 /** @enum {string} */
-                readonly action?: "changed" | "completed" | "create" | "created" | "delete" | "reopened" | "save" | "update";
+                readonly action?: "changed" | "charged" | "completed" | "create" | "created" | "delete" | "deleted" | "reopened" | "save" | "update";
                 readonly current?: boolean;
                 readonly from?: components["schemas"]["AuditTransitionDetail"];
                 /** Format: uuid */
@@ -5453,7 +5453,7 @@ export interface components {
             /** @enum {string} */
             readonly channel: "email" | "in_app";
             /** @enum {string} */
-            readonly reminderStatus: "failed" | "manual_attention" | "pending" | "retry";
+            readonly reminderStatus: "failed" | "manual_attention" | "pending" | "retry" | "sent";
             readonly title: string;
         };
         readonly TodayReminderItem: {

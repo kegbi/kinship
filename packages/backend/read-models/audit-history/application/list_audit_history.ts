@@ -109,6 +109,17 @@ const INTERACTION_CHANGE_FIELD_VALUES = new Set([
   "title",
 ]);
 const LIFECYCLE_VALUES = new Set(["active", "archived", "deleted"]);
+const GIFT_ACTION_VALUES = new Set([
+  "changed",
+  "charged",
+  "created",
+  "deleted",
+]);
+const GIFT_EVENTS = new Set([
+  "gifts.debt-created-or-state-changed",
+  "gifts.gift-created-or-state-changed",
+  "gifts.recurring-debt-created-or-state-changed",
+]);
 const PROFILE_ACTION_VALUES = new Set(["delete", "save"]);
 const TASK_ACTION_VALUES = new Set([
   "changed",
@@ -306,6 +317,9 @@ function sanitizeDetail(
   if (eventAction === "planning.task-created-or-state-changed") {
     if (key === "action") return enumDetail(value, TASK_ACTION_VALUES);
     if (key === "status") return enumDetail(value, TASK_STATUS_VALUES);
+  }
+  if (GIFT_EVENTS.has(eventAction) && key === "action") {
+    return enumDetail(value, GIFT_ACTION_VALUES);
   }
   if (eventAction === "identity.session-revoked" && key === "current") {
     return booleanDetail(value);

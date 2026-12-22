@@ -292,7 +292,13 @@ export const todayReminderAttentionItem = z.strictObject({
   person: todayAttentionPerson.optional(),
   occursOn: z.iso.date(),
   channel: todayAttentionChannel,
-  reminderStatus: z.enum(["failed", "manual_attention", "pending", "retry"]),
+  reminderStatus: z.enum([
+    "failed",
+    "manual_attention",
+    "pending",
+    "retry",
+    "sent",
+  ]),
   title: z.string(),
 }).meta({ id: "TodayReminderAttentionItem" });
 
